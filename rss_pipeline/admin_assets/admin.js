@@ -4,6 +4,7 @@ const configURL = "/admin/api/config";
 const schemaURL = "/admin/api/schema";
 const yamlURL = `${configURL}/yaml`;
 const secretsURL = "/admin/api/secrets";
+const tokenStorageKey = "rss-pipeline-admin-token";
 const byId = (id) => document.getElementById(id);
 
 const signIn = byId("sign-in");
@@ -11,6 +12,7 @@ const loginForm = byId("login-form");
 const loginError = byId("login-error");
 const login = byId("login");
 const tokenField = byId("admin-token");
+const rememberToken = byId("remember-token");
 const workspace = byId("workspace");
 const lock = byId("lock");
 const editor = byId("config-editor");
@@ -291,12 +293,26 @@ for (const [index, tab] of tabs.entries()) {
   });
 }
 
-loginForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
+function readRememberedToken() {
+  try { return window.localStorage.getItem(tokenStorageKey) || ""; }
+  catch { return ""; }
+}
+
+function storeRememberedToken(value) {
+  try {
+    if (value) window.localStorage.setItem(tokenStorageKey, value);
+    else window.localStorage.removeItem(tokenStorageKey);
+    return true;
+  } catch { return false; }
+}
+
+async function unlock(credential, { remember = false, restoring = false } = {}) {
   if (login.disabled) return;
-  token = tokenField.value.trim();
-  login.disabled = true;
+  token = credential;
+  login.disabled = tokenField.disabled = rememberToken.disabled = true;
+  loginForm.setAttribute("aria-busy", "true");
   loginError.hidden = true;
+  if (!remember) storeRememberedToken("");
   try {
     const [configuration, schemas] = await Promise.all([request(configURL), request(schemaURL)]);
     visual.setSchemas(schemas.data);
@@ -305,6 +321,9 @@ loginForm.addEventListener("submit", async (event) => {
       acceptYaml(await request(yamlURL));
       setTab("yaml");
     } else setTab("workflows");
+    if (remember && !storeRememberedToken(token)) {
+      showNotice("此浏览器无法记住管理令牌，刷新后请重新输入。");
+    }
     tokenField.value = "";
     signIn.hidden = true;
     workspace.hidden = false;
@@ -313,16 +332,28 @@ loginForm.addEventListener("submit", async (event) => {
     tabs.find((tab) => tab.dataset.tab === activeTab)?.focus();
   } catch (error) {
     token = "";
-    loginError.textContent = error.message || "无法连接配置服务";
+    if (error.status === 401) storeRememberedToken("");
+    loginError.textContent = restoring && error.status === 401
+      ? "已记住的管理令牌已失效，请重新输入。"
+      : error.message || "无法连接配置服务";
     loginError.hidden = false;
   } finally {
-    login.disabled = false;
+    login.disabled = tokenField.disabled = rememberToken.disabled = false;
+    loginForm.setAttribute("aria-busy", "false");
   }
+}
+
+loginForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void unlock(tokenField.value.trim(), { remember: rememberToken.checked });
 });
 
 lock.addEventListener("click", () => {
   if (hasChanges() && !window.confirm("放弃未保存的更改并锁定管理页？")) return;
+  storeRememberedToken("");
   token = "";
+  rememberToken.checked = false;
+  loginError.hidden = true;
   structuredRevision = null;
   structuredDirty = false;
   yamlRevision = null;
@@ -416,3 +447,6 @@ window.addEventListener("beforeunload", (event) => {
   event.preventDefault();
   event.returnValue = "";
 });
+
+const rememberedToken = readRememberedToken();
+if (rememberedToken) void unlock(rememberedToken, { remember: true, restoring: true });
