@@ -1,3 +1,5 @@
+import { runRecords } from "./runs.js?v=20261205.9";
+
 const svgNamespace = "http://www.w3.org/2000/svg";
 const paths = {
   rss: ["M4 11a9 9 0 0 1 9 9", "M4 4a16 16 0 0 1 16 16", "M4 20h.01"],
@@ -220,7 +222,7 @@ function schemaControl(value, property, required, onChange, multiline = false, k
 }
 
 export class VisualEditor {
-  constructor({ onChange, onNavigate, onModels }) {
+  constructor({ onChange, onNavigate, onModels, onRuns }) {
     this.list = document.querySelector("#entity-list");
     this.heading = document.querySelector("#list-heading");
     this.form = document.querySelector("#detail");
@@ -228,6 +230,7 @@ export class VisualEditor {
     this.onChange = onChange;
     this.onNavigate = onNavigate;
     this.onModels = onModels;
+    this.onRuns = onRuns;
     this.pendingSecrets = new Map();
     this.providerStatus = new Map();
     this.selected = { workflow: 0, ai: 0 };
@@ -469,6 +472,7 @@ export class VisualEditor {
         this.sources(workflow),
         this.actions(workflow),
         this.output(workflow),
+        runRecords(workflow.id, this.onRuns),
       );
       this.onNavigate(workflow.id);
     }

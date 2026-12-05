@@ -1,6 +1,8 @@
 import asyncio
 import logging
 import sqlite3
+import time
+from uuid import uuid4
 
 from .actions import ActionContext, registry
 from .ai import AIClients, ResolvedAI
@@ -28,43 +30,69 @@ class Poller:
         self.providers = providers or {}
         self.lock = asyncio.Lock()
 
-    async def run_once(self) -> None:
+    async def run_once(self, scheduled_at: float | None = None, run_id: str | None = None) -> None:
         async with self.lock:
-            for source in self.workflow.sources:
-                try:
-                    reply = await self.fetcher.get(
-                        str(source.url),
-                        headers=await asyncio.to_thread(self.store.validators, source.key),
-                        max_bytes=4 << 20,
-                    )
-                    if reply.status == 304:
-                        continue
-                    if reply.status != 200:
+            self._run_id = run_id or str(uuid4())
+            await asyncio.to_thread(
+                self.store.start_run,
+                self._run_id,
+                scheduled_at if scheduled_at is not None else time.time(),
+            )
+            sources = []
+            error = None
+            cancelled = False
+            try:
+                for source in self.workflow.sources:
+                    result = {"source_key": source.key, "http_status": None, "item_count": 0}
+                    sources.append(result)
+                    try:
+                        reply = await self.fetcher.get(
+                            str(source.url),
+                            headers=await asyncio.to_thread(self.store.validators, source.key),
+                            max_bytes=4 << 20,
+                        )
+                        result["http_status"] = reply.status
+                        if reply.status == 304:
+                            continue
+                        if reply.status != 200:
+                            result["error"] = f"HTTP {reply.status}"
+                            continue
+                        result["item_count"] = await asyncio.to_thread(self._ingest, source, reply)
+                    except Exception as exc:
+                        # Never persist exception messages: URLs and AI errors can contain keys.
+                        result["error"] = type(exc).__name__
                         logger.warning(
-                            "workflow=%s source=%s HTTP status=%d",
+                            "workflow=%s source=%s poll failed (%s)",
                             self.workflow.id,
                             source.key,
-                            reply.status,
+                            type(exc).__name__,
                         )
-                        continue
-                    await asyncio.to_thread(self._ingest, source, reply)
-                except Exception as exc:
-                    # Source URLs can contain credentials in their query string.
-                    logger.warning(
-                        "workflow=%s source=%s poll failed (%s)",
-                        self.workflow.id,
-                        source.key,
-                        type(exc).__name__,
-                    )
-            for entry in await asyncio.to_thread(self.store.pending):
-                await self._process(entry)
+                for entry in await asyncio.to_thread(self.store.pending):
+                    await asyncio.to_thread(self.store.record_pending, self._run_id, entry)
+                    await self._process(entry)
+            except asyncio.CancelledError:
+                cancelled = True
+                raise
+            except Exception as exc:
+                error = type(exc).__name__
+                raise
+            finally:
+                # Cancellation/crashes may leave a running row, which is never a lock.
+                if not cancelled:
+                    await asyncio.to_thread(self.store.finish_run, self._run_id, sources, error)
 
-    def _ingest(self, source: SourceConfig, reply: FetchResponse) -> None:
+    def _ingest(self, source: SourceConfig, reply: FetchResponse) -> int:
         items = parse_feed(reply.body, source, reply.url)
         headers = {name.lower(): value for name, value in reply.headers.items()}
         self.store.ingest(
-            source.key, items, headers, self.workflow.actions, full_text=source.full_text
+            source.key,
+            items,
+            headers,
+            self.workflow.actions,
+            full_text=source.full_text,
+            run_id=self._run_id,
         )
+        return len(items)
 
     async def _process(self, entry: Pending) -> None:
         item = entry.item
@@ -75,6 +103,7 @@ class Poller:
             metadata = {}
             if index == entry.next_action and entry.inflight:
                 outcome = "interrupted"
+                metadata = {"error": "Interrupted", "reason": "Previous attempt interrupted"}
             else:
                 try:
                     action = actions[step.type]
@@ -118,7 +147,12 @@ class Poller:
                     raise
                 except Exception as exc:
                     outcome = "failed"
-                    metadata = {"error": type(exc).__name__}
+                    metadata = {
+                        "error": type(exc).__name__,
+                        "reason": "Action or provider timed out"
+                        if isinstance(exc, TimeoutError)
+                        else f"Action failed ({type(exc).__name__})",
+                    }
                 else:
                     item = result.item
                     dropped = result.dropped
@@ -142,6 +176,7 @@ class Poller:
                 outcome,
                 metadata,
                 dropped=dropped,
+                run_id=self._run_id,
             )
             if dropped:
                 return

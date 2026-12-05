@@ -1,5 +1,8 @@
 import json
+import os
 import sqlite3
+import tempfile
+import time
 from collections.abc import Mapping
 from contextlib import closing
 from dataclasses import dataclass
@@ -13,6 +16,7 @@ from .config import ActionStep
 from .items import Item
 
 PLAN = TypeAdapter(list[ActionStep])
+RUN_RETENTION = 200
 
 
 @dataclass(frozen=True)
@@ -30,6 +34,25 @@ class Database:
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self.connect()) as db, db:
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(action_runs)")}
+            migrate = bool(columns) and "run_id" not in columns
+            if migrate:
+                # SQLite's backup API also includes committed WAL pages. Never overwrite
+                # the original backup on a subsequent, idempotent startup.
+                backup = path.with_name(path.name + ".pre-runs.bak")
+                if not backup.exists():
+                    fd, temporary = tempfile.mkstemp(prefix=backup.name + ".", dir=path.parent)
+                    os.close(fd)
+                    try:
+                        with closing(sqlite3.connect(temporary)) as target:
+                            db.backup(target)
+                        # Publish only a complete backup, without replacing an original.
+                        try:
+                            os.link(temporary, backup)
+                        except FileExistsError:
+                            pass
+                    finally:
+                        Path(temporary).unlink(missing_ok=True)
             db.executescript(
                 """
                 PRAGMA journal_mode=WAL;
@@ -56,16 +79,63 @@ class Database:
                 );
                 CREATE INDEX IF NOT EXISTS entries_output
                     ON entries(workflow_id, state, sort_date DESC, id DESC);
+                CREATE TABLE IF NOT EXISTS runs (
+                    run_id TEXT PRIMARY KEY,
+                    workflow_id TEXT NOT NULL,
+                    scheduled_at REAL NOT NULL,
+                    started_at REAL NOT NULL,
+                    finished_at REAL,
+                    status TEXT NOT NULL DEFAULT 'running',
+                    sources TEXT NOT NULL DEFAULT '[]',
+                    new_count INTEGER NOT NULL DEFAULT 0,
+                    filtered_count INTEGER NOT NULL DEFAULT 0,
+                    action_failed_count INTEGER NOT NULL DEFAULT 0,
+                    error TEXT
+                );
+                CREATE INDEX IF NOT EXISTS runs_workflow
+                    ON runs(workflow_id, started_at DESC, run_id DESC);
+                CREATE TABLE IF NOT EXISTS run_entries (
+                    run_id TEXT NOT NULL REFERENCES runs(run_id) ON DELETE CASCADE,
+                    entry_id INTEGER NOT NULL REFERENCES entries(id),
+                    title TEXT NOT NULL,
+                    link TEXT,
+                    state TEXT NOT NULL,
+                    PRIMARY KEY (run_id, entry_id)
+                );
                 CREATE TABLE IF NOT EXISTS action_runs (
+                    id INTEGER PRIMARY KEY,
                     entry_id INTEGER NOT NULL REFERENCES entries(id),
                     action_index INTEGER NOT NULL,
                     action TEXT NOT NULL,
                     outcome TEXT NOT NULL,
                     metadata TEXT NOT NULL,
-                    PRIMARY KEY (entry_id, action_index)
+                    run_id TEXT REFERENCES runs(run_id) ON DELETE CASCADE,
+                    created_at REAL NOT NULL
                 );
                 """
             )
+            if migrate:
+                db.executescript("""
+                    BEGIN IMMEDIATE;
+                    ALTER TABLE action_runs RENAME TO action_runs_legacy;
+                    CREATE TABLE action_runs (
+                        id INTEGER PRIMARY KEY,
+                        entry_id INTEGER NOT NULL REFERENCES entries(id),
+                        action_index INTEGER NOT NULL,
+                        action TEXT NOT NULL,
+                        outcome TEXT NOT NULL,
+                        metadata TEXT NOT NULL,
+                        run_id TEXT REFERENCES runs(run_id) ON DELETE CASCADE,
+                        created_at REAL NOT NULL
+                    );
+                    INSERT INTO action_runs
+                        (entry_id, action_index, action, outcome, metadata, created_at)
+                    SELECT entry_id, action_index, action, outcome, metadata,
+                        CAST(strftime('%s', 'now') AS REAL) FROM action_runs_legacy;
+                    DROP TABLE action_runs_legacy;
+                    COMMIT;
+                """)
+            db.execute("CREATE INDEX IF NOT EXISTS action_runs_run ON action_runs(run_id, id)")
 
     def connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path)
@@ -104,7 +174,8 @@ class Store:
         plan: list[ActionStep],
         *,
         full_text: bool = False,
-    ) -> None:
+        run_id: str | None = None,
+    ) -> int:
         plan_json = PLAN.dump_json(plan).decode()
         now = datetime.now(UTC)
         with closing(self.database.connect()) as db, db:
@@ -114,13 +185,14 @@ class Store:
                 (self.workflow_id, source_key),
             ).fetchone()
             state = "pending" if initialized else "published"
-            db.executemany(
-                """
+            inserted = 0
+            for item in reversed(items):
+                result = db.execute(
+                    """
                 INSERT INTO entries (workflow_id, guid, item, sort_date, state, plan, full_text)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(workflow_id, guid) DO NOTHING
                 """,
-                (
                     (
                         self.workflow_id,
                         item.guid,
@@ -129,10 +201,16 @@ class Store:
                         state,
                         plan_json,
                         full_text,
-                    )
-                    for item in reversed(items)
-                ),
-            )
+                    ),
+                )
+                if result.rowcount:
+                    inserted += 1
+                    if run_id:
+                        self._record_entry(db, run_id, result.lastrowid, item, state)
+            if run_id:
+                db.execute(
+                    "UPDATE runs SET new_count=new_count+? WHERE run_id=?", (inserted, run_id)
+                )
             db.execute(
                 """
                 INSERT INTO source_state (workflow_id, source_key, etag, last_modified)
@@ -142,6 +220,21 @@ class Store:
                 """,
                 (self.workflow_id, source_key, headers.get("etag"), headers.get("last-modified")),
             )
+
+        return inserted
+
+    @staticmethod
+    def _record_entry(db, run_id, row_id, item, state):
+        db.execute(
+            "INSERT INTO run_entries VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT(run_id, entry_id) DO UPDATE SET "
+            "title=excluded.title, link=excluded.link, state=excluded.state",
+            (run_id, row_id, item.title, item.link, state),
+        )
+
+    def record_pending(self, run_id: str, entry: Pending) -> None:
+        with closing(self.database.connect()) as db, db:
+            self._record_entry(db, run_id, entry.row_id, entry.item, "pending")
 
     def pending(self) -> list[Pending]:
         with closing(self.database.connect()) as db:
@@ -179,6 +272,7 @@ class Store:
         metadata: dict[str, Any],
         *,
         dropped: bool = False,
+        run_id: str | None = None,
     ) -> None:
         with closing(self.database.connect()) as db, db:
             entry = db.execute(
@@ -196,9 +290,16 @@ class Store:
             )
             if entry.rowcount:
                 db.execute(
-                    "INSERT INTO action_runs VALUES (?, ?, ?, ?, ?)",
-                    (row_id, index, name, outcome, json.dumps(metadata)),
+                    "INSERT INTO action_runs "
+                    "(entry_id, action_index, action, outcome, metadata, run_id, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (row_id, index, name, outcome, json.dumps(metadata), run_id, time.time()),
                 )
+
+                if run_id:
+                    self._record_entry(
+                        db, run_id, row_id, item, "dropped" if dropped else "pending"
+                    )
 
     def publish(self, row_id: int) -> None:
         with closing(self.database.connect()) as db, db:
@@ -215,3 +316,107 @@ class Store:
                 (self.workflow_id, limit),
             ).fetchall()
         return [Item.model_validate_json(row["item"]) for row in rows]
+
+    def start_run(self, run_id: str, scheduled_at: float) -> None:
+        with closing(self.database.connect()) as db, db:
+            db.execute(
+                "INSERT INTO runs(run_id, workflow_id, scheduled_at, started_at) VALUES(?,?,?,?)",
+                (run_id, self.workflow_id, scheduled_at, time.time()),
+            )
+            self._prune(db)
+
+    def finish_run(self, run_id: str, sources: list[dict], error: str | None = None) -> None:
+        with closing(self.database.connect()) as db, db:
+            counts = db.execute(
+                "SELECT COALESCE(SUM(outcome='dropped'),0), "
+                "COALESCE(SUM(outcome IN ('failed','interrupted')),0) "
+                "FROM action_runs WHERE run_id=?",
+                (run_id,),
+            ).fetchone()
+            failures = sum(bool(source.get("error")) for source in sources)
+            status = (
+                "error"
+                if error or (sources and failures == len(sources))
+                else "partial"
+                if failures or counts[1]
+                else "ok"
+            )
+            db.execute(
+                "UPDATE runs SET finished_at=?, status=?, sources=?, filtered_count=?, "
+                "action_failed_count=?, error=? WHERE run_id=? AND workflow_id=?",
+                (
+                    time.time(),
+                    status,
+                    json.dumps(sources),
+                    *counts,
+                    error,
+                    run_id,
+                    self.workflow_id,
+                ),
+            )
+            db.execute(
+                "UPDATE run_entries SET state='published' WHERE run_id=? AND state='pending' "
+                "AND entry_id IN (SELECT id FROM entries WHERE state='published')",
+                (run_id,),
+            )
+            self._prune(db)
+
+    def _prune(self, db) -> None:
+        db.execute(
+            "DELETE FROM runs WHERE run_id IN (SELECT run_id FROM runs WHERE workflow_id=? "
+            "ORDER BY started_at DESC, run_id DESC LIMIT -1 OFFSET ?)",
+            (self.workflow_id, RUN_RETENTION),
+        )
+        # Historical audits predate run IDs. Bound these independently, too.
+        db.execute(
+            "DELETE FROM action_runs WHERE id IN (SELECT a.id FROM action_runs a "
+            "JOIN entries e ON e.id=a.entry_id WHERE e.workflow_id=? AND a.run_id IS NULL "
+            "ORDER BY a.created_at DESC,a.id DESC LIMIT -1 OFFSET ?)",
+            (self.workflow_id, RUN_RETENTION),
+        )
+
+    @staticmethod
+    def _run_data(row) -> dict:
+        data = dict(row)
+        data["sources"] = json.loads(data["sources"])
+        return data
+
+    def runs(self, limit: int = 20, offset: int = 0) -> dict:
+        with closing(self.database.connect()) as db:
+            rows = db.execute(
+                "SELECT * FROM runs WHERE workflow_id=? "
+                "ORDER BY started_at DESC,run_id DESC LIMIT ? OFFSET ?",
+                (self.workflow_id, limit, offset),
+            ).fetchall()
+            total = db.execute(
+                "SELECT COUNT(*) FROM runs WHERE workflow_id=?", (self.workflow_id,)
+            ).fetchone()[0]
+        return {
+            "runs": [self._run_data(row) for row in rows],
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+        }
+
+    def run_detail(self, run_id: str) -> dict | None:
+        with closing(self.database.connect()) as db:
+            row = db.execute(
+                "SELECT * FROM runs WHERE workflow_id=? AND run_id=?", (self.workflow_id, run_id)
+            ).fetchone()
+            if row is None:
+                return None
+            entries = db.execute(
+                "SELECT entry_id,title,link,state FROM run_entries WHERE run_id=? ORDER BY entry_id",
+                (run_id,),
+            ).fetchall()
+            actions = db.execute(
+                "SELECT entry_id,action_index,action,outcome,metadata,created_at "
+                "FROM action_runs WHERE run_id=? ORDER BY entry_id,action_index,id",
+                (run_id,),
+            ).fetchall()
+        by_entry = {entry["entry_id"]: {**dict(entry), "actions": []} for entry in entries}
+        for action in actions:
+            data = dict(action)
+            data["metadata"] = json.loads(data["metadata"])
+            by_entry[data["entry_id"]]["actions"].append(data)
+        return {**self._run_data(row), "items": list(by_entry.values())}

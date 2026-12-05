@@ -3,12 +3,13 @@ import json
 import logging
 import os
 import secrets
+import sqlite3
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import ValidationError
@@ -319,6 +320,43 @@ async def available_models(request: Request) -> JSONResponse:
     except ModelCatalogError as exc:
         raise HTTPException(502, str(exc), headers=NO_STORE) from None
     return JSONResponse(models, headers=NO_STORE)
+
+
+async def workflow_store(workflow_id: str, request: Request):
+    async with request.app.state.state_lock:
+        if workflow_id not in request.app.state.workflows:
+            raise HTTPException(404, "工作流不存在", headers=NO_STORE)
+        poller = request.app.state.pollers.get(workflow_id)
+    if poller is None:
+        raise HTTPException(503, "工作流状态不可用", headers=NO_STORE)
+    return poller.store
+
+
+@admin_api.get("/workflows/{workflow_id}/runs")
+async def workflow_runs(
+    workflow_id: str,
+    request: Request,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> JSONResponse:
+    store = await workflow_store(workflow_id, request)
+    try:
+        data = await asyncio.to_thread(store.runs, limit, offset)
+    except sqlite3.Error:
+        raise HTTPException(503, "无法读取运行记录", headers=NO_STORE) from None
+    return JSONResponse(data, headers=NO_STORE)
+
+
+@admin_api.get("/workflows/{workflow_id}/runs/{run_id}")
+async def workflow_run_detail(workflow_id: str, run_id: str, request: Request) -> JSONResponse:
+    store = await workflow_store(workflow_id, request)
+    try:
+        data = await asyncio.to_thread(store.run_detail, run_id)
+    except sqlite3.Error:
+        raise HTTPException(503, "无法读取运行记录", headers=NO_STORE) from None
+    if data is None:
+        raise HTTPException(404, "运行记录不存在或已清理", headers=NO_STORE)
+    return JSONResponse(data, headers=NO_STORE)
 
 
 @admin_api.get("/workflows/{workflow_id}/feed-url")

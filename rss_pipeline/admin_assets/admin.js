@@ -1,4 +1,4 @@
-import { icon, VisualEditor } from "./visual.js?v=20261205.8";
+import { icon, VisualEditor } from "./visual.js?v=20261205.9";
 
 const configURL = "/admin/api/config";
 const schemaURL = "/admin/api/schema";
@@ -77,6 +77,7 @@ const visual = new VisualEditor({
         showNotice(error.message || "无法获取订阅地址", error.details, "error");
       });
   },
+  onRuns: async (path) => (await request(path)).data,
   onModels: async (provider, apiKey) => {
     const { data } = await request("/admin/api/ai/models", jsonOptions("POST", {
       provider, ...(apiKey ? { api_key: apiKey } : {}),

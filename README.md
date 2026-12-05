@@ -66,7 +66,7 @@ Compose 首次从页面保存后，以 `rss-data` 卷内的 `/app/data/config.ya
 - `ai_filter` 经 LiteLLM 的进程内 Decisions SDK 调用决策模型（包括 `gemini/gemini-decision-1`），不使用普通对话模拟判定。它按标题、来源和正文片段判断是否应该跳过。达到阈值才丢弃，调用失败时继续处理。SQLite 的 `action_runs` 保存判定分数、规则哈希和实际结果。
 - `full_text` 只对设置了 `full_text: true` 的源生效。提取不到足够正文时保留 RSS 内容。
 - `ai_summary` 经 LiteLLM `acompletion` 生成摘要并加在正文之前；选择 OpenAI Responses 协议时使用 `aresponses` 提取文本。模型调用失败时沿用该动作之前的内容。
-- `keep_latest` 只限制 RSS 输出条数，已见 GUID、处理结果和判定记录保留在 SQLite 中。AI 请求若在结果落盘前中断，恢复时跳过该次调用并继续处理。
+- `keep_latest` 只限制 RSS 输出条数，已见 GUID 和处理结果保留在 SQLite 中；运行记录与关联动作明细按工作流滚动保留最近 200 轮，历史无 run id 的动作记录另保留最近 200 条。AI 请求若在结果落盘前中断，恢复时跳过该次调用并继续处理。
 - 针对私人订阅，服务端只把标题、来源名和文章片段发给判断模型。确认源内容适合发送给你启用的模型服务后再开启 AI action。
 
 LiteLLM 在首次模型调用时懒加载，依赖下限为 `1.111.0`。Decisions 的请求和概率格式参考 [LiteLLM 官方文档](https://docs.litellm.ai/docs/decisions)。
@@ -81,8 +81,21 @@ uv run pytest
 uv run ruff check .
 ```
 
-本地启动前，把部署所用的变量导入 shell，或用已安装 dotenv 支持的启动方式。Uvicorn 运行一个 worker，让每个 workflow 只启动一个轮询任务。
+本地启动前，把部署所用的变量导入 shell，或用已安装 dotenv 支持的启动方式。Uvicorn 运行一个 worker，由一个哈希时间轮统一调度所有 workflow（1 秒 tick、512 槽，长间隔使用剩余轮数）。启动及新增/替换工作流立即运行；之后按计划时刻加 interval 触发，执行跨过的节拍直接跳过，不补跑，同一工作流不并发。
 
 ```sh
 uv run uvicorn rss_pipeline.app:app --port 8089 --workers 1 --no-access-log
 ```
+
+### 运行记录
+
+工作流页底部的「运行记录」显示每轮时间、新增/过滤/动作失败数和状态，点击一轮可查看条目标题、链接、动作步骤、筛选分数/阈值及失败摘要。刷新按钮获取最新状态，列表每页 20 轮。首次成功抓取仍直接发布已有条目；这些新入库条目计入新增数，但没有动作执行记录。
+
+每轮 UUID `run_id` 在抓取前生成并写入 `runs`，动作审计通过 `action_runs.run_id` 关联，条目快照存入 `run_entries`。`scheduled_at` / `started_at` / `finished_at` / `created_at` 均为 UTC Unix 秒数。`running` 表示进行中（异常退出也可能留下此状态），`ok` 表示成功，`partial` 表示部分来源或动作失败，`error` 表示所有来源失败或轮询发生致命错误。动作失败保持原有放行策略，异常摘要不包含可能携带密钥的原始错误消息。
+
+需要管理令牌的只读接口：
+
+- `GET /admin/api/workflows/{id}/runs?limit=20&offset=0`：按开始时间倒序返回 `runs`、`total`、`limit`、`offset`；limit 范围 1–100，offset 非负。
+- `GET /admin/api/workflows/{id}/runs/{run_id}`：返回本轮来源结果及条目、动作明细；不属于该工作流或已清理的 run 返回 404。
+
+已有 SQLite 自动迁移并先写入 `*.sqlite3.pre-runs.bak`（0600、保留原始备份）。旧动作行保留、run id 为空，created_at 使用迁移时刻；历史记录无法追溯关联到新生成的轮次。清理运行历史会级联清理对应的条目快照和动作记录，不删除已见 GUID，不会导致旧条目重复处理。备份不参与滚动清理。

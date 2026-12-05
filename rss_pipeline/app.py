@@ -5,9 +5,10 @@ import os
 import secrets
 import sqlite3
 from collections.abc import AsyncIterator
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import asynccontextmanager
 from email.utils import format_datetime
 from pathlib import Path
+from uuid import uuid4
 from xml.etree import ElementTree as ET
 
 import aiohttp
@@ -24,6 +25,7 @@ from .config_secrets import SecretStore, resolve_secret
 from .items import Item, plain_text, xml_text
 from .network import Fetcher, PublicFetcher, public_connector
 from .poller import Poller
+from .scheduler import TimingWheel
 from .store import Database, Store
 
 logger = logging.getLogger(__name__)
@@ -34,6 +36,8 @@ class _AdminAssets(StaticFiles):
         response = await super().get_response(path, scope)
         response.headers["Cache-Control"] = "no-store"
         return response
+
+
 CONTENT_NS = "http://purl.org/rss/1.0/modules/content/"
 ET.register_namespace("content", CONTENT_NS)
 
@@ -137,29 +141,20 @@ def create_app(
                     store = Store(database, workflow.id)
                 return Poller(workflow, store, public_fetcher, model_clients, provider_map)
 
-            async def schedule(
-                workflow: WorkflowConfig,
-                poller: Poller | None,
-                model_clients: AIClients,
-                provider_map: dict[str, AIProvider],
-                ready: asyncio.Event | None = None,
-            ) -> None:
-                if ready is not None:
-                    await ready.wait()
-                while True:
-                    try:
-                        if poller is None:
-                            # Serialize recovery of unavailable state with configuration saves.
-                            async with config_lock:
-                                poller = await build_poller(workflow, model_clients, provider_map)
-                                async with state_lock:
-                                    pollers[workflow.id] = poller
-                        await poller.run_once()
-                    except Exception as exc:
-                        logger.error(
-                            "workflow=%s cycle failed (%s)", workflow.id, type(exc).__name__
-                        )
-                    await asyncio.sleep(workflow.interval_seconds)
+            scheduler = TimingWheel()
+            application.state.scheduler = scheduler
+
+            def register(workflow, poller, model_clients, provider_map):
+                async def cycle(scheduled_at):
+                    nonlocal poller
+                    run_id = str(uuid4())
+                    if poller is None:
+                        poller = await build_poller(workflow, model_clients, provider_map)
+                        async with state_lock:
+                            pollers[workflow.id] = poller
+                    await poller.run_once(scheduled_at, run_id)
+
+                return scheduler.add(workflow.id, workflow.interval_seconds, cycle)
 
             async def start(workflow: WorkflowConfig) -> None:
                 if workflow.token_env and not credentials.get(workflow.token_env):
@@ -175,11 +170,11 @@ def create_app(
 
             await asyncio.gather(*(start(wf) for wf in workflows.values()))
             tasks = {
-                wf.id: asyncio.create_task(
-                    schedule(wf, pollers.get(wf.id), models, providers), name=wf.id
-                )
+                wf.id: register(wf, pollers.get(wf.id), models, providers)
                 for wf in workflows.values()
             }
+            scheduler.start()
+            # Compatibility name: values now represent wheel registrations, not sleep tasks.
             application.state.tasks = tasks
 
             async def apply_config() -> None:
@@ -224,67 +219,43 @@ def create_app(
                 replaced = {
                     name
                     for name in tasks
-                    if name not in updated_pollers
-                    or updated_pollers[name] is not pollers.get(name)
+                    if name not in updated_pollers or updated_pollers[name] is not pollers.get(name)
                 }
-                async with AsyncExitStack() as cycles:
-                    # Let affected cycles finish their threaded writes before stopping them.
-                    # Other workflows and feed readers remain available while we wait.
-                    for name in sorted(replaced):
-                        if previous := pollers.get(name):
-                            await cycles.enter_async_context(previous.lock)
-                    ready = asyncio.Event()
-                    created = {}
-                    try:
-                        for workflow in updated.workflows:
-                            if workflow.id not in tasks or workflow.id in replaced:
-                                created[workflow.id] = asyncio.create_task(
-                                    schedule(
-                                        workflow,
-                                        updated_pollers[workflow.id],
-                                        updated_models,
-                                        updated_providers,
-                                        ready,
-                                    ),
-                                    name=workflow.id,
-                                )
-                        async with state_lock:
-                            updated_tasks = {
-                                name: task for name, task in tasks.items() if name not in replaced
-                            } | created
-                            stopped = [tasks[name] for name in replaced]
-                            for task in stopped:
-                                task.cancel()
-                            for poller in updated_pollers.values():
-                                poller.ai = updated_models
-                                poller.providers = updated_providers
-                            workflows = updated_workflows
-                            pollers = updated_pollers
-                            tasks = updated_tasks
-                            credentials = updated_credentials
-                            providers = updated_providers
-                            models = updated_models
-                            application.state.workflows = workflows
-                            application.state.pollers = pollers
-                            application.state.tasks = tasks
-                            application.state.active_credentials = credentials
-                            application.state.active_stored_secrets = updated_secrets
-                            application.state.active_config_etag = document.etag
-                            ready.set()
-                    except BaseException:
-                        for task in created.values():
-                            task.cancel()
-                        await asyncio.gather(*created.values(), return_exceptions=True)
-                        raise
-                    await asyncio.gather(*stopped, return_exceptions=True)
+                stopped = [tasks[name] for name in replaced]
+                for timer in stopped:
+                    scheduler.cancel(timer)
+                # No affected timer can trigger while its existing cycle finishes.
+                # Unchanged timers and feed readers continue during threaded writes.
+                await scheduler.drain(stopped)
+                async with state_lock:
+                    for poller in updated_pollers.values():
+                        poller.ai = updated_models
+                        poller.providers = updated_providers
+                    workflows = updated_workflows
+                    pollers = updated_pollers
+                    credentials = updated_credentials
+                    providers = updated_providers
+                    models = updated_models
+                    tasks = {name: timer for name, timer in tasks.items() if name not in replaced}
+                    tasks.update(
+                        {
+                            wf.id: register(wf, updated_pollers[wf.id], models, providers)
+                            for wf in updated.workflows
+                            if wf.id not in tasks
+                        }
+                    )
+                    application.state.workflows = workflows
+                    application.state.pollers = pollers
+                    application.state.tasks = tasks
+                    application.state.active_credentials = credentials
+                    application.state.active_stored_secrets = updated_secrets
+                    application.state.active_config_etag = document.etag
 
             application.state.apply_config = apply_config
             try:
                 yield
             finally:
-                for task in tasks.values():
-                    task.cancel()
-                await asyncio.gather(*tasks.values(), return_exceptions=True)
+                await scheduler.close()
 
     application = FastAPI(title="RSS Pipeline", lifespan=lifespan)
     application.include_router(admin_router)

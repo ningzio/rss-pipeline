@@ -1,36 +1,30 @@
-已完成管理页「记住管理令牌」。工作分支为 `feature-remember-token`，基于派发时最新的 `main`：`0e7d398ea92f457e174bc3f5e2211f5924a27fac`；已通过 `git fetch origin main` 核对。未合并到 `main`。
+# Timing wheel scheduling and workflow run records
 
-变更仅涉及管理页前端及本报告：
+Implemented on `feature-run-records`, based on `742b60d` (the latest `origin/main` verified with `git fetch origin` before changes). No merge into `main` or deployment was performed.
 
-- `rss_pipeline/admin_page.html`：增加默认不勾选的「记住管理令牌」复选框，更新前端资源版本。
-- `rss_pipeline/admin_assets/admin.css`：复用现有复选框样式，适配解锁表单。
-- `rss_pipeline/admin_assets/admin.js`：手动解锁与自动恢复共用鉴权流程；勾选且解锁成功后保存到 `localStorage` 的 `rss-pipeline-admin-token`；不勾选时清除旧值，令牌仅保留在内存中。
-- 页面加载时使用已记住的令牌请求 `GET /admin/api/config` 等原有鉴权接口，成功后进入配置界面。收到 401 时清除已存令牌，并提示「已记住的管理令牌已失效，请重新输入。」锁定时同步清除已存令牌并重置复选框。
-- 暂时性服务错误保留已记住的令牌；浏览器禁止存储时仍可解锁，并提示刷新后需要重新输入。
+## Changes
 
-后端接口和令牌机制未改动。
+- Added one in-process hashed timing wheel for all workflows: **1-second tick, 512 dictionary-backed slots**, and a remaining-revolutions counter per registration. Insertion and cancellation are O(1); only the wheel driver sleeps. A short-lived task executes each active round.
+- Startup, added workflows, and replaced workflow configurations run immediately. Subsequent deadlines advance from the previous **planned** deadline plus the interval. Busy beats and missed beats are skipped, without catch-up execution or overlapping rounds for a workflow. Scheduling uses a monotonic clock; recorded dates are UTC Unix seconds.
+- Hot application prepares new pollers before changing registrations. It cancels affected timers, lets their active rounds finish (including threaded SQLite writes), and then registers replacements. Unchanged workflows preserve their timer and poller. Existing feed cache, token rotation, ETag normalization, and reverse-proxy behavior remain covered by the existing tests.
+- A UUID `run_id` is generated for each trigger. The poller persists a `runs` row before fetching, then records planned/start/end times, status, source keys, HTTP statuses/errors, fetched item counts, newly inserted item count, filtered item count, and failed action count. Interrupted actions also count as failures. Source failures produce `partial` or `error`; fatal cycle failures produce `error`. A crashed process can leave `running` rows, which do not lock later runs.
+- All completed, filtered, failed, or recovered/interrupted action audits carry the current `action_runs.run_id` and `created_at`. A surrogate primary key permits multiple audit rows for the same entry/action rather than overwriting an earlier execution. `run_entries` preserves per-round titles, links, and item states, including filtered items and baseline items that execute no actions.
+- SQLite migration preserves legacy action rows with null `run_id` and a migration-time `created_at`. Before rewriting the legacy audit table, it atomically publishes an original SQLite backup at `*.sqlite3.pre-runs.bak`, mode **0600**, using SQLite's backup API to include committed WAL data. Reopening is idempotent and does not overwrite the backup. Existing published entries, source validators, and queued action plans survive migration.
+- **Retention: 200 most recent runs per workflow.** Cleanup happens at run start and completion, including abandoned running rows. Deleting an old run cascades to its action audits and item snapshots. Legacy action audits without a run ID retain the most recent **200 rows per workflow** independently. Seen GUIDs and feed entries are not deleted, preventing reprocessing. The original migration backup is preserved.
+- Added authenticated, non-cacheable APIs:
+  - `GET /admin/api/workflows/{id}/runs?limit=20&offset=0`: descending start-time order, pagination and total count; limit 1–100, nonnegative offset.
+  - `GET /admin/api/workflows/{id}/runs/{run_id}`: source results and per-item action outcomes/metadata, scoped to the workflow; missing, expired, and cross-workflow IDs return 404.
+- Added the workflow page's **运行记录** section: time, counts, status, refresh, pagination, and keyboard-accessible per-run disclosures. Details show article links, explicit filtered/failed markers, action step positions, filter scores/thresholds, and failure summaries. Rendering uses DOM text and validated HTTP(S) article links. Original error messages are not persisted, since provider/source errors may contain secrets. The existing flat gray UI is preserved; no framework was added. Asset versions were bumped to `20261205.9`, including the new module import.
+- Updated README with scheduling, API, status, migration, count, and retention semantics. First successful source fetch still publishes its existing items directly; inserted baseline items count as new database entries but have no action executions.
 
-浏览器验证使用 Playwright 驱动真实 Chromium `159.0.8154.6`（headless），连接本地 Uvicorn 应用 `http://127.0.0.1:18765/admin`，使用独立测试配置与测试令牌。以下检查全部通过：
+## Verification
 
-| 场景 | 结果 |
-| --- | --- |
-| 初次打开管理页 | 显示解锁表单，复选框默认不勾选，无自动鉴权请求 |
-| 勾选记住 → 解锁 → 刷新 | 成功后写入令牌；刷新发出带该令牌的配置请求并获得 200，直接进入配置界面 |
-| 锁定 → 刷新 | 立即清除已存令牌；刷新后显示解锁表单 |
-| 不勾选 → 解锁 → 刷新 | 解锁期间不保存令牌；刷新后显示解锁表单 |
-| 已有旧令牌，再选择不勾选并解锁 | 清除旧值；刷新后显示解锁表单 |
-| 勾选记住但输入错误令牌 | 鉴权失败，未保存错误令牌 |
-| 加载已失效令牌 | 真实接口返回 401；清除旧值，显示轻提示；再次刷新不重复尝试 |
-| 自动恢复时模拟配置接口 503 | 保留已存令牌；之后不勾选并成功解锁会清除旧值 |
-| 模拟浏览器禁止 localStorage | 可正常解锁和锁定；提示无法记住，刷新后显示解锁表单 |
-| 390px 宽度的移动端视口 | 复选框可见，无横向溢出 |
+- `.venv/bin/pytest -q`: **150 passed, 1 failed**. The only failure is the documented pre-existing `tests/test_pipeline.py::test_rss_output_carries_workflow_ttl` (expected HTTP 200, actual 404 from its redacted fixture token). This test and its production behavior were not changed.
+- New coverage in `tests/test_scheduler.py` and `tests/test_runs.py`: **21 passing cases** covering due timers, cancellation, immediate startup, cross-revolution timers, tick rounding, no drift, busy-beat skipping, event-loop stalls, clean driver shutdown, migrations/backups, resumed queues, retention/cascades, abandoned runs, repeated audits, API authorization/pagination/isolation, source/fatal errors, and failed-filter pass-through.
+- The specified mixed round verifies **3 new items, 1 filtered item, 1 failed summary**, status `partial`, and all **5 executed actions** queried through its run ID. Filter score/threshold and timeout reason are present; failed actions do not drop articles.
+- `.venv/bin/ruff check rss_pipeline tests`: passed.
+- `git diff --check`: passed.
+- Real Chromium **159.0.8154.6**, driven by Playwright against an isolated local staging fixture app at `127.0.0.1:18766`, verified desktop **1440×1100** and mobile **390×844**. Both passed run counts, per-run expansion, all three item details/five action records, filtering/failure markers and reasons, article links, keyboard toggle, two-page navigation, refresh, empty rounds, and workflow switching. No JavaScript/console errors or horizontal overflow. Rendered screenshots were inspected. The check was repeated after the final CSS adjustment.
+- Browser scripts, screenshots, and JSON evidence are local ignored artifacts in `.venv/run-records-check/`. Tests use temporary SQLite files; the browser app uses fixture configuration, a fixture admin token, stubbed RSS responses, and fake AI clients. No production/shared-staging config or data and no real AI keys were changed. The shared staging deployment itself was not updated, consistent with repository-only work.
 
-浏览器检查全程无未捕获的 JavaScript 异常。截图及检查结果保存在本地已忽略目录 `.venv/remember-token-check/`。
-
-测试与检查结果：
-
-- 修改前执行 `.venv/bin/python -m pytest -q`：75 passed，1 failed。
-- 修改后执行 `.venv/bin/python -m pytest -q --basetemp=.venv/remember-token-check/pytest`：75 passed，1 failed。
-- 两次唯一失败均为任务说明中允许的已知失败 `tests/test_pipeline.py::test_rss_output_carries_workflow_ttl`：第 222 行期望 HTTP 200，实际为 404。未修改该测试或相关后端代码。
-- `.venv/bin/python -m ruff check .`：通过。
-- `git diff --check`：通过。
+The test environment also emits pre-existing dependency deprecation/optional SOCKS warnings and a warning that the root-owned pytest cache is unwritable; these do not introduce additional test failures.
