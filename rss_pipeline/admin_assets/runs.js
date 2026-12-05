@@ -17,7 +17,7 @@ function control(text, handler) {
   return result;
 }
 
-export function runRecords(workflowId, request) {
+export function runRecords(workflowId, request, onSelect = () => {}) {
   const panel = node("section", "panel section run-records");
   panel.setAttribute("aria-label", "运行记录");
   const head = node("div", "section-head");
@@ -38,7 +38,7 @@ export function runRecords(workflowId, request) {
   panel.append(head, body);
   body.append(message, pages);
 
-  async function showDetail(run, target) {
+  async function showDetail(run, target, retry) {
     target.replaceChildren(node("p", "field-hint", "正在读取条目…"));
     try {
       const detail = await request(`${url}/${encodeURIComponent(run.run_id)}`);
@@ -89,12 +89,12 @@ export function runRecords(workflowId, request) {
         article.append(list);
         target.append(article);
       }
-      return true;
+      return detail;
     } catch (error) {
       if (!panel.isConnected) return;
       target.replaceChildren(node("p", "run-problem", error.message || "无法读取条目明细"),
-        control("重试", () => showDetail(run, target)));
-      return false;
+        control("重试", retry));
+      return null;
     }
   }
 
@@ -118,13 +118,18 @@ export function runRecords(workflowId, request) {
           node("span", "run-counts", `新增 ${run.new_count} · 过滤 ${run.filtered_count} · 失败 ${run.action_failed_count}`),
           node("span", `run-badge run-status-${run.status}`, statuses[run.status] || run.status));
         const detail = node("div", "run-detail");
-        let loaded = false;
-        let pending = false;
-        row.addEventListener("toggle", async () => {
-          if (!row.open || loaded || pending) return;
-          pending = true;
-          loaded = await showDetail(run, detail);
-          pending = false;
+        let pendingDetail = null;
+        const selectRun = (retry = false) => {
+          if (!pendingDetail || retry) {
+            pendingDetail = showDetail(run, detail, () => selectRun(true)).then((data) => {
+              if (!data) pendingDetail = null;
+              return data;
+            });
+          }
+          onSelect(run, pendingDetail);
+        };
+        row.addEventListener("toggle", () => {
+          if (row.open) selectRun();
         });
         row.append(summary, detail);
         body.insertBefore(row, pages);

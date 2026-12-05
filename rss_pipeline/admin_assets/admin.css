@@ -528,7 +528,34 @@ input[type="number"], input[type="url"] { font-family: var(--mono); font-size: 1
 .run-actions { list-style: none; padding: 0; margin: 7px 0 0; display: grid; gap: 6px; color: var(--muted); font-size: 12px; }
 .run-actions .run-problem { color: var(--ink); }
 .run-pages { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+
+.canvas-body { display: grid; gap: 12px; min-width: 0; }
+.canvas-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 9px; background: var(--inset); border: 1px solid var(--edge); border-radius: var(--radius); font-size: 12px; }
+.canvas-status > span { min-width: 0; overflow-wrap: anywhere; }
+.canvas-viewport { overflow-x: auto; min-width: 0; padding: 3px; }
+.canvas-chain { display: flex; align-items: stretch; width: max-content; min-width: 100%; margin: 0; padding: 0; list-style: none; }
+.canvas-step { display: flex; align-items: center; }
+.canvas-node { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; align-self: stretch; width: 196px; min-height: 136px; padding: 13px; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--panel); color: var(--ink); text-align: left; overflow-wrap: anywhere; }
+.canvas-node:hover { background: var(--inset); border-color: var(--muted); }
+.canvas-node[aria-pressed="true"] { border-color: var(--ink); background: var(--inset); }
+.canvas-node-failed { border-style: dashed; border-color: var(--muted); }
+.canvas-node strong { font-size: 13px; }
+.canvas-node-kind { font-size: 10px; color: var(--muted); }
+.canvas-node-summary { font-size: 11px; line-height: 1.6; color: var(--muted); }
+.canvas-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: auto; padding-top: 3px; }
+.canvas-connector { width: 38px; height: 38px; fill: none; stroke: var(--muted); stroke-width: 1.3; }
+.canvas-details { min-width: 0; padding-top: 14px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.canvas-detail-title { margin: 0 0 8px; font-size: 13px; }
+.canvas-details .run-item > strong { display: block; margin-bottom: 5px; font-size: 12px; }
+.canvas-details .run-item > .field-hint { margin-top: 6px; }
+.canvas-details a { color: var(--ink); text-underline-offset: 3px; }
+.canvas-more { margin-top: 12px; }
+.action-card.canvas-target { border-color: var(--muted); outline: 2px solid var(--edge); outline-offset: 3px; scroll-margin-block: 24px; }
 @media (max-width: 660px) {
+  .canvas-chain { flex-direction: column; width: 100%; }
+  .canvas-step { flex-direction: column; }
+  .canvas-node { width: 100%; min-height: 105px; }
+  .canvas-connector { transform: rotate(90deg); height: 32px; }
   .run-time { flex: 1; }
   .run-counts { order: 1; flex-basis: 100%; padding-left: 16px; }
 }

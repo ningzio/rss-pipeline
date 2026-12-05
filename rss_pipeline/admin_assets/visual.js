@@ -1,4 +1,5 @@
-import { runRecords } from "./runs.js?v=20261205.9";
+import { runRecords } from "./runs.js?v=20261205.10";
+import { actionCanvas } from "./canvas.js?v=20261205.10";
 
 const svgNamespace = "http://www.w3.org/2000/svg";
 const paths = {
@@ -278,7 +279,10 @@ export class VisualEditor {
 
   changed({ render = false, list = false } = {}) {
     if (render) this.render();
-    else if (list) this.renderList();
+    else {
+      if (list) this.renderList();
+      this.canvas?.refresh();
+    }
     this.onChange();
   }
 
@@ -450,6 +454,7 @@ export class VisualEditor {
   render() {
     this.renderList();
     this.form.replaceChildren();
+    this.canvas = null;
     if (this.tab === "ai") {
       const profile = this.draft.ai.providers[this.selected.ai];
       if (profile) this.form.append(this.provider(profile));
@@ -466,13 +471,28 @@ export class VisualEditor {
         this.changed({ render: true });
       }, { style: "quiet", glyph: "trash" });
       const overview = this.overview(workflow.title || workflow.id, `/feeds/${workflow.id}.xml`, remove, true);
+      const canvas = actionCanvas(workflow, {
+        declarations: this.schemas.actions || {}, providers: this.draft.ai.providers,
+        describeAction: actionDescription, labels: fieldLabels,
+        onEditAction: (index) => {
+          const cards = this.form.querySelectorAll(".action-card");
+          cards.forEach((card) => card.classList.remove("canvas-target"));
+          const card = cards[index];
+          if (!card) return;
+          card.classList.add("canvas-target");
+          card.focus({ preventScroll: true });
+          card.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+        },
+      });
+      this.canvas = canvas;
       this.form.append(
         overview,
+        canvas.panel,
         this.workflowSettings(workflow, overview),
         this.sources(workflow),
         this.actions(workflow),
         this.output(workflow),
-        runRecords(workflow.id, this.onRuns),
+        runRecords(workflow.id, this.onRuns, (run, detail) => canvas.selectRun(run, detail)),
       );
       this.onNavigate(workflow.id);
     }
@@ -630,6 +650,7 @@ export class VisualEditor {
       const declaration = Object.hasOwn(declarations, action.type) ? declarations[action.type] : null;
       const [title, description] = actionDescription(action.type);
       const card = element("li", "panel action-card");
+      card.tabIndex = -1;
       const heading = element("div", "action-head");
       const spelling = element("div", "action-label");
       spelling.append(element("strong", "", title), element("code", "", action.type));
