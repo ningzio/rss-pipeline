@@ -8,6 +8,7 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 from ..ai import AIClients
+from ..config import AIKind, AIProfile
 from ..items import Item
 from ..network import Fetcher
 
@@ -17,6 +18,7 @@ class ActionContext:
     fetcher: Fetcher
     ai: AIClients
     full_text: bool
+    ai_config: AIProfile | None = None
 
 
 @dataclass(frozen=True)
@@ -32,7 +34,7 @@ class Action:
     schema: type[BaseModel]
     run: Callable[[Item, Any, ActionContext], Awaitable[ActionResult]]
     scope: Literal["item", "feed"] = "item"
-    is_ai: bool = False
+    requires: AIKind | None = None
 
 
 @cache

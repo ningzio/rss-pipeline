@@ -15,10 +15,11 @@ install -m 0600 .env.example .env
 | --- | --- |
 | `TECH_NEWS_FEED_TOKEN` | 示例 workflow 的随机订阅令牌，建议使用 `openssl rand -hex 32` 生成 |
 | `GEMINI_API_KEY` | Google AI Studio 密钥，供 Gemini Decisions API 使用 |
-| `CPA_BASE_URL` | CPA 的 OpenAI 兼容 API 基础地址，例如 `https://cpa.example.com/v1` |
+| `CPA_BASE_URL` | 仅首次从 v1 配置升级时使用，迁移到 AI 配置条目的端点 |
 | `CPA_API_KEY` | CPA 客户端密钥 |
+| `RSS_PIPELINE_ADMIN_TOKEN` | Web UI 管理令牌，与订阅令牌分别生成 |
 
-在 `config.yaml` 选好源，并把摘要模型设为你的 CPA 提供的 Flash-Lite 模型 ID 或别名。
+在 `config.yaml` 选好源，并在 `ai.configs` 设置 CPA 的实际端点和模型 ID 或别名。
 
 ```sh
 docker compose up --build -d
@@ -39,7 +40,20 @@ docker build --secret id=pip_ca,src=/etc/ssl/certs/ca-certificates.crt -t rss-pi
 
 在 `.env` 设置独立的 `RSS_PIPELINE_ADMIN_TOKEN`，可用 `openssl rand -hex 32` 生成。首次设置令牌后执行 `docker compose up -d --build`，访问本机的 `http://127.0.0.1:8089/admin` 并用该令牌解锁。经反向代理访问时，为 `/admin` 及其子路径启用 HTTPS 并转发 `Authorization` 请求头。
 
-页面可以读取、校验和保存完整 YAML。第一次从页面保存时，Compose 会在 `rss-data` 卷写入 `/app/data/config.yaml`。此后以卷内文件为准，宿主机的初始 `config.yaml` 仍作为首次启动的配置来源。页面保存后执行 `docker compose restart rss-pipeline` 使更改生效。直接运行 FastAPI 时，编辑器默认写入 `RSS_PIPELINE_CONFIG` 指定的文件，目录需要对服务进程可写。
+管理页按领域分为四个页签。
+
+- **工作流**用于编辑轮询间隔、来源和订阅输出。
+- **动作链**先选工作流，再添加、排序和配置该工作流的动作。AI 动作只能选用能力匹配的 AI 条目。
+- **AI 配置**用于设置端点、模型和密钥变量名。多个动作可以引用同一条目。删除有引用的条目前，需先修改引用。
+- **高级**提供脱敏的 YAML 编辑。保留 URL 原位置的脱敏占位符时，服务端会回填现有值。保存时会重新序列化 YAML。
+
+可从 AI 配置页替换密钥。服务器将明文保存在持久卷的 `secrets.json`，文件权限为 `0600`，页面只显示是否设置。运行时优先读取该文件，再回退到环境变量。配置和密钥保存后都执行 `docker compose restart rss-pipeline` 生效。
+
+Compose 首次从页面保存后，以 `rss-data` 卷内的 `/app/data/config.yaml` 为准。直接运行 FastAPI 时，编辑器默认写入 `RSS_PIPELINE_CONFIG` 指定的文件，目录需要对服务进程可写。
+
+### 从 v1 升级
+
+首次启动时，服务会备份有效的旧配置到生效配置旁边的 `config.yaml.<摘要>.v1.bak`，再写入 v2 配置。迁移会把原动作中的模型和 `CPA_BASE_URL` 提取为 AI 条目，保留工作流 ID、动作顺序、模型和密钥变量。应用继续使用已有 SQLite 状态。备份文件保留原始配置，权限为 `0600`。
 
 ## 处理方式
 
@@ -50,7 +64,7 @@ docker build --secret id=pip_ca,src=/etc/ssl/certs/ca-certificates.crt -t rss-pi
 - `keep_latest` 只限制 RSS 输出条数，已见 GUID、处理结果和判定记录保留在 SQLite 中。AI 请求若在结果落盘前中断，恢复时跳过该次调用并继续处理。
 - 针对私人订阅，服务端只把标题、来源名和文章片段发给判断模型。确认源内容适合发送给你启用的模型服务后再开启 AI action。
 
-Action 模块放在 `rss_pipeline/actions/`，导出一个声明名称、参数 schema 和运行函数的 `ACTION` 即可注册。
+Action 模块放在 `rss_pipeline/actions/`，导出一个声明名称、参数 schema、运行函数和 `requires` 能力类型的 `ACTION` 即可注册。无 AI 依赖的动作可以省略 `requires`。
 
 ## 本地开发
 

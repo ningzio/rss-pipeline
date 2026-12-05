@@ -1,41 +1,33 @@
 import json
-import os
+from collections.abc import Mapping
 
 import httpx
+
+from .config import AIProfile
 
 DECISIONS_URL = "https://generativelanguage.googleapis.com/v1beta/decisions"
 
 
 class AIClients:
-    def __init__(
-        self,
-        http: httpx.AsyncClient,
-        gemini_key: str | None,
-        cpa_key: str | None,
-        cpa_base_url: str | None,
-    ) -> None:
+    def __init__(self, http: httpx.AsyncClient, credentials: Mapping[str, str]) -> None:
         self.http = http
-        self.gemini_key = gemini_key
-        self.cpa_key = cpa_key
-        self.cpa_base_url = cpa_base_url
+        self.credentials = credentials
 
-    @classmethod
-    def from_env(cls, http: httpx.AsyncClient) -> "AIClients":
-        return cls(
-            http,
-            os.getenv("GEMINI_API_KEY"),
-            os.getenv("CPA_API_KEY"),
-            os.getenv("CPA_BASE_URL"),
+    def _key(self, profile: AIProfile) -> str:
+        key = self.credentials.get(profile.api_key_env)
+        if not key:
+            raise ValueError("configured AI credential is missing")
+        return key
+
+    async def decide(self, profile: AIProfile, article: dict[str, str], criteria: str) -> float:
+        endpoint = (
+            f"{str(profile.base_url).rstrip('/')}/decisions" if profile.base_url else DECISIONS_URL
         )
-
-    async def decide(self, model: str, article: dict[str, str], criteria: str) -> float:
-        if not self.gemini_key:
-            raise ValueError("GEMINI_API_KEY is missing")
         response = await self.http.post(
-            DECISIONS_URL,
-            headers={"x-goog-api-key": self.gemini_key},
+            endpoint,
+            headers={"x-goog-api-key": self._key(profile)},
             json={
-                "model": f"models/{model.removeprefix('models/')}",
+                "model": f"models/{profile.model.removeprefix('models/')}",
                 "input": json.dumps(article, ensure_ascii=False),
                 "questions": {
                     "drop": {
@@ -59,14 +51,14 @@ class AIClients:
             raise ValueError("Gemini probability outside 0–1")
         return float(probability)
 
-    async def summarize(self, model: str, article: str, lang: str) -> str:
-        if not self.cpa_base_url or not self.cpa_key:
-            raise ValueError("CPA_BASE_URL or CPA_API_KEY is missing")
+    async def summarize(self, profile: AIProfile, article: str, lang: str) -> str:
+        if not profile.base_url:
+            raise ValueError("configured chat base URL is missing")
         response = await self.http.post(
-            f"{self.cpa_base_url.rstrip('/')}/chat/completions",
-            headers={"authorization": f"Bearer {self.cpa_key}"},
+            f"{str(profile.base_url).rstrip('/')}/chat/completions",
+            headers={"authorization": f"Bearer {self._key(profile)}"},
             json={
-                "model": model,
+                "model": profile.model,
                 "messages": [
                     {
                         "role": "system",

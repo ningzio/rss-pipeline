@@ -29,15 +29,35 @@ def rss(*entries):
 def config(*urls, actions=(), keep_latest=10):
     return Config.model_validate(
         {
+            "ai": {
+                "configs": [
+                    {
+                        "id": "decision",
+                        "kind": "decision",
+                        "provider": "gemini-decisions",
+                        "api_key_env": "GEMINI_API_KEY",
+                        "model": "gemini-decision-1",
+                    },
+                    {
+                        "id": "chat",
+                        "kind": "chat",
+                        "provider": "openai-compatible",
+                        "base_url": "https://cpa.example.net/v1",
+                        "api_key_env": "CPA_API_KEY",
+                        "model": "gpt-6.1-sol",
+                    },
+                ]
+            },
             "workflows": [
                 {
                     "id": "tech",
                     "sources": [{"url": url} for url in urls],
                     "interval": "10m",
                     "actions": list(actions),
-                    "output": {"keep_latest": keep_latest, "token_env": "TEST_FEED_TOKEN"},
+                    "keep_latest": keep_latest,
+                    "token_env": "TEST_FEED_TOKEN",
                 }
-            ]
+            ],
         }
     )
 
@@ -242,8 +262,26 @@ def test_app_creates_one_database_for_all_workflows(tmp_path, monkeypatch):
 
 def test_shared_database_isolates_validators_and_filter_results_for_same_source(tmp_path):
     async def scenario():
-        tech = config(TECH, actions=[{"ai_filter": {"criteria": "Skip releases"}}]).workflows[0]
-        blog = config(TECH, actions=[{"ai_filter": {"criteria": "Keep releases"}}]).workflows[0]
+        tech = config(
+            TECH,
+            actions=[
+                {
+                    "type": "ai_filter",
+                    "ai_config": "decision",
+                    "params": {"criteria": "Skip releases"},
+                }
+            ],
+        ).workflows[0]
+        blog = config(
+            TECH,
+            actions=[
+                {
+                    "type": "ai_filter",
+                    "ai_config": "decision",
+                    "params": {"criteria": "Keep releases"},
+                }
+            ],
+        ).workflows[0]
         blog = blog.model_copy(update={"id": "blog"})
         entry = rss(("release", "A new release"))
         tech_fetch = SourceResponses(
@@ -262,8 +300,9 @@ def test_shared_database_isolates_validators_and_filter_results_for_same_source(
         tech_store = Store(db, tech.id)
         blog_store = Store(db, blog.id)
         decisions = DecideReleases()
-        tech_poller = Poller(tech, tech_store, tech_fetch, decisions)
-        blog_poller = Poller(blog, blog_store, blog_fetch, decisions)
+        profiles = {profile.id: profile for profile in config(TECH).ai.configs}
+        tech_poller = Poller(tech, tech_store, tech_fetch, decisions, profiles)
+        blog_poller = Poller(blog, blog_store, blog_fetch, decisions, profiles)
 
         for _ in range(2):
             await asyncio.gather(tech_poller.run_once(), blog_poller.run_once())

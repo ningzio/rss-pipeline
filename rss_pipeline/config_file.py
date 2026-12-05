@@ -10,6 +10,7 @@ import yaml
 from pydantic import ValidationError
 
 from .config import Config
+from .migration import migrate_v1
 
 
 class InvalidConfig(ValueError):
@@ -22,30 +23,41 @@ class StaleConfig(ValueError):
     pass
 
 
-def parse_config(text: str) -> Config:
+def read_yaml(text: str):
     try:
-        raw = yaml.safe_load(text)
+        return yaml.safe_load(text)
     except yaml.YAMLError as exc:
         mark = getattr(exc, "problem_mark", None)
         location = f"第 {mark.line + 1} 行，第 {mark.column + 1} 列" if mark else "YAML"
-        raise InvalidConfig(
-            [f"{location} · {getattr(exc, 'problem', None) or '格式有误'}"]
-        ) from None
-    except (ValueError, OverflowError) as exc:
-        raise InvalidConfig([f"YAML 包含无效值 · {exc}"]) from None
-    except RecursionError:
-        raise InvalidConfig(["YAML 嵌套过深"]) from None
+        # A parser error may quote a source URL or another sensitive value.
+        raise InvalidConfig([f"{location} · YAML 格式有误"]) from None
+    except (ValueError, OverflowError, RecursionError):
+        raise InvalidConfig(["YAML 包含无效值或嵌套过深"]) from None
 
+
+def validate_config(data) -> Config:
     try:
-        return Config.model_validate(raw)
+        return Config.model_validate(data)
     except ValidationError as exc:
         issues = []
         for error in exc.errors(include_url=False, include_input=False, include_context=False):
             location = ".".join(map(str, error["loc"])) or "配置"
-            issues.append(f"{location} · {error['msg']}")
+            message = error["msg"]
+            if not error["loc"] and message.startswith("Value error, "):
+                issues.extend(message.removeprefix("Value error, ").splitlines())
+            else:
+                issues.append(f"{location} · {message}")
         raise InvalidConfig(issues) from None
     except RecursionError:
         raise InvalidConfig(["YAML 嵌套过深"]) from None
+
+
+def parse_config(text: str) -> Config:
+    return validate_config(read_yaml(text))
+
+
+def dump_yaml(data) -> str:
+    return yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
 
 
 @dataclass(frozen=True)
@@ -78,27 +90,43 @@ class ConfigFile:
             contents = self.seed.read_bytes()
         return ConfigDocument(contents.decode("utf-8"))
 
+    def load(self) -> tuple[ConfigDocument, Config]:
+        with self._lock:
+            original = self.read()
+            raw = read_yaml(original.text)
+            migrated = migrate_v1(raw, os.getenv("CPA_BASE_URL"))
+            if migrated is None:
+                return original, validate_config(raw)
+            settings = validate_config(migrated)
+            document = ConfigDocument(dump_yaml(migrated))
+            backup = self.destination.with_name(
+                f"{self.destination.name}.{original.etag[1:13]}.v1.bak"
+            )
+            if not backup.exists():
+                self._write(backup, original.text.encode(), preserve_mode=False)
+            self._write(self.destination, document.text.encode())
+            return document, settings
+
     def save(self, document: ConfigDocument, expected_etag: str) -> Config:
         settings = parse_config(document.text)
         with self._lock:
             if self.read().etag != expected_etag:
                 raise StaleConfig()
-            self._replace(document.text.encode())
+            self._write(self.destination, document.text.encode())
         return settings
 
-    def _replace(self, data: bytes) -> None:
-        self.destination.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=self.destination.parent, delete=False) as temporary:
+    @staticmethod
+    def _write(destination: Path, data: bytes, *, preserve_mode: bool = True) -> None:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as temporary:
             path = Path(temporary.name)
             try:
                 temporary.write(data)
                 temporary.flush()
-                try:
-                    path.chmod(stat.S_IMODE(self.destination.stat().st_mode))
-                except FileNotFoundError:
-                    pass
+                if preserve_mode and destination.exists():
+                    path.chmod(stat.S_IMODE(destination.stat().st_mode))
                 os.fsync(temporary.fileno())
                 temporary.close()
-                os.replace(path, self.destination)
+                os.replace(path, destination)
             finally:
                 path.unlink(missing_ok=True)

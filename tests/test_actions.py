@@ -17,15 +17,25 @@ CPA = "https://cpa.example.net/v1/chat/completions"
 
 def actions():
     return [
-        {"ai_filter": {"criteria": "Drop articles that are clearly promotional."}},
-        "full_text",
-        {"ai_summary": {"lang": "zh", "max_input_chars": 6000}},
+        {
+            "type": "ai_filter",
+            "ai_config": "decision",
+            "params": {"criteria": "Drop articles that are clearly promotional."},
+        },
+        {"type": "full_text"},
+        {
+            "type": "ai_summary",
+            "ai_config": "chat",
+            "params": {"lang": "zh", "max_input_chars": 6000},
+        },
     ]
 
 
 def test_drop_short_circuits_full_text_and_summary_and_persists_score(tmp_path):
     async def scenario():
-        workflow = config(TECH, actions=actions()).workflows[0]
+        settings = config(TECH, actions=actions())
+        workflow = settings.workflows[0]
+        profiles = {profile.id: profile for profile in settings.ai.configs}
         workflow.sources[0].full_text = True
         fetch = SourceResponses(
             **{TECH: [(200, {}, rss()), (200, {}, rss(("1", "A promotional article")))]}
@@ -46,8 +56,8 @@ def test_drop_short_circuits_full_text_and_summary_and_persists_score(tmp_path):
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
             store = Store(Database(db), workflow.id)
-            ai = AIClients(http, "google-key", "cpa-key", "https://cpa.example.net/v1")
-            poller = Poller(workflow, store, fetch, ai)
+            ai = AIClients(http, {"GEMINI_API_KEY": "google-key", "CPA_API_KEY": "cpa-key"})
+            poller = Poller(workflow, store, fetch, ai, profiles)
             await poller.run_once()
             await poller.run_once()
             assert store.latest(10) == []
@@ -65,7 +75,9 @@ def test_drop_short_circuits_full_text_and_summary_and_persists_score(tmp_path):
 
 def test_filter_timeout_allows_full_text_then_summary_and_repoll_does_not_rebill(tmp_path):
     async def scenario():
-        workflow = config(TECH, actions=actions()).workflows[0]
+        settings = config(TECH, actions=actions())
+        workflow = settings.workflows[0]
+        profiles = {profile.id: profile for profile in settings.ai.configs}
         workflow.sources[0].full_text = True
         new = rss(("1", "Benchmark notes"))
         article_url = "https://example.org/1"
@@ -98,11 +110,13 @@ def test_filter_timeout_allows_full_text_then_summary_and_repoll_does_not_rebill
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
             database = tmp_path / "_pipeline.sqlite3"
             store = Store(Database(database), workflow.id)
-            ai = AIClients(http, "google-key", "cpa-key", "https://cpa.example.net/v1")
-            poller = Poller(workflow, store, fetch, ai)
+            ai = AIClients(http, {"GEMINI_API_KEY": "google-key", "CPA_API_KEY": "cpa-key"})
+            poller = Poller(workflow, store, fetch, ai, profiles)
             await poller.run_once()
             await poller.run_once()
-            await Poller(workflow, Store(Database(database), workflow.id), fetch, ai).run_once()
+            await Poller(
+                workflow, Store(Database(database), workflow.id), fetch, ai, profiles
+            ).run_once()
             (item,) = store.latest(5)
             assert "索引缩短了查询时间。" in item.content
             assert "https://example.org/method" in item.content
@@ -114,7 +128,9 @@ def test_filter_timeout_allows_full_text_then_summary_and_repoll_does_not_rebill
 
 def test_uncertain_ai_attempt_is_not_repeated_after_restart(tmp_path):
     async def scenario():
-        workflow = config(TECH, actions=[{"ai_summary": {}}]).workflows[0]
+        settings = config(TECH, actions=[{"type": "ai_summary", "ai_config": "chat"}])
+        workflow = settings.workflows[0]
+        profiles = {profile.id: profile for profile in settings.ai.configs}
         source = workflow.sources[0]
         store = Store(Database(tmp_path / "_pipeline.sqlite3"), workflow.id)
         store.ingest(source.key, [], {}, workflow.actions)
@@ -129,9 +145,9 @@ def test_uncertain_ai_attempt_is_not_repeated_after_restart(tmp_path):
             return httpx.Response(500)
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
-            ai = AIClients(http, "google-key", "cpa-key", "https://cpa.example.net/v1")
+            ai = AIClients(http, {"GEMINI_API_KEY": "google-key", "CPA_API_KEY": "cpa-key"})
             await Poller(
-                workflow, Store(Database(store.database.path), workflow.id), fetch, ai
+                workflow, Store(Database(store.database.path), workflow.id), fetch, ai, profiles
             ).run_once()
         assert calls == []
         assert store.latest(5)[0].content == "Feed body"

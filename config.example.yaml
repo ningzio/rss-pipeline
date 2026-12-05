@@ -1,7 +1,23 @@
+ai:
+  configs:
+    - id: cpa-main
+      kind: chat
+      provider: openai-compatible
+      base_url: http://cli-proxy-api:8317/v1
+      api_key_env: CPA_API_KEY
+      model: gpt-6.1-sol
+    - id: gemini-decision
+      kind: decision
+      provider: gemini-decisions
+      api_key_env: GEMINI_API_KEY
+      model: gemini-decision-1
+
 workflows:
   - id: tech-news-cn
     title: 中文技术资讯
     interval: 30m
+    keep_latest: 50
+    token_env: TECH_NEWS_FEED_TOKEN
     sources:
       - id: simon-willison
         url: https://simonwillison.net/atom/everything/
@@ -11,17 +27,14 @@ workflows:
       - id: martin-fowler
         url: https://martinfowler.com/feed.atom
     actions:
-      - ai_filter:
-          model: gemini-decision-1
+      - type: ai_filter
+        ai_config: gemini-decision
+        params:
           criteria: >-
             保留具体的技术实践、实测、故障复盘和重要版本变更。
             只跳过明显属于纯宣传、活动预告或与软件技术无关的条目。
           threshold: 0.85
-      - full_text
-      - ai_summary:
-          model: gemini-flash-lite-latest
-          lang: zh
-          max_input_chars: 6000
-    output:
-      keep_latest: 50
-      token_env: TECH_NEWS_FEED_TOKEN
+      - type: full_text
+      - type: ai_summary
+        ai_config: cpa-main
+        params: {lang: zh, max_input_chars: 6000}

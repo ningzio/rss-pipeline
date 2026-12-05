@@ -1,46 +1,92 @@
+import { icon, VisualEditor } from "./visual.js";
+
 const configURL = "/admin/api/config";
-const signIn = document.querySelector("#sign-in");
-const loginForm = document.querySelector("#login-form");
-const loginError = document.querySelector("#login-error");
-const login = document.querySelector("#login");
-const tokenField = document.querySelector("#admin-token");
-const workspace = document.querySelector("#workspace");
-const lock = document.querySelector("#lock");
-const editor = document.querySelector("#config-editor");
-const lineNumbers = document.querySelector("#line-numbers");
-const lineCount = document.querySelector("#line-count");
-const workflowList = document.querySelector("#workflow-list");
-const workflowCount = document.querySelector("#workflow-count");
-const workflowEmpty = document.querySelector("#workflow-empty");
-const configStatus = document.querySelector("#config-status");
-const reload = document.querySelector("#reload");
-const validate = document.querySelector("#validate");
-const save = document.querySelector("#save");
-const notice = document.querySelector("#notice");
-const noticeSummary = document.querySelector("#notice-summary");
-const noticeDetails = document.querySelector("#notice-details");
+const schemaURL = "/admin/api/schema";
+const yamlURL = `${configURL}/yaml`;
+const secretsURL = "/admin/api/secrets";
+const byId = (id) => document.getElementById(id);
+
+const signIn = byId("sign-in");
+const loginForm = byId("login-form");
+const loginError = byId("login-error");
+const login = byId("login");
+const tokenField = byId("admin-token");
+const workspace = byId("workspace");
+const lock = byId("lock");
+const editor = byId("config-editor");
+const lineNumbers = byId("line-numbers");
+const lineCount = byId("line-count");
+const structuredPanel = byId("structured-panel");
+const yamlPanel = byId("yaml-panel");
+const tabs = [...workspace.querySelectorAll("[role=tab]")];
+const configStatus = byId("config-status");
+const restartBanner = byId("restart-banner");
+const reload = byId("reload");
+const validate = byId("validate");
+const save = byId("save");
+const notice = byId("notice");
+const noticeSummary = byId("notice-summary");
+const noticeDetails = byId("notice-details");
+
+for (const placeholder of document.querySelectorAll("[data-icon]")) {
+  placeholder.append(icon(placeholder.dataset.icon));
+}
 
 let token = "";
-let revision = "";
+let activeTab = "workflows";
+let structuredRevision = null;
+let structuredDirty = false;
+let yamlRevision = null;
 let savedText = "";
 let lineEnding = "\n";
-let restartRequired = false;
+let configRestart = false;
+let secretsRestart = false;
 let busy = false;
 let numberedLines = 0;
 
+const visual = new VisualEditor({
+  onChange: () => {
+    structuredDirty = true;
+    visual.showIssues([]);
+    notice.hidden = true;
+    updateControls();
+  },
+  onNavigate: () => {
+    if (structuredDirty || yamlDirty()) showNotice("有未保存的更改，草稿已保留。");
+  },
+  onSecret: (name, value) => editOperation(async () => {
+    const { data } = await request(`${secretsURL}/${encodeURIComponent(name)}`, jsonOptions("PUT", { value }));
+    secretsRestart = data.restart_required || secretsRestart;
+    const statuses = Array.from(visual.secrets, ([name, set]) => ({ name, set }));
+    const saved = statuses.find((item) => item.name === data.name);
+    if (saved) saved.set = data.set;
+    visual.setSecrets(statuses);
+    showNotice("密钥已写入。重启容器后生效。");
+  }),
+});
+
+function yamlDirty() {
+  return yamlRevision !== null && editor.value !== savedText;
+}
+
 function hasChanges() {
-  return editor.value !== savedText;
+  return structuredDirty || yamlDirty();
 }
 
 function updateControls() {
-  const changed = hasChanges();
-  configStatus.textContent = changed ? "有未保存更改" : restartRequired ? "待重启生效" : "当前配置";
-  configStatus.dataset.state = changed ? "dirty" : restartRequired ? "restart" : "active";
-  save.disabled = busy || !changed;
-  validate.disabled = busy;
+  const restartRequired = configRestart || secretsRestart;
+  configStatus.textContent = hasChanges() ? "有未保存更改" : restartRequired ? "待重启生效" : "当前配置";
+  configStatus.dataset.state = hasChanges() ? "dirty" : restartRequired ? "restart" : "active";
+  restartBanner.hidden = !restartRequired;
+  const isYaml = activeTab === "yaml";
+  save.disabled = busy || !(isYaml ? yamlDirty() : structuredDirty && structuredRevision !== null);
+  validate.disabled = busy || (isYaml ? yamlRevision === null : structuredRevision === null);
   reload.disabled = busy;
   lock.disabled = busy;
   editor.readOnly = busy;
+  visual.setBusy(busy || structuredRevision === null);
+  for (const tab of tabs) tab.disabled = busy;
+  workspace.setAttribute("aria-busy", String(busy));
 }
 
 function updateLines() {
@@ -49,7 +95,7 @@ function updateLines() {
   for (let i = 0; i < text.length; i++) {
     if (text.charCodeAt(i) === 10) total++;
   }
-  if (numberedLines !== total) {
+  if (total !== numberedLines) {
     numberedLines = total;
     lineNumbers.textContent = Array.from({ length: total }, (_, index) => index + 1).join("\n");
     lineCount.textContent = `${total} 行`;
@@ -57,99 +103,66 @@ function updateLines() {
   lineNumbers.scrollTop = editor.scrollTop;
 }
 
-function showNotice(summary, details = [], kind = "success") {
+function displayIssue(issue) {
+  if (typeof issue === "string") return issue;
+  const location = issue.path || issue.loc;
+  const label = Array.isArray(location) ? location.join(".") : (location || "");
+  return [label, issue.message || issue.msg || "配置无效"].filter(Boolean).join(" · ");
+}
+
+function showNotice(summary, details = [], kind = "info") {
   noticeSummary.textContent = summary;
   noticeDetails.replaceChildren();
   for (const message of details) {
     const item = document.createElement("li");
-    item.textContent = message;
+    item.textContent = displayIssue(message);
     noticeDetails.append(item);
   }
   noticeDetails.hidden = details.length === 0;
   notice.dataset.kind = kind;
   notice.hidden = false;
+  visual.showIssues(kind === "error" ? details : []);
 }
 
-function showWorkflows(workflows) {
-  workflowCount.textContent = workflows.length;
-  workflowEmpty.hidden = workflows.length > 0;
-  workflowList.replaceChildren();
-  for (const workflow of workflows) {
-    const item = document.createElement("li");
-    const title = document.createElement("span");
-    title.className = "workflow-title";
-    title.textContent = workflow.title;
-    item.append(title);
-    if (workflow.id !== workflow.title) {
-      const id = document.createElement("code");
-      id.className = "workflow-id";
-      id.textContent = workflow.id;
-      item.append(id);
-    }
-
-    const meta = document.createElement("div");
-    meta.className = "workflow-meta";
-    const counts = document.createElement("span");
-    counts.textContent = `${workflow.sources} 个源 · ${workflow.actions} 个动作`;
-    const interval = document.createElement("span");
-    interval.className = "workflow-interval";
-    interval.textContent = workflow.interval;
-    meta.append(counts, interval);
-    item.append(meta);
-    workflowList.append(item);
+function showSnapshotIssues(data) {
+  if (data.issues?.length) {
+    showNotice("当前配置需要修正", data.issues, "error");
+    return true;
   }
+  return false;
 }
 
-async function configRequest(url, options = {}) {
+async function request(url, options = {}) {
   const response = await fetch(url, {
     ...options,
     cache: "no-store",
     headers: { Authorization: `Bearer ${token}`, ...options.headers },
   });
-  const data = await response.json();
+  let data;
+  try { data = await response.json(); } catch { data = {}; }
   if (!response.ok) {
-    const details = Array.isArray(data.detail) ? data.detail : [];
-    const error = new Error(
-      details.length ? "配置校验失败" : data.detail || "配置操作失败",
-    );
+    const details = Array.isArray(data.detail) ? data.detail : data.issues || [];
+    let message = details.length ? "配置校验失败" : data.detail || "配置操作失败";
+    if (response.status === 409 || response.status === 412) {
+      message = "已保存的配置发生变化。请重新读取，再应用当前编辑。";
+    }
+    const error = new Error(message);
     error.details = details;
+    error.status = response.status;
     throw error;
   }
   return { data, etag: response.headers.get("ETag") };
 }
 
-function acceptSnapshot({ data, etag }) {
-  const { selectionStart, selectionEnd, scrollTop, scrollLeft } = editor;
-  editor.value = data.text;
-  editor.setSelectionRange(selectionStart, selectionEnd);
-  editor.scrollTop = scrollTop;
-  editor.scrollLeft = scrollLeft;
-  lineEnding = data.text.includes("\r\n") ? "\r\n" : "\n";
-  savedText = editor.value;
-  revision = etag;
-  restartRequired = data.restart_required;
-  showWorkflows(data.workflows);
-  updateLines();
-  updateControls();
-  notice.hidden = true;
-  if (data.issues.length) showNotice("当前配置存在问题", data.issues, "error");
+function jsonOptions(method, data, headers = {}) {
+  return {
+    method,
+    headers: { "Content-Type": "application/json", ...headers },
+    body: JSON.stringify(data),
+  };
 }
 
-async function editOperation(operation) {
-  if (busy) return;
-  busy = true;
-  updateControls();
-  try {
-    await operation();
-  } catch (error) {
-    showNotice(error.details ? error.message : "无法连接配置服务", error.details, "error");
-  } finally {
-    busy = false;
-    updateControls();
-  }
-}
-
-function draftOptions(method, headers = {}) {
+function yamlOptions(method, headers = {}) {
   return {
     method,
     headers: { "Content-Type": "application/yaml; charset=utf-8", ...headers },
@@ -157,22 +170,132 @@ function draftOptions(method, headers = {}) {
   };
 }
 
+function acceptStructured({ data, etag }) {
+  const invalid = Boolean(data.issues?.length);
+  const draft = invalid
+    ? { ai: { configs: [] }, workflows: [] }
+    : { ai: data.ai || { configs: [] }, workflows: data.workflows || [] };
+  structuredRevision = invalid ? null : etag;
+  structuredDirty = false;
+  configRestart = Boolean(data.restart_required);
+  visual.load(draft);
+  return showSnapshotIssues(data);
+}
+
+function acceptYaml({ data, etag }) {
+  if (typeof data.text !== "string") throw new Error("YAML 配置不可用");
+  const { selectionStart, selectionEnd, scrollTop, scrollLeft } = editor;
+  editor.value = data.text;
+  editor.setSelectionRange(selectionStart, selectionEnd);
+  editor.scrollTop = scrollTop;
+  editor.scrollLeft = scrollLeft;
+  lineEnding = data.text.includes("\r\n") ? "\r\n" : "\n";
+  savedText = editor.value;
+  yamlRevision = etag;
+  configRestart = Boolean(data.restart_required);
+  updateLines();
+  return showSnapshotIssues(data);
+}
+
+async function refreshSecrets() {
+  const { data } = await request(secretsURL);
+  secretsRestart = Boolean(data.restart_required);
+  visual.setSecrets(data.secrets || []);
+}
+
+function setTab(tab) {
+  activeTab = tab;
+  for (const control of tabs) {
+    const selected = control.dataset.tab === tab;
+    control.setAttribute("aria-selected", String(selected));
+    control.tabIndex = selected ? 0 : -1;
+  }
+  structuredPanel.hidden = tab === "yaml";
+  yamlPanel.hidden = tab !== "yaml";
+  if (tab === "yaml") updateLines();
+  else {
+    structuredPanel.setAttribute("aria-labelledby", `tab-${tab}`);
+    visual.show(tab);
+  }
+}
+
+async function editOperation(operation) {
+  if (busy) return false;
+  busy = true;
+  updateControls();
+  try {
+    await operation();
+    return true;
+  } catch (error) {
+    showNotice(error.message || "无法连接配置服务", error.details, "error");
+    notice.scrollIntoView({ block: "nearest" });
+    return false;
+  } finally {
+    busy = false;
+    updateControls();
+  }
+}
+
+function navigate(tab) {
+  if (activeTab === tab) return;
+  void editOperation(async () => {
+    notice.hidden = true;
+    let issues = false;
+    if (tab === "yaml" && yamlRevision === null) issues = acceptYaml(await request(yamlURL));
+    if (tab !== "yaml" && structuredRevision === null) issues = acceptStructured(await request(configURL));
+    if (tab === "ai") {
+      try { await refreshSecrets(); } catch (error) {
+        issues = true;
+        showNotice(error.message || "无法读取密钥状态", error.details, "error");
+      }
+    }
+    setTab(tab);
+    if (!issues && hasChanges()) {
+      const message = tab === "yaml" && structuredDirty
+        ? "表单草稿仍然保留。高级页签显示已保存的 YAML 和此页签的草稿。"
+        : tab !== "yaml" && yamlDirty()
+          ? "高级页签仍有未保存的 YAML 草稿。"
+          : "有未保存的更改，草稿已保留。";
+      showNotice(message);
+    }
+  }).then((switched) => {
+    if (switched) tabs.find((item) => item.dataset.tab === tab)?.focus();
+  });
+}
+
+for (const [index, tab] of tabs.entries()) {
+  tab.addEventListener("click", () => navigate(tab.dataset.tab));
+  tab.addEventListener("keydown", (event) => {
+    const directions = { ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 };
+    if (!Object.hasOwn(directions, event.key)) return;
+    event.preventDefault();
+    navigate(tabs[directions[event.key]].dataset.tab);
+  });
+}
+
 loginForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (login.disabled) return;
   token = tokenField.value.trim();
   login.disabled = true;
   loginError.hidden = true;
   try {
-    const snapshot = await configRequest(configURL);
+    const [configuration, schemas] = await Promise.all([request(configURL), request(schemaURL)]);
+    visual.setSchemas(schemas.data);
+    const issues = acceptStructured(configuration);
+    if (issues) {
+      acceptYaml(await request(yamlURL));
+      setTab("yaml");
+    } else setTab("workflows");
     tokenField.value = "";
-    acceptSnapshot(snapshot);
     signIn.hidden = true;
     workspace.hidden = false;
     lock.hidden = false;
-    editor.focus({ preventScroll: true });
+    updateControls();
+    tabs.find((tab) => tab.dataset.tab === activeTab)?.focus();
   } catch (error) {
     token = "";
-    loginError.textContent = error.details ? error.message : "无法连接配置服务";
+    loginError.textContent = error.message || "无法连接配置服务";
     loginError.hidden = false;
   } finally {
     login.disabled = false;
@@ -182,14 +305,19 @@ loginForm.addEventListener("submit", async (event) => {
 lock.addEventListener("click", () => {
   if (hasChanges() && !window.confirm("放弃未保存的更改并锁定管理页？")) return;
   token = "";
-  revision = "";
+  structuredRevision = null;
+  structuredDirty = false;
+  yamlRevision = null;
   editor.value = "";
   savedText = "";
-  restartRequired = false;
+  configRestart = false;
+  secretsRestart = false;
   notice.hidden = true;
   noticeSummary.textContent = "";
   noticeDetails.replaceChildren();
-  showWorkflows([]);
+  visual.load({ workflows: [], ai: { configs: [] } });
+  visual.setSecrets([]);
+  setTab("workflows");
   workspace.hidden = true;
   lock.hidden = true;
   signIn.hidden = false;
@@ -197,26 +325,50 @@ lock.addEventListener("click", () => {
 });
 
 reload.addEventListener("click", () => {
-  if (hasChanges() && !window.confirm("重新读取将放弃当前未保存的更改。继续？")) return;
+  const isYaml = activeTab === "yaml";
+  if ((isYaml ? yamlDirty() : structuredDirty) && !window.confirm("放弃当前编辑，重新读取已保存的配置？")) return;
   void editOperation(async () => {
-    acceptSnapshot(await configRequest(configURL));
-    if (notice.hidden) showNotice("已重新读取配置");
+    const issues = isYaml ? acceptYaml(await request(yamlURL)) : acceptStructured(await request(configURL));
+    if (activeTab === "ai") await refreshSecrets();
+    if (!issues) showNotice("已重新读取配置。");
   });
 });
 
+async function validateDraft(isYaml) {
+  const options = isYaml ? yamlOptions("POST") : jsonOptions("POST", visual.draft);
+  const { data } = await request(`${isYaml ? yamlURL : configURL}/validate`, options);
+  if (data.issues?.length) {
+    const error = new Error("配置校验失败");
+    error.details = data.issues;
+    throw error;
+  }
+}
+
 validate.addEventListener("click", () => {
   void editOperation(async () => {
-    await configRequest(`${configURL}/validate`, draftOptions("POST"));
-    showNotice("配置校验通过");
+    await validateDraft(activeTab === "yaml");
+    showNotice("配置校验通过。");
   });
 });
 
 save.addEventListener("click", () => {
-  if (!hasChanges()) return;
+  const isYaml = activeTab === "yaml";
+  if (!(isYaml ? yamlDirty() : structuredDirty)) return;
   void editOperation(async () => {
-    const snapshot = await configRequest(configURL, draftOptions("PUT", { "If-Match": revision }));
-    acceptSnapshot(snapshot);
-    showNotice(restartRequired ? "配置已保存，重启服务后生效。" : "配置已保存。");
+    await validateDraft(isYaml);
+    if (isYaml) {
+      acceptYaml(await request(yamlURL, yamlOptions("PUT", { "If-Match": yamlRevision })));
+      if (!structuredDirty) structuredRevision = null;
+    } else {
+      acceptStructured(await request(configURL, jsonOptions("PUT", visual.draft, { "If-Match": structuredRevision })));
+      if (!yamlDirty()) yamlRevision = null;
+    }
+    showNotice(configRestart ? "配置已保存。重启容器后生效。" : "配置已保存。");
+    if (activeTab === "ai") {
+      try { await refreshSecrets(); } catch {
+        showNotice("配置已保存。密钥状态暂时无法刷新。");
+      }
+    }
   });
 });
 
@@ -225,12 +377,15 @@ editor.addEventListener("input", () => {
   updateControls();
   notice.hidden = true;
 });
-editor.addEventListener("scroll", () => {
-  lineNumbers.scrollTop = editor.scrollTop;
-});
-editor.addEventListener("keydown", (event) => {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+editor.addEventListener("scroll", () => { lineNumbers.scrollTop = editor.scrollTop; });
+document.addEventListener("keydown", (event) => {
+  if (!workspace.hidden && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
     event.preventDefault();
     save.click();
   }
+});
+window.addEventListener("beforeunload", (event) => {
+  if (!hasChanges()) return;
+  event.preventDefault();
+  event.returnValue = "";
 });

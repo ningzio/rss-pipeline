@@ -4,7 +4,7 @@ import sqlite3
 
 from .actions import ActionContext, registry
 from .ai import AIClients
-from .config import SourceConfig, WorkflowConfig
+from .config import AIProfile, SourceConfig, WorkflowConfig
 from .items import parse_feed
 from .network import Fetcher, FetchResponse
 from .store import Pending, Store
@@ -13,11 +13,19 @@ logger = logging.getLogger(__name__)
 
 
 class Poller:
-    def __init__(self, workflow: WorkflowConfig, store: Store, fetcher: Fetcher, ai: AIClients):
+    def __init__(
+        self,
+        workflow: WorkflowConfig,
+        store: Store,
+        fetcher: Fetcher,
+        ai: AIClients,
+        profiles: dict[str, AIProfile] | None = None,
+    ):
         self.workflow = workflow
         self.store = store
         self.fetcher = fetcher
         self.ai = ai
+        self.profiles = profiles or {}
         self.lock = asyncio.Lock()
 
     async def run_once(self) -> None:
@@ -60,7 +68,6 @@ class Poller:
 
     async def _process(self, entry: Pending) -> None:
         item = entry.item
-        context = ActionContext(self.fetcher, self.ai, entry.full_text)
         actions = registry()
         for index in range(entry.next_action, len(entry.plan)):
             step = entry.plan[index]
@@ -70,9 +77,25 @@ class Poller:
                 outcome = "interrupted"
             else:
                 try:
-                    action = actions[step.name]
-                    params = action.schema.model_validate(step.params)
-                    if action.is_ai:
+                    action = actions[step.type]
+                    values = dict(step.params)
+                    profile = self.profiles.get(step.ai_config) if step.ai_config else None
+                    if action.requires and profile is None and not step.ai_config:
+                        # A pending v1 entry already carries the model it was queued with.
+                        old_model = values.pop("model", None)
+                        profile = next(
+                            (
+                                p
+                                for p in self.profiles.values()
+                                if p.kind == action.requires and p.model == old_model
+                            ),
+                            None,
+                        )
+                    if action.requires and (profile is None or profile.kind != action.requires):
+                        raise ValueError("AI profile is unavailable for this action")
+                    params = action.schema.model_validate(values)
+                    context = ActionContext(self.fetcher, self.ai, entry.full_text, profile)
+                    if action.requires:
                         await asyncio.to_thread(self.store.begin_action, entry.row_id)
                     async with asyncio.timeout(30):
                         result = await action.run(item, params, context)
@@ -91,7 +114,7 @@ class Poller:
                     "workflow=%s item=%s action=%s outcome=%s error=%s",
                     self.workflow.id,
                     item.guid,
-                    step.name,
+                    step.type,
                     outcome,
                     metadata.get("error", "-"),
                 )
@@ -99,7 +122,7 @@ class Poller:
                 self.store.finish_action,
                 entry.row_id,
                 index,
-                step.name,
+                step.type,
                 item,
                 outcome,
                 metadata,

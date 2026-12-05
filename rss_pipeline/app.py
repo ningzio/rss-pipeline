@@ -19,7 +19,8 @@ from .admin import ASSETS
 from .admin import router as admin_router
 from .ai import AIClients
 from .config import Config, WorkflowConfig
-from .config_file import ConfigFile, parse_config
+from .config_file import ConfigFile
+from .config_secrets import SecretStore, resolve_secret
 from .items import Item, plain_text, xml_text
 from .network import Fetcher, PublicFetcher, public_connector
 from .poller import Poller
@@ -52,7 +53,7 @@ def _render_feed(title: str, url: str, items: list[Item]) -> bytes:
 
 
 def _read_feed(workflow: WorkflowConfig, store: Store, url: str) -> tuple[bytes, str]:
-    items = store.latest(workflow.output.keep_latest)
+    items = store.latest(workflow.keep_latest)
     body = _render_feed(workflow.title or workflow.id, url, items)
     return body, '"' + hashlib.sha256(body).hexdigest() + '"'
 
@@ -69,14 +70,24 @@ def create_app(
         config_file = ConfigFile.from_env()
         active_etag = None
         if config is None:
-            document = await asyncio.to_thread(config_file.read)
-            settings = await asyncio.to_thread(parse_config, document.text)
+            document, settings = await asyncio.to_thread(config_file.load)
             active_etag = document.etag
         else:
             settings = config
         application.state.config_file = config_file
         application.state.active_config_etag = active_etag
         directory = state_dir or Path(os.getenv("RSS_PIPELINE_STATE_DIR", "data"))
+        secret_store = SecretStore(directory / "secrets.json")
+        stored_secrets = await asyncio.to_thread(secret_store.read)
+        credentials = {
+            name: value
+            for name in settings.secret_names
+            if (value := resolve_secret(name, stored_secrets))
+        }
+        application.state.secret_store = secret_store
+        application.state.active_stored_secrets = stored_secrets
+        application.state.active_credentials = credentials
+        profiles = {profile.id: profile for profile in settings.ai.configs}
         workflows = {workflow.id: workflow for workflow in settings.workflows}
         pollers: dict[str, Poller] = {}
         database: Database | None = None
@@ -92,7 +103,7 @@ def create_app(
             httpx.AsyncClient(timeout=20, follow_redirects=False) as model_http,
         ):
             public_fetcher = fetcher or PublicFetcher(public_http)
-            models = ai or AIClients.from_env(model_http)
+            models = ai or AIClients(model_http, credentials)
 
             async def attach(workflow: WorkflowConfig) -> Poller:
                 nonlocal database
@@ -103,7 +114,7 @@ def create_app(
                                 Database, directory / "_pipeline.sqlite3"
                             )
                     store = Store(database, workflow.id)
-                    pollers[workflow.id] = Poller(workflow, store, public_fetcher, models)
+                    pollers[workflow.id] = Poller(workflow, store, public_fetcher, models, profiles)
                 return pollers[workflow.id]
 
             async def schedule(workflow: WorkflowConfig) -> None:
@@ -118,7 +129,7 @@ def create_app(
                     await asyncio.sleep(workflow.interval_seconds)
 
             async def start(workflow: WorkflowConfig) -> None:
-                if not os.getenv(workflow.output.token_env):
+                if not credentials.get(workflow.token_env):
                     logger.warning(
                         "workflow=%s missing feed token environment variable", workflow.id
                     )
@@ -149,7 +160,7 @@ def create_app(
     @application.get("/feeds/{workflow_id}.xml", response_class=Response, name="feed")
     async def feed(workflow_id: str, request: Request, token: str = "") -> Response:
         workflow = request.app.state.workflows.get(workflow_id)
-        secret = os.getenv(workflow.output.token_env) if workflow else None
+        secret = request.app.state.active_credentials.get(workflow.token_env) if workflow else None
         if not secret or not secrets.compare_digest(token.encode(), secret.encode()):
             raise HTTPException(status_code=404)
         poller = request.app.state.pollers.get(workflow_id)

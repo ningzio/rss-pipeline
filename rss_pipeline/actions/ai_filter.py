@@ -11,13 +11,14 @@ class Params(StrictModel):
     criteria: str = Field(min_length=1, max_length=10_000)
     threshold: float = Field(default=0.85, gt=0.5, le=1)
     max_input_chars: int = Field(default=2200, ge=1, le=50_000)
-    model: str = Field(default="gemini-decision-1", min_length=1)
 
 
 async def run(item: Item, params: Params, context: ActionContext) -> ActionResult:
+    if context.ai_config is None:
+        raise ValueError("AI profile is required")
     excerpt = plain_text(item.content or item.summary)[: params.max_input_chars]
     probability = await context.ai.decide(
-        params.model,
+        context.ai_config,
         {"title": item.title, "source": item.source, "excerpt": excerpt},
         params.criteria,
     )
@@ -27,10 +28,10 @@ async def run(item: Item, params: Params, context: ActionContext) -> ActionResul
         metadata={
             "probability": probability,
             "threshold": params.threshold,
-            "model": params.model,
+            "model": context.ai_config.model,
             "criteria_hash": hashlib.sha256(params.criteria.encode()).hexdigest(),
         },
     )
 
 
-ACTION = Action("ai_filter", Params, run, is_ai=True)
+ACTION = Action("ai_filter", Params, run, requires="decision")

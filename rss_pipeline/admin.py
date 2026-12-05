@@ -1,13 +1,26 @@
 import asyncio
+import json
 import os
 import secrets
+from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse
 
-from .config import Config
-from .config_file import ConfigDocument, InvalidConfig, StaleConfig, parse_config
+from .actions import registry
+from .config import AI_KINDS, Config
+from .config_file import (
+    ConfigDocument,
+    InvalidConfig,
+    StaleConfig,
+    dump_yaml,
+    read_yaml,
+    validate_config,
+)
+from .config_secrets import redact_config, resolve_secret, restore_config
 
 ASSETS = Path(__file__).with_name("admin_assets")
 NO_STORE = {"Cache-Control": "no-store"}
@@ -26,45 +39,100 @@ def require_admin(request: Request) -> None:
         raise HTTPException(401, "管理令牌无效", headers={**NO_STORE, "WWW-Authenticate": "Bearer"})
 
 
-async def read_draft(request: Request) -> ConfigDocument:
+admin_api = APIRouter(prefix="/api", dependencies=[Depends(require_admin)])
+
+
+async def request_text(request: Request) -> str:
     body = bytearray()
     async for chunk in request.stream():
         if len(body) + len(chunk) > MAX_CONFIG_BYTES:
-            raise HTTPException(413, "配置文件超过 1 MiB", headers=NO_STORE)
+            raise HTTPException(413, "请求超过 1 MiB", headers=NO_STORE)
         body.extend(chunk)
     try:
-        return ConfigDocument(body.decode("utf-8"))
+        return body.decode("utf-8")
     except UnicodeDecodeError:
         raise HTTPException(422, ["配置需要使用 UTF-8 编码"], headers=NO_STORE) from None
 
 
-def workflow_info(settings: Config | None) -> list[dict]:
-    if settings is None:
-        return []
-    return [
-        {
-            "id": workflow.id,
-            "title": workflow.title or workflow.id,
-            "sources": len(workflow.sources),
-            "actions": len(workflow.actions),
-            "interval": workflow.interval,
-        }
-        for workflow in settings.workflows
-    ]
+def request_json(text: str):
+    try:
+        return json.loads(text)
+    except (ValueError, RecursionError):
+        raise InvalidConfig(["JSON 格式有误"]) from None
 
 
-def config_response(
-    document: ConfigDocument, active_etag: str | None, settings: Config | None, issues: list[str]
-) -> JSONResponse:
-    return JSONResponse(
-        {
-            "text": document.text,
-            "workflows": workflow_info(settings),
-            "issues": issues,
-            "restart_required": document.etag != active_etag,
-        },
-        headers={**NO_STORE, "ETag": document.etag},
+@dataclass
+class Snapshot:
+    document: ConfigDocument
+    data: dict
+    settings: Config | None
+    issues: list[str]
+    stored_keys: dict[str, str]
+    known_keys: set[str]
+
+
+def read_snapshot(request: Request) -> Snapshot:
+    state = request.app.state
+    document = state.config_file.read()
+    data: dict = {}
+    issues = []
+    settings = None
+    try:
+        raw = read_yaml(document.text)
+        if isinstance(raw, dict):
+            data = raw
+        settings = validate_config(raw)
+    except InvalidConfig as exc:
+        issues = exc.issues
+    stored_keys = state.secret_store.read()
+    known_keys = set(stored_keys.values()) | set(state.active_credentials.values())
+    references = settings.secret_names if settings else set()
+    references |= {"CPA_API_KEY", "GEMINI_API_KEY", "RSS_PIPELINE_ADMIN_TOKEN"}
+    known_keys.update(value for name in references if (value := os.getenv(name)))
+    return Snapshot(document, data, settings, issues, stored_keys, known_keys)
+
+
+def pending_restart(request: Request, snapshot: Snapshot) -> bool:
+    state = request.app.state
+    return (
+        snapshot.document.etag != state.active_config_etag
+        or snapshot.stored_keys != state.active_stored_secrets
     )
+
+
+def config_response(request: Request, snapshot: Snapshot, *, as_yaml: bool) -> JSONResponse:
+    try:
+        data = redact_config(snapshot.data, snapshot.known_keys)
+    except ValueError:
+        data = {}
+    if as_yaml:
+        payload = {"text": dump_yaml(data) if data else ""}
+    else:
+        payload = {"ai": data.get("ai", {"configs": []}), "workflows": data.get("workflows", [])}
+    payload.update(
+        restart_required=pending_restart(request, snapshot),
+        issues=redact_config(snapshot.issues, snapshot.known_keys),
+    )
+    return JSONResponse(
+        jsonable_encoder(payload), headers={**NO_STORE, "ETag": snapshot.document.etag}
+    )
+
+
+async def current_snapshot(request: Request) -> Snapshot:
+    try:
+        return await asyncio.to_thread(read_snapshot, request)
+    except (OSError, UnicodeError, ValueError):
+        raise HTTPException(503, "无法读取配置或密钥状态", headers=NO_STORE) from None
+
+
+def prepare_draft(text: str, previous: Snapshot, *, as_yaml: bool) -> ConfigDocument:
+    draft = read_yaml(text) if as_yaml else request_json(text)
+    try:
+        restored = restore_config(draft, previous.data, previous.known_keys)
+    except ValueError as exc:
+        raise InvalidConfig([str(exc)]) from None
+    validate_config(restored)
+    return ConfigDocument(dump_yaml(restored))
 
 
 @router.get("", include_in_schema=False)
@@ -83,42 +151,110 @@ async def admin_page() -> FileResponse:
     )
 
 
-@router.get("/api/config", dependencies=[Depends(require_admin)])
+@cache
+def schema_data() -> dict:
+    return {
+        "actions": {
+            name: {"schema": action.schema.model_json_schema(), "requires": action.requires}
+            for name, action in registry().items()
+            if action.scope == "item"
+        },
+        "ai_kinds": list(AI_KINDS),
+    }
+
+
+@admin_api.get("/schema")
+async def schema() -> JSONResponse:
+    return JSONResponse(schema_data(), headers=NO_STORE)
+
+
+@admin_api.get("/config")
+@admin_api.get("/config/yaml")
 async def read_config(request: Request) -> JSONResponse:
-    try:
-        document = await asyncio.to_thread(request.app.state.config_file.read)
-    except (OSError, UnicodeError):
-        raise HTTPException(503, "无法读取配置文件", headers=NO_STORE) from None
+    snapshot = await current_snapshot(request)
+    return await asyncio.to_thread(
+        config_response, request, snapshot, as_yaml=request.url.path.endswith("/yaml")
+    )
 
+
+@admin_api.post("/config/validate")
+@admin_api.post("/config/yaml/validate")
+async def validate_config_draft(request: Request) -> JSONResponse:
+    snapshot = await current_snapshot(request)
+    draft = await request_text(request)
     try:
-        settings = await asyncio.to_thread(parse_config, document.text)
+        await asyncio.to_thread(
+            prepare_draft, draft, snapshot, as_yaml=request.url.path.endswith("/yaml/validate")
+        )
     except InvalidConfig as exc:
-        return config_response(document, request.app.state.active_config_etag, None, exc.issues)
-    return config_response(document, request.app.state.active_config_etag, settings, [])
+        raise HTTPException(
+            422, redact_config(exc.issues, snapshot.known_keys), headers=NO_STORE
+        ) from None
+    return JSONResponse({"issues": []}, headers=NO_STORE)
 
 
-@router.post("/api/config/validate", dependencies=[Depends(require_admin)])
-async def validate_config(request: Request) -> JSONResponse:
-    draft = await read_draft(request)
-    try:
-        settings = await asyncio.to_thread(parse_config, draft.text)
-    except InvalidConfig as exc:
-        raise HTTPException(422, exc.issues, headers=NO_STORE) from None
-    return JSONResponse({"workflows": workflow_info(settings)}, headers=NO_STORE)
-
-
-@router.put("/api/config", dependencies=[Depends(require_admin)])
+@admin_api.put("/config")
+@admin_api.put("/config/yaml")
 async def save_config(request: Request) -> JSONResponse:
     revision = request.headers.get("if-match")
     if not revision:
         raise HTTPException(428, "请先读取配置，再保存修改", headers=NO_STORE)
-    draft = await read_draft(request)
+    snapshot = await current_snapshot(request)
+    if snapshot.document.etag != revision:
+        raise HTTPException(412, "配置已被修改，请重新读取后再保存", headers=NO_STORE)
+    draft = await request_text(request)
+    as_yaml = request.url.path.endswith("/yaml")
     try:
-        settings = await asyncio.to_thread(request.app.state.config_file.save, draft, revision)
+        document = await asyncio.to_thread(prepare_draft, draft, snapshot, as_yaml=as_yaml)
+        await asyncio.to_thread(request.app.state.config_file.save, document, revision)
     except InvalidConfig as exc:
-        raise HTTPException(422, exc.issues, headers=NO_STORE) from None
+        raise HTTPException(
+            422, redact_config(exc.issues, snapshot.known_keys), headers=NO_STORE
+        ) from None
     except StaleConfig:
         raise HTTPException(412, "配置已被修改，请重新读取后再保存", headers=NO_STORE) from None
     except (OSError, UnicodeError):
-        raise HTTPException(503, "无法写入配置文件，请检查配置目录权限", headers=NO_STORE) from None
-    return config_response(draft, request.app.state.active_config_etag, settings, [])
+        raise HTTPException(503, "无法写入配置，请检查配置目录权限", headers=NO_STORE) from None
+    saved = await current_snapshot(request)
+    return await asyncio.to_thread(config_response, request, saved, as_yaml=as_yaml)
+
+
+@admin_api.get("/secrets")
+async def list_secrets(request: Request) -> JSONResponse:
+    snapshot = await current_snapshot(request)
+    names = sorted(snapshot.settings.secret_names) if snapshot.settings else []
+    return JSONResponse(
+        {
+            "secrets": [
+                {"name": name, "set": bool(resolve_secret(name, snapshot.stored_keys))}
+                for name in names
+            ],
+            "restart_required": pending_restart(request, snapshot),
+        },
+        headers=NO_STORE,
+    )
+
+
+@admin_api.put("/secrets/{name}")
+async def write_secret(name: str, request: Request) -> JSONResponse:
+    snapshot = await current_snapshot(request)
+    if snapshot.settings is None or name not in snapshot.settings.secret_names:
+        raise HTTPException(404, "先保存引用此变量名的配置", headers=NO_STORE)
+    try:
+        data = request_json(await request_text(request))
+        value = data.get("value") if isinstance(data, dict) else None
+        if not isinstance(value, str) or not value.strip() or "\r" in value or "\n" in value:
+            raise InvalidConfig(["请填写有效的密钥值"])
+        await asyncio.to_thread(request.app.state.secret_store.write, name, value)
+    except (InvalidConfig, ValueError):
+        raise HTTPException(422, ["请填写有效的密钥值"], headers=NO_STORE) from None
+    except OSError:
+        raise HTTPException(503, "无法写入密钥存储", headers=NO_STORE) from None
+    updated = await current_snapshot(request)
+    return JSONResponse(
+        {"name": name, "set": True, "restart_required": pending_restart(request, updated)},
+        headers=NO_STORE,
+    )
+
+
+router.include_router(admin_api)
