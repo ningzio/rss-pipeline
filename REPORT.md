@@ -1,42 +1,36 @@
-本次按 `/home/ubuntu/agent/ux/brief-litellm.md` 完成 AI 配置重做，工作分支为 `feature-litellm`，起点为派发时最新 `origin/main`（`0e7d398`）。修改集中在 AI 配置、动作引用、迁移、管理界面及其文档和测试。
+已完成管理页「记住管理令牌」。工作分支为 `feature-remember-token`，基于派发时最新的 `main`：`0e7d398ea92f457e174bc3f5e2211f5924a27fac`；已通过 `git fetch origin main` 核对。未合并到 `main`。
 
-配置已改为 `ai.providers`，动作使用 `ai_config: {provider, model}`，保存时校验提供商、模型目录及引用。对话摘要统一使用懒加载的 LiteLLM `acompletion`；OpenAI Responses 协议使用 `aresponses`；筛选使用进程内 `adecisions` 的 predicate 概率与原 threshold 比较。原来直连 Gemini Decisions 的 HTTP 调用已删除。依赖下限为 `litellm>=1.111.0`，`uv.lock` 锁定 `1.112.2`；接口格式按 [LiteLLM Decisions 文档](https://docs.litellm.ai/docs/decisions) 核对。
+变更仅涉及管理页前端及本报告：
 
-迁移实况：
+- `rss_pipeline/admin_page.html`：增加默认不勾选的「记住管理令牌」复选框，更新前端资源版本。
+- `rss_pipeline/admin_assets/admin.css`：复用现有复选框样式，适配解锁表单。
+- `rss_pipeline/admin_assets/admin.js`：手动解锁与自动恢复共用鉴权流程；勾选且解锁成功后保存到 `localStorage` 的 `rss-pipeline-admin-token`；不勾选时清除旧值，令牌仅保留在内存中。
+- 页面加载时使用已记住的令牌请求 `GET /admin/api/config` 等原有鉴权接口，成功后进入配置界面。收到 401 时清除已存令牌，并提示「已记住的管理令牌已失效，请重新输入。」锁定时同步清除已存令牌并重置复选框。
+- 暂时性服务错误保留已记住的令牌；浏览器禁止存储时仍可解锁，并提示刷新后需要重新输入。
 
-- 加载旧 `ai.configs` 时自动迁移。OpenAI-compatible 配置转为 custom/openai-chat，保留端点和旧模型；Gemini Decisions 转为 builtin/google，模型为 `gemini-decision-1`。旧动作引用改为提供商和模型，规则、阈值及动作顺序保留，旧结构字段删除。
-- 写入新配置前，按现有原子写机制备份原始配置字节至 `config.yaml.<摘要>.ai-configs.bak`，权限 `0600`。更早的 v1 配置直接转换到新结构，保留 `.v1.bak` 备份规则。重复加载不再迁移。
-- 选择“解析支持旧引用名”的方案：迁移后用 `legacy_api_key_env` 保存原密钥引用名，只存名字，不存密钥。依次检查派生名、旧引用名、内置目录环境变量名；每个名字优先密钥库，再回退环境变量。新密钥写入派生名，例如 `cpa-main` → `CPA_MAIN_API_KEY`。因此原来仅存在于密钥库或环境中的旧密钥仍可使用，无需用户重新录入。
-- 不符合新 ID 规则的旧 ID 会规范化并避开派生密钥名冲突，必要时保留 `legacy_id`。SQLite 中已有的字符串配置引用及 v1 队列模型参数仍可解析。
-- `tech-news-cn` 测试夹具包含 `cpa-main` 和 `gemini-decision`，验证迁移、旧密钥库密钥、环境变量密钥、旧队列引用、继续生成摘要和概率筛选。验证使用夹具，未修改生产配置，也未发送真实付费模型请求。
+后端接口和令牌机制未改动。
 
-内置目录如下：
+浏览器验证使用 Playwright 驱动真实 Chromium `159.0.8154.6`（headless），连接本地 Uvicorn 应用 `http://127.0.0.1:18765/admin`，使用独立测试配置与测试令牌。以下检查全部通过：
 
-| ID | 显示名 | LiteLLM 前缀 | 环境变量 |
-| --- | --- | --- | --- |
-| openai | OpenAI | openai/ | OPENAI_API_KEY |
-| anthropic | Anthropic | anthropic/ | ANTHROPIC_API_KEY |
-| google | Google Gemini | gemini/ | GEMINI_API_KEY |
-| deepseek | DeepSeek | deepseek/ | DEEPSEEK_API_KEY |
-| kimi | Kimi | moonshot/ | MOONSHOT_API_KEY |
-| openrouter | OpenRouter | openrouter/ | OPENROUTER_API_KEY |
-| xai | xAI | xai/ | XAI_API_KEY |
-| mistral | Mistral | mistral/ | MISTRAL_API_KEY |
-| bedrock | Amazon Bedrock | bedrock/ | AWS_BEARER_TOKEN_BEDROCK |
+| 场景 | 结果 |
+| --- | --- |
+| 初次打开管理页 | 显示解锁表单，复选框默认不勾选，无自动鉴权请求 |
+| 勾选记住 → 解锁 → 刷新 | 成功后写入令牌；刷新发出带该令牌的配置请求并获得 200，直接进入配置界面 |
+| 锁定 → 刷新 | 立即清除已存令牌；刷新后显示解锁表单 |
+| 不勾选 → 解锁 → 刷新 | 解锁期间不保存令牌；刷新后显示解锁表单 |
+| 已有旧令牌，再选择不勾选并解锁 | 清除旧值；刷新后显示解锁表单 |
+| 勾选记住但输入错误令牌 | 鉴权失败，未保存错误令牌 |
+| 加载已失效令牌 | 真实接口返回 401；清除旧值，显示轻提示；再次刷新不重复尝试 |
+| 自动恢复时模拟配置接口 503 | 保留已存令牌；之后不勾选并成功解锁会清除旧值 |
+| 模拟浏览器禁止 localStorage | 可正常解锁和锁定；提示无法记住，刷新后显示解锁表单 |
+| 390px 宽度的移动端视口 | 复选框可见，无横向溢出 |
 
-目录同时声明默认地址、协议和模型拉取方式。没有硬编码默认模型，因此界面不显示“恢复默认模型”；Bedrock 拉取返回手动添加提示。
+浏览器检查全程无未捕获的 JavaScript 异常。截图及检查结果保存在本地已忽略目录 `.venv/remember-token-check/`。
 
-管理界面提供内置/自定义两个添加页签、来源标记、密钥状态点、编辑/删除、四种自定义协议、模型搜索/全选/勾选、手动模型行及动作的提供商/模型联动下拉。密码只写不回显，留空不修改，配置草稿不包含密码。保存前先通过现有密钥 API 暂存提供商密钥（携带配置版本并延迟应用），再保存配置并一起热应用，避免新工作流先于密钥启动。原有单独写密钥的立即应用行为保留。
+测试与检查结果：
 
-`POST /admin/api/ai/models` 使用管理令牌鉴权，支持已保存的 provider_id 或草稿及一次性密钥，返回 `[{id, name}]`。实现 OpenAI 兼容、Gemini、Anthropic 三类解析，支持 Gemini/Anthropic 分页，HTTP 请求及整体操作均限制 15 秒；超时、远端错误、无效响应均返回明确且不泄露密钥的提示。一次性密钥不落盘。
-
-验证结果：
-
-- `.venv/bin/pytest -q -o cache_dir=.venv/pytest-cache`：**129 passed，1 failed**，耗时 6.20 秒。唯一失败为 brief 已注明的 `tests/test_pipeline.py::test_rss_output_carries_workflow_ttl`：该测试配置的令牌为 `sample-token`，请求却使用 `<redacted>`，实际返回 404，断言期望 200。保留此已知失败，未修改 feed 输出或令牌逻辑。另有两条依赖库警告。
-- 新增及更新测试覆盖新结构校验、JSON/YAML 保存和热应用、迁移与备份、密钥回退、旧队列、模型拉取与错误、LiteLLM chat/Responses/Decisions 三路打桩、摘要写入、阈值边界、失败放行及避免重复调用。
-- `.venv/bin/ruff check rss_pipeline tests`：通过。
-- `.venv/bin/uv lock --check`：通过。
+- 修改前执行 `.venv/bin/python -m pytest -q`：75 passed，1 failed。
+- 修改后执行 `.venv/bin/python -m pytest -q --basetemp=.venv/remember-token-check/pytest`：75 passed，1 failed。
+- 两次唯一失败均为任务说明中允许的已知失败 `tests/test_pipeline.py::test_rss_output_carries_workflow_ttl`：第 222 行期望 HTTP 200，实际为 404。未修改该测试或相关后端代码。
+- `.venv/bin/python -m ruff check .`：通过。
 - `git diff --check`：通过。
-- Chromium 浏览器验证：内置及自定义提供商创建、密码保存与状态点、模型获取/搜索/全选、手动模型、动作联动、密钥先于配置保存、桌面 1280×960 和手机 390×844 布局均通过，无 JavaScript 错误。
-
-交付包含更新的 `README.md`、`.env.example`、`config.example.yaml` 和本报告。提交和推送目标为 `origin/feature-litellm`，不合并 main。

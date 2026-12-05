@@ -140,6 +140,7 @@ code { font-family: var(--mono); font-size: .92em; overflow-wrap: anywhere; }
 .login-card h1 { font-size: 20px; font-weight: 660; letter-spacing: -.03em; }
 .login-card > p { margin: 7px 0 21px; color: var(--muted); font-size: 13px; }
 .login-card label { display: block; margin-bottom: 6px; color: var(--text); font-size: 13px; font-weight: 580; }
+.login-card .check-field { display: flex; margin: 10px 0 0; font-weight: 400; }
 .login-card .button { width: 100%; margin-top: 11px; }
 .login-error { margin-top: 12px; color: var(--ink); font-size: 13px; overflow-wrap: anywhere; }
 
