@@ -199,6 +199,7 @@ async def save_config(request: Request) -> JSONResponse:
     revision = request.headers.get("if-match")
     if not revision:
         raise HTTPException(428, "请先读取配置，再保存修改", headers=NO_STORE)
+    revision = revision.removeprefix("W/")
     snapshot = await current_snapshot(request)
     if snapshot.document.etag != revision:
         raise HTTPException(412, "配置已被修改，请重新读取后再保存", headers=NO_STORE)

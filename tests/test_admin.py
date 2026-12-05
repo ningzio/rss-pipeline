@@ -164,6 +164,24 @@ def test_etag_protects_both_yaml_and_structured_saves(config_files):
         assert "interval: 15m" in client.get(YAML_URL, headers=AUTH).json()["text"]
 
 
+def test_config_save_accepts_weak_etag_and_rejects_wrong_etag(config_files):
+    with admin_client(config_files) as client:
+        model, etag = read_model(client)
+        model["workflows"][0]["interval"] = "15m"
+        reply = client.put(
+            CONFIG_URL, json=model, headers={**AUTH, "If-Match": f"W/{etag}"}
+        )
+        assert reply.status_code == 200
+        assert reply.json()["workflows"][0]["interval"] == "15m"
+
+        model["workflows"][0]["interval"] = "20m"
+        wrong_etag = client.put(
+            CONFIG_URL, json=model, headers={**AUTH, "If-Match": '"wrong-etag"'}
+        )
+        assert wrong_etag.status_code == 412
+        assert "interval: 15m" in client.get(YAML_URL, headers=AUTH).json()["text"]
+
+
 @pytest.mark.parametrize("change", ["missing", "wrong_kind", "plaintext", "unused"])
 def test_config_rejects_invalid_references_and_plaintext(config_files, change):
     with admin_client(config_files) as client:
