@@ -19,7 +19,7 @@ from .config import Config, WorkflowConfig, load_config
 from .items import Item, plain_text, xml_text
 from .network import Fetcher, PublicFetcher, public_connector
 from .poller import Poller
-from .store import Store
+from .store import Database, Store
 
 logger = logging.getLogger(__name__)
 CONTENT_NS = "http://purl.org/rss/1.0/modules/content/"
@@ -66,6 +66,8 @@ def create_app(
         directory = state_dir or Path(os.getenv("RSS_PIPELINE_STATE_DIR", "data"))
         workflows = {workflow.id: workflow for workflow in settings.workflows}
         pollers: dict[str, Poller] = {}
+        database: Database | None = None
+        database_lock = asyncio.Lock()
         application.state.workflows = workflows
         application.state.pollers = pollers
         async with (
@@ -80,8 +82,14 @@ def create_app(
             models = ai or AIClients.from_env(model_http)
 
             async def attach(workflow: WorkflowConfig) -> Poller:
+                nonlocal database
                 if workflow.id not in pollers:
-                    store = await asyncio.to_thread(Store, directory / f"{workflow.id}.sqlite3")
+                    async with database_lock:
+                        if database is None:
+                            database = await asyncio.to_thread(
+                                Database, directory / "_pipeline.sqlite3"
+                            )
+                    store = Store(database, workflow.id)
                     pollers[workflow.id] = Poller(workflow, store, public_fetcher, models)
                 return pollers[workflow.id]
 

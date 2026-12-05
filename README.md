@@ -1,6 +1,6 @@
 # RSS 加工管线
 
-把一个或多个 RSS/Atom 源加工为一条 Folo 可订阅的 RSS 2.0。每个 workflow 有独立的轮询和 SQLite 状态，action 按 YAML 中的顺序执行。
+把一个或多个 RSS/Atom 源加工为一条 Folo 可订阅的 RSS 2.0。每个 workflow 独立轮询，action 按 YAML 中的顺序执行。所有 workflow 共用 SQLite，状态按 workflow 隔离。
 
 ## 部署
 
@@ -27,7 +27,7 @@ docker compose logs -f rss-pipeline
 
 容器经宿主机的 `127.0.0.1:8089` 提供服务。把 HTTPS 反向代理上的 `/feeds/` 指向这个端口，再把 `https://rss.example.com/feeds/tech-news-cn.xml?token=你的令牌` 加入 Folo。订阅 URL 相当于访问凭据，反向代理日志也应避免存其查询参数。`/healthz` 可检查进程是否响应。
 
-改 YAML 后执行 `docker compose restart rss-pipeline`。改 `.env` 后执行 `docker compose up -d --force-recreate`。数据保存在 `rss-data` 卷，每个 workflow 一个数据库。在线备份时使用 SQLite 的备份接口，或停容器后备份整个卷。
+改 YAML 后执行 `docker compose restart rss-pipeline`。改 `.env` 后执行 `docker compose up -d --force-recreate`。状态集中保存在 `rss-data` 卷的 `_pipeline.sqlite3`。在线备份时使用 SQLite 的备份接口，或停容器后备份整个卷。旧版每个 workflow 单独的数据库文件会留在卷中，新版会初始化自己的共享数据库。
 
 如果构建环境经受管代理访问 PyPI，可用 BuildKit 的 `pip_ca` secret 传入该环境的 CA 证书。证书只用于构建时的 pip 请求。
 

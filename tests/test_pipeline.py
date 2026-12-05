@@ -11,7 +11,7 @@ from rss_pipeline.config import Config
 from rss_pipeline.items import parse_feed
 from rss_pipeline.network import FetchResponse
 from rss_pipeline.poller import Poller
-from rss_pipeline.store import Store
+from rss_pipeline.store import Database, Store
 
 TECH = "https://example.org/tech.xml"
 BLOG = "https://example.com/blog.xml"
@@ -71,7 +71,7 @@ def test_first_success_is_per_source_and_guids_do_not_collide(tmp_path):
             BLOG: [OSError("offline"), (200, {"etag": "b1"}, rss(("same", "Blog")))],
         }
     )
-    store = Store(tmp_path / "tech.sqlite3")
+    store = Store(Database(tmp_path / "_pipeline.sqlite3"), workflow.id)
     poller = Poller(workflow, store, fetcher, UnusedAI())
     asyncio.run(poller.run_once())
     assert [item.title for item in store.latest(10)] == ["Tech"]
@@ -84,15 +84,15 @@ def test_first_success_is_per_source_and_guids_do_not_collide(tmp_path):
 
 def test_304_drains_a_durable_queue_after_restart(tmp_path):
     workflow = config(TECH).workflows[0]
-    database = tmp_path / "tech.sqlite3"
+    database = tmp_path / "_pipeline.sqlite3"
     source = workflow.sources[0]
-    store = Store(database)
+    store = Store(Database(database), workflow.id)
     store.ingest(source.key, [], {}, [])
     items = parse_feed(rss(("new", "New article")), source, TECH)
     store.ingest(source.key, items, {"etag": "t2", "last-modified": "yesterday"}, [])
     assert store.latest(10) == []
 
-    restarted = Store(database)
+    restarted = Store(Database(database), workflow.id)
     fetcher = SourceResponses(**{TECH: [(304, {}, b"")]})
     asyncio.run(Poller(workflow, restarted, fetcher, UnusedAI()).run_once())
     assert fetcher.requests == [(TECH, {"If-None-Match": "t2", "If-Modified-Since": "yesterday"})]
@@ -110,7 +110,7 @@ def test_invalid_response_leaves_source_validators_intact(tmp_path):
             ],
         }
     )
-    store = Store(tmp_path / "tech.sqlite3")
+    store = Store(Database(tmp_path / "_pipeline.sqlite3"), workflow.id)
     poller = Poller(workflow, store, fetcher, UnusedAI())
     for _ in range(3):
         asyncio.run(poller.run_once())
@@ -124,7 +124,7 @@ def test_rss_endpoint_checks_token_and_only_serves_latest(tmp_path, monkeypatch)
     fetcher = SourceResponses(
         **{TECH: [(200, {}, rss(("2", "New &amp; noteworthy"), ("1", "Older")))]}
     )
-    store = Store(tmp_path / "tech.sqlite3")
+    store = Store(Database(tmp_path / "_pipeline.sqlite3"), settings.workflows[0].id)
     asyncio.run(Poller(settings.workflows[0], store, fetcher, UnusedAI()).run_once())
     app = create_app(settings, tmp_path, fetcher=fetcher, ai=UnusedAI())
     with TestClient(app) as client:
@@ -151,28 +151,26 @@ def test_window_eviction_does_not_make_an_item_new_again(tmp_path):
             ]
         }
     )
-    store = Store(tmp_path / "tech.sqlite3")
+    store = Store(Database(tmp_path / "_pipeline.sqlite3"), workflow.id)
     poller = Poller(workflow, store, fetcher, UnusedAI())
     for _ in range(3):
         asyncio.run(poller.run_once())
     assert [item.title for item in store.latest(1)] == ["New"]
 
 
-def test_broken_workflow_database_does_not_block_other_feeds(tmp_path, monkeypatch):
+def test_unreadable_shared_database_returns_503_for_all_feeds(tmp_path, monkeypatch):
     monkeypatch.setenv("TEST_FEED_TOKEN", "sample-token")
-    settings = config(TECH)
-    workflow = settings.workflows[0]
-    good = workflow.model_copy(update={"id": "good"})
-    settings = Config(workflows=[workflow, good])
-    (tmp_path / "tech.sqlite3").write_text("damaged SQLite file")
-    initial = SourceResponses(**{TECH: [(200, {}, rss(("1", "Healthy feed")))]})
-    asyncio.run(Poller(good, Store(tmp_path / "good.sqlite3"), initial, UnusedAI()).run_once())
-    fetch = SourceResponses(**{TECH: [(304, {}, b"")]})
-    with TestClient(create_app(settings, tmp_path, fetcher=fetch, ai=UnusedAI())) as client:
+    tech = config(TECH).workflows[0]
+    blog = config(BLOG).workflows[0].model_copy(update={"id": "blog"})
+    (tmp_path / "_pipeline.sqlite3").write_text("damaged SQLite file")
+    settings = Config(workflows=[tech, blog])
+
+    with TestClient(
+        create_app(settings, tmp_path, fetcher=SourceResponses(), ai=UnusedAI())
+    ) as client:
+        assert client.get("/healthz").status_code == 200
         assert client.get("/feeds/tech.xml?token=sample-token").status_code == 503
-        reply = client.get("/feeds/good.xml?token=sample-token")
-        assert reply.status_code == 200
-        assert "Healthy feed" in reply.text
+        assert client.get("/feeds/blog.xml?token=sample-token").status_code == 503
 
 
 def test_atom_plain_text_preserves_literal_angle_brackets():
@@ -201,11 +199,11 @@ def test_rss_without_a_channel_is_not_a_successful_empty_feed():
 def test_sqlite_writer_wait_does_not_block_the_async_scheduler(tmp_path):
     async def scenario():
         workflow = config(TECH).workflows[0]
-        store = Store(tmp_path / "tech.sqlite3")
+        store = Store(Database(tmp_path / "_pipeline.sqlite3"), workflow.id)
         fetcher = SourceResponses(**{TECH: [(200, {}, rss(("1", "Published after unlock")))]})
         poller = Poller(workflow, store, fetcher, UnusedAI())
 
-        with closing(sqlite3.connect(store.path)) as busy_writer:
+        with closing(sqlite3.connect(store.database.path)) as busy_writer:
             busy_writer.execute("BEGIN IMMEDIATE")
 
             async def release_writer():
@@ -220,7 +218,72 @@ def test_sqlite_writer_wait_does_not_block_the_async_scheduler(tmp_path):
 
 def test_an_undated_newest_first_feed_preserves_source_order(tmp_path):
     workflow = config(TECH, keep_latest=1).workflows[0]
-    store = Store(tmp_path / "tech.sqlite3")
+    store = Store(Database(tmp_path / "_pipeline.sqlite3"), workflow.id)
     fetcher = SourceResponses(**{TECH: [(200, {}, rss(("2", "Newer"), ("1", "Older")))]})
     asyncio.run(Poller(workflow, store, fetcher, UnusedAI()).run_once())
     assert [item.title for item in store.latest(1)] == ["Newer"]
+
+
+def test_app_creates_one_database_for_all_workflows(tmp_path, monkeypatch):
+    monkeypatch.setenv("TEST_FEED_TOKEN", "sample-token")
+    tech = config(TECH).workflows[0]
+    blog = config(BLOG).workflows[0].model_copy(update={"id": "blog"})
+    fetcher = SourceResponses(
+        **{TECH: [(200, {}, rss()), (304, {}, b"")], BLOG: [(200, {}, rss())]}
+    )
+    settings = Config(workflows=[tech, blog])
+
+    with TestClient(create_app(settings, tmp_path, fetcher=fetcher, ai=UnusedAI())) as client:
+        assert client.get("/feeds/tech.xml?token=sample-token").status_code == 200
+        assert client.get("/feeds/blog.xml?token=sample-token").status_code == 200
+
+    assert sorted(path.name for path in tmp_path.glob("*.sqlite3")) == ["_pipeline.sqlite3"]
+
+
+def test_shared_database_isolates_validators_and_filter_results_for_same_source(tmp_path):
+    async def scenario():
+        tech = config(TECH, actions=[{"ai_filter": {"criteria": "Skip releases"}}]).workflows[0]
+        blog = config(TECH, actions=[{"ai_filter": {"criteria": "Keep releases"}}]).workflows[0]
+        blog = blog.model_copy(update={"id": "blog"})
+        entry = rss(("release", "A new release"))
+        tech_fetch = SourceResponses(
+            **{TECH: [(200, {"etag": "tech-v1"}, rss()), (200, {"etag": "tech-v2"}, entry)]}
+        )
+        blog_fetch = SourceResponses(
+            **{TECH: [(200, {"etag": "blog-v1"}, rss()), (200, {"etag": "blog-v2"}, entry)]}
+        )
+
+        class DecideReleases:
+            async def decide(self, model, article, criteria):
+                assert article["title"] == "A new release"
+                return {"Skip releases": 0.98, "Keep releases": 0.02}[criteria]
+
+        db = Database(tmp_path / "_pipeline.sqlite3")
+        tech_store = Store(db, tech.id)
+        blog_store = Store(db, blog.id)
+        decisions = DecideReleases()
+        tech_poller = Poller(tech, tech_store, tech_fetch, decisions)
+        blog_poller = Poller(blog, blog_store, blog_fetch, decisions)
+
+        for _ in range(2):
+            await asyncio.gather(tech_poller.run_once(), blog_poller.run_once())
+
+        assert tech_fetch.requests == [(TECH, {}), (TECH, {"If-None-Match": "tech-v1"})]
+        assert blog_fetch.requests == [(TECH, {}), (TECH, {"If-None-Match": "blog-v1"})]
+        assert tech_store.latest(10) == []
+        (published,) = blog_store.latest(10)
+        assert published.title == "A new release"
+        with closing(db.connect()) as connection:
+            runs = connection.execute(
+                """
+                SELECT entries.workflow_id, entries.guid, action_runs.outcome
+                FROM action_runs JOIN entries ON entries.id=action_runs.entry_id
+                ORDER BY entries.workflow_id
+                """
+            ).fetchall()
+        assert [tuple(row) for row in runs] == [
+            ("blog", published.guid, "completed"),
+            ("tech", published.guid, "dropped"),
+        ]
+
+    asyncio.run(scenario())

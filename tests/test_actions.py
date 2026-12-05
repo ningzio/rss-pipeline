@@ -9,7 +9,7 @@ from test_pipeline import TECH, SourceResponses, config, rss
 from rss_pipeline.ai import AIClients
 from rss_pipeline.items import parse_feed
 from rss_pipeline.poller import Poller
-from rss_pipeline.store import Store
+from rss_pipeline.store import Database, Store
 
 DECISIONS = "https://generativelanguage.googleapis.com/v1beta/decisions"
 CPA = "https://cpa.example.net/v1/chat/completions"
@@ -30,7 +30,7 @@ def test_drop_short_circuits_full_text_and_summary_and_persists_score(tmp_path):
         fetch = SourceResponses(
             **{TECH: [(200, {}, rss()), (200, {}, rss(("1", "A promotional article")))]}
         )
-        db = tmp_path / "tech.sqlite3"
+        db = tmp_path / "_pipeline.sqlite3"
         urls = []
 
         async def respond(request):
@@ -45,7 +45,7 @@ def test_drop_short_circuits_full_text_and_summary_and_persists_score(tmp_path):
             )
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
-            store = Store(db)
+            store = Store(Database(db), workflow.id)
             ai = AIClients(http, "google-key", "cpa-key", "https://cpa.example.net/v1")
             poller = Poller(workflow, store, fetch, ai)
             await poller.run_once()
@@ -96,13 +96,13 @@ def test_filter_timeout_allows_full_text_then_summary_and_repoll_does_not_rebill
             )
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
-            database = tmp_path / "tech.sqlite3"
-            store = Store(database)
+            database = tmp_path / "_pipeline.sqlite3"
+            store = Store(Database(database), workflow.id)
             ai = AIClients(http, "google-key", "cpa-key", "https://cpa.example.net/v1")
             poller = Poller(workflow, store, fetch, ai)
             await poller.run_once()
             await poller.run_once()
-            await Poller(workflow, Store(database), fetch, ai).run_once()
+            await Poller(workflow, Store(Database(database), workflow.id), fetch, ai).run_once()
             (item,) = store.latest(5)
             assert "索引缩短了查询时间。" in item.content
             assert "https://example.org/method" in item.content
@@ -116,7 +116,7 @@ def test_uncertain_ai_attempt_is_not_repeated_after_restart(tmp_path):
     async def scenario():
         workflow = config(TECH, actions=[{"ai_summary": {}}]).workflows[0]
         source = workflow.sources[0]
-        store = Store(tmp_path / "tech.sqlite3")
+        store = Store(Database(tmp_path / "_pipeline.sqlite3"), workflow.id)
         store.ingest(source.key, [], {}, workflow.actions)
         items = parse_feed(rss(("1", "In-flight article")), source, TECH)
         store.ingest(source.key, items, {"etag": "v2"}, workflow.actions)
@@ -130,7 +130,9 @@ def test_uncertain_ai_attempt_is_not_repeated_after_restart(tmp_path):
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
             ai = AIClients(http, "google-key", "cpa-key", "https://cpa.example.net/v1")
-            await Poller(workflow, Store(store.path), fetch, ai).run_once()
+            await Poller(
+                workflow, Store(Database(store.database.path), workflow.id), fetch, ai
+            ).run_once()
         assert calls == []
         assert store.latest(5)[0].content == "Feed body"
 
