@@ -1,0 +1,175 @@
+import hashlib
+import re
+from datetime import UTC, datetime
+from html import escape
+from html.parser import HTMLParser
+from io import BytesIO
+from urllib.parse import urljoin, urlsplit
+from xml.etree import ElementTree as ET
+
+import feedparser
+import nh3
+from pydantic import BaseModel
+
+from .config import SourceConfig
+
+TAGS = {
+    "a",
+    "article",
+    "b",
+    "blockquote",
+    "br",
+    "caption",
+    "code",
+    "dd",
+    "del",
+    "div",
+    "dl",
+    "dt",
+    "em",
+    "figcaption",
+    "figure",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "hr",
+    "i",
+    "img",
+    "li",
+    "ol",
+    "p",
+    "pre",
+    "s",
+    "section",
+    "small",
+    "span",
+    "strong",
+    "sub",
+    "sup",
+    "table",
+    "tbody",
+    "td",
+    "th",
+    "thead",
+    "tr",
+    "ul",
+}
+BLOCKS = TAGS - {
+    "a",
+    "b",
+    "code",
+    "del",
+    "em",
+    "i",
+    "s",
+    "small",
+    "span",
+    "strong",
+    "sub",
+    "sup",
+}
+
+
+class Item(BaseModel):
+    guid: str
+    title: str
+    link: str
+    published: datetime | None
+    content: str
+    summary: str
+    source: str
+
+
+def clean_html(value: str, base: str) -> str:
+    return nh3.clean(
+        value,
+        tags=TAGS,
+        clean_content_tags={"script", "style"},
+        attributes={"a": {"href", "title"}, "img": {"src", "alt", "title"}},
+        url_schemes={"http", "https", "mailto"},
+        url_relative=lambda value: urljoin(base, value),
+    )
+
+
+class _TextExtractor(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.parts: list[str] = []
+
+    def handle_data(self, data: str) -> None:
+        self.parts.append(data)
+
+    def handle_starttag(self, tag: str, attrs: list) -> None:
+        if tag in BLOCKS:
+            self.parts.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in BLOCKS:
+            self.parts.append(" ")
+
+
+def plain_text(html: str) -> str:
+    extractor = _TextExtractor()
+    extractor.feed(html)
+    extractor.close()
+    return " ".join("".join(extractor.parts).split())
+
+
+def xml_text(value: str) -> str:
+    return re.sub(r"[^\x09\x0a\x0d\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]", "", value)
+
+
+def _as_html(value: str, detail: dict) -> str:
+    return escape(value) if detail.get("type") == "text/plain" else value
+
+
+def parse_feed(body: bytes, source: SourceConfig, url: str) -> list[Item]:
+    try:
+        root = ET.fromstring(body)
+    except (ET.ParseError, LookupError, ValueError) as exc:
+        raise ValueError("invalid RSS or Atom document") from exc
+    root_name = root.tag.rsplit("}", 1)[-1].lower()
+    if root_name != "feed" and (root_name not in {"rss", "rdf"} or root.find("{*}channel") is None):
+        raise ValueError("invalid RSS or Atom document")
+    parsed = feedparser.parse(BytesIO(body), response_headers={"content-location": url})
+    if not parsed.version or (root_name == "feed" and not parsed.feed and not parsed.entries):
+        raise ValueError("invalid RSS or Atom document")
+
+    feed_title = _as_html(parsed.feed.get("title", ""), parsed.feed.get("title_detail", {}))
+    source_name = plain_text(feed_title) or source.id or urlsplit(url).hostname
+    items = []
+    for entry in parsed.entries:
+        link = urljoin(url, entry.link) if entry.get("link") else ""
+        if link and urlsplit(link).scheme not in {"http", "https"}:
+            link = ""
+        timestamp = entry.get("published_parsed") or entry.get("updated_parsed")
+        published = datetime(*timestamp[:6], tzinfo=UTC) if timestamp else None
+        entry_title = _as_html(entry.get("title", ""), entry.get("title_detail", {}))
+        title = plain_text(entry_title) or link or "Untitled"
+        entry_summary = _as_html(entry.get("summary", ""), entry.get("summary_detail", {}))
+        summary = clean_html(entry_summary, link or url)
+        content = next(
+            (
+                escape(part.value) if part.get("type") == "text/plain" else part.value
+                for part in entry.get("content", [])
+                if part.get("value")
+            ),
+            summary,
+        )
+        identity = entry.get("id") or link or f"{title}\0{published}\0{summary}"
+        guid = hashlib.sha256(f"{source.key}\0{identity}".encode()).hexdigest()
+        items.append(
+            Item(
+                guid=f"urn:rss-pipeline:{guid}",
+                title=title,
+                link=link,
+                published=published,
+                content=clean_html(content, link or url),
+                summary=summary,
+                source=source_name or "RSS",
+            )
+        )
+    return items

@@ -1,0 +1,27 @@
+workflows:
+  - id: tech-news-cn
+    title: 中文技术资讯
+    interval: 30m
+    sources:
+      - id: simon-willison
+        url: https://simonwillison.net/atom/everything/
+      - id: cloudflare
+        url: https://blog.cloudflare.com/rss/
+        full_text: true
+      - id: martin-fowler
+        url: https://martinfowler.com/feed.atom
+    actions:
+      - ai_filter:
+          model: gemini-decision-1
+          criteria: >-
+            保留具体的技术实践、实测、故障复盘和重要版本变更。
+            只跳过明显属于纯宣传、活动预告或与软件技术无关的条目。
+          threshold: 0.85
+      - full_text
+      - ai_summary:
+          model: gemini-flash-lite-latest
+          lang: zh
+          max_input_chars: 6000
+    output:
+      keep_latest: 50
+      token_env: TECH_NEWS_FEED_TOKEN

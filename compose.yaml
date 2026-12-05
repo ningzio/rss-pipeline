@@ -1,0 +1,13 @@
+services:
+  rss-pipeline:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:8089:8080"
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+      - rss-data:/app/data
+
+volumes:
+  rss-data:

@@ -1,0 +1,61 @@
+# RSS 加工管线
+
+把一个或多个 RSS/Atom 源加工为一条 Folo 可订阅的 RSS 2.0。每个 workflow 有独立的轮询和 SQLite 状态，action 按 YAML 中的顺序执行。
+
+## 部署
+
+```sh
+install -m 0644 config.example.yaml config.yaml
+install -m 0600 .env.example .env
+```
+
+在 `.env` 填入这些值。
+
+| 变量 | 用途 |
+| --- | --- |
+| `TECH_NEWS_FEED_TOKEN` | 示例 workflow 的随机订阅令牌，建议使用 `openssl rand -hex 32` 生成 |
+| `GEMINI_API_KEY` | Google AI Studio 密钥，供 Gemini Decisions API 使用 |
+| `CPA_BASE_URL` | CPA 的 OpenAI 兼容 API 基础地址，例如 `https://cpa.example.com/v1` |
+| `CPA_API_KEY` | CPA 客户端密钥 |
+
+在 `config.yaml` 选好源，并把摘要模型设为你的 CPA 提供的 Flash-Lite 模型 ID 或别名。
+
+```sh
+docker compose up --build -d
+docker compose logs -f rss-pipeline
+```
+
+容器经宿主机的 `127.0.0.1:8089` 提供服务。把 HTTPS 反向代理上的 `/feeds/` 指向这个端口，再把 `https://rss.example.com/feeds/tech-news-cn.xml?token=你的令牌` 加入 Folo。订阅 URL 相当于访问凭据，反向代理日志也应避免存其查询参数。`/healthz` 可检查进程是否响应。
+
+改 YAML 后执行 `docker compose restart rss-pipeline`。改 `.env` 后执行 `docker compose up -d --force-recreate`。数据保存在 `rss-data` 卷，每个 workflow 一个数据库。在线备份时使用 SQLite 的备份接口，或停容器后备份整个卷。
+
+如果构建环境经受管代理访问 PyPI，可用 BuildKit 的 `pip_ca` secret 传入该环境的 CA 证书。证书只用于构建时的 pip 请求。
+
+```sh
+docker build --secret id=pip_ca,src=/etc/ssl/certs/ca-certificates.crt -t rss-pipeline .
+```
+
+## 处理方式
+
+- 每个源第一次成功读取时，现有条目以原始内容发布。之后的新条目才经过 action。手动调整 action 的参数会应用于之后入队的条目。
+- `ai_filter` 直连 Gemini Decisions API。它按标题、来源和正文片段判断是否应该跳过。达到阈值才丢弃，调用失败时继续处理。SQLite 的 `action_runs` 保存判定分数、规则哈希和实际结果。
+- `full_text` 只对设置了 `full_text: true` 的源生效。提取不到足够正文时保留 RSS 内容。
+- `ai_summary` 经 CPA 生成摘要并加在正文之前。模型调用失败时沿用该动作之前的内容。
+- `keep_latest` 只限制 RSS 输出条数，已见 GUID、处理结果和判定记录保留在 SQLite 中。AI 请求若在结果落盘前中断，恢复时跳过该次调用并继续处理。
+- 针对私人订阅，服务端只把标题、来源名和文章片段发给判断模型。确认源内容适合发送给你启用的模型服务后再开启 AI action。
+
+Action 模块放在 `rss_pipeline/actions/`，导出一个声明名称、参数 schema 和运行函数的 `ACTION` 即可注册。
+
+## 本地开发
+
+```sh
+uv sync
+uv run pytest
+uv run ruff check .
+```
+
+本地启动前，把部署所用的变量导入 shell，或用已安装 dotenv 支持的启动方式。Uvicorn 运行一个 worker，让每个 workflow 只启动一个轮询任务。
+
+```sh
+uv run uvicorn rss_pipeline.app:app --port 8089 --workers 1 --no-access-log
+```
