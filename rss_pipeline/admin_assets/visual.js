@@ -95,6 +95,7 @@ function input(value, onChange, options = {}) {
   node.autocomplete = options.autocomplete || "off";
   node.readOnly = Boolean(options.readOnly);
   if (options.name) node.setAttribute("aria-label", options.name);
+  if (options.list) node.setAttribute("list", options.list);
   if (options.multiline) node.rows = options.rows || 3;
   for (const key of ["placeholder", "min", "max", "step"]) {
     if (options[key] !== undefined) node[key] = options[key];
@@ -168,7 +169,7 @@ function schemaProperty(schema, property) {
   return property;
 }
 
-function schemaControl(value, property, required, onChange, multiline = false) {
+function schemaControl(value, property, required, onChange, multiline = false, key = "") {
   if (property.enum?.every((choice) => ["string", "number", "boolean"].includes(typeof choice))) {
     return select(
       value === undefined ? "" : String(property.enum.indexOf(value)),
@@ -188,7 +189,23 @@ function schemaControl(value, property, required, onChange, multiline = false) {
       min: property.minimum, max: property.maximum,
     });
   }
-  if (property.type === "string") return input(value, onChange, { placeholder, multiline });
+  if (property.type === "string") {
+    if (key === "lang") {
+      const listId = "summary-language-options";
+      if (!document.getElementById(listId)) {
+        const options = element("datalist");
+        options.id = listId;
+        for (const language of ["zh", "en", "ja"]) {
+          const option = element("option");
+          option.value = language;
+          options.append(option);
+        }
+        document.body.append(options);
+      }
+      return input(value, onChange, { placeholder, multiline, list: listId });
+    }
+    return input(value, onChange, { placeholder, multiline });
+  }
   return input(jsonDisplay(value), (text) => onChange(text === "" ? "" : jsonValue(text)),
     { multiline: true, placeholder: "JSON 值" });
 }
@@ -526,6 +543,7 @@ export class VisualEditor {
             const multiline = key === "criteria" || ["array", "object"].includes(property.type);
             const getHint = () => [
               property.description,
+              key === "threshold" ? "0–1 之间的小数。" : undefined,
               params[key] === undefined && ["number", "integer"].includes(property.type)
                 && property.default !== undefined
                 ? `未设置（默认 ${property.default}）`
@@ -539,7 +557,7 @@ export class VisualEditor {
               if (text && hint) hint.textContent = text;
               else if (text) parameterField.append(element("span", "field-hint", text));
               else hint?.remove();
-            }, multiline);
+            }, multiline, key);
             parameterField = field(
               (Object.hasOwn(fieldLabels, key) ? fieldLabels[key] : property.title) || key,
               control,
@@ -633,7 +651,22 @@ export class VisualEditor {
     if (!currentProviders.some(([id]) => id === profile.provider)) {
       currentProviders.unshift([profile.provider, profile.provider]);
     }
-    const provider = select(profile.provider, currentProviders, (value) => set("provider", value));
+    let apiField;
+    const updateApiField = () => {
+      const unused = profile.provider === "gemini-decisions";
+      apiField.querySelector("input").disabled = unused;
+      let hint = apiField.querySelector(".field-hint");
+      if (unused && !hint) {
+        hint = element("span", "field-hint", "此提供方不需要 API 地址。");
+        apiField.append(hint);
+      } else if (!unused) {
+        hint?.remove();
+      }
+    };
+    const provider = select(profile.provider, currentProviders, (value) => {
+      set("provider", value);
+      updateApiField();
+    });
     let keySection = this.keySection(profile);
     const key = input(profile.api_key_env, (value) => {
       profile.api_key_env = value;
@@ -645,16 +678,21 @@ export class VisualEditor {
       keySection = updated;
     });
     const path = `ai.configs.${this.selected.ai}`;
+    apiField = field("API 地址", input(profile.base_url, (value) => set("base_url", value, true),
+      { type: "text", placeholder: "https://example.com/v1" }),
+    { path: `${path}.base_url` });
     body.append(
       field("配置 ID", id, { path: `${path}.id`, hint: references.length ? "当前有动作引用此 ID。" : undefined }),
       field("能力类型", kindsPicker, { path: `${path}.kind` }),
       field("提供方", provider, { path: `${path}.provider` }),
       field("模型", input(profile.model, (value) => set("model", value)), { path: `${path}.model` }),
-      field("API 地址", input(profile.base_url, (value) => set("base_url", value, true),
-        { type: "text", placeholder: profile.kind === "decision" ? "可选" : "https://example.com/v1" }),
-      { path: `${path}.base_url` }),
-      field("密钥引用名", key, { path: `${path}.api_key_env`, hint: "填写环境变量名，例如 CPA_API_KEY。" }),
+      apiField,
+      field("密钥引用名", key, {
+        path: `${path}.api_key_env`,
+        hint: "此引用名决定运行时读取哪把钥匙；下方「密钥」显示的正是该引用名对应钥匙的设置状态。",
+      }),
     );
+    updateApiField();
     block.append(overview, section("连接设置", body), keySection);
     if (references.length) {
       const list = element("ul", "section-body reference-list");
