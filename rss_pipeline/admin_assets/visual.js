@@ -302,7 +302,6 @@ export class VisualEditor {
     const selected = this.selected[domain];
     const choices = isAI ? this.draft.ai.configs : this.draft.workflows;
     this.heading.textContent = isAI ? "AI 条目" : "工作流";
-    this.add.hidden = this.tab === "actions";
     this.add.title = isAI ? "新建 AI 配置" : "新建工作流";
     this.add.setAttribute("aria-label", this.add.title);
     this.list.replaceChildren();
@@ -346,8 +345,6 @@ export class VisualEditor {
     const workflow = this.draft.workflows[this.selected.workflow];
     if (!workflow) {
       this.form.append(this.empty("还没有工作流", "创建工作流后即可配置来源和处理动作。", "新建工作流", () => this.addWorkflow()));
-    } else if (this.tab === "actions") {
-      this.form.append(this.overview(workflow.title || workflow.id, "动作按从上到下的顺序执行。"), this.actions(workflow));
     } else {
       const remove = button("删除工作流", () => {
         this.draft.workflows.splice(this.selected.workflow, 1);
@@ -355,7 +352,13 @@ export class VisualEditor {
         this.changed({ render: true });
       }, { style: "quiet", glyph: "trash" });
       const overview = this.overview(workflow.title || workflow.id, `/feeds/${workflow.id}.xml`, remove, true);
-      this.form.append(overview, this.workflowSettings(workflow, overview), this.sources(workflow), this.output(workflow));
+      this.form.append(
+        overview,
+        this.workflowSettings(workflow, overview),
+        this.sources(workflow),
+        this.actions(workflow),
+        this.output(workflow),
+      );
     }
   }
 
@@ -462,9 +465,11 @@ export class VisualEditor {
   }
 
   actions(workflow) {
-    const list = element("ol", "section-body action-list");
+    const body = element("div", "section-body");
+    const list = element("ol", "action-list");
     const actions = workflow.actions || [];
     const declarations = this.schemas.actions || {};
+    body.append(element("p", "field-hint", "动作按从上到下的顺序执行。"), list);
     const add = select("", [["", "添加动作"], ...Object.keys(declarations).map(
       (type) => [type, actionDescription(type)[0]],
     )], (type) => {
@@ -572,7 +577,7 @@ export class VisualEditor {
       }
       list.append(card);
     });
-    return section("处理动作", list, add);
+    return section("处理动作", body, add);
   }
 
   unknownFields(action, params, updateParam) {

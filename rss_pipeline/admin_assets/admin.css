@@ -360,7 +360,7 @@ input[type="number"], input[type="url"] { font-family: var(--mono); font-size: 1
 .check-field input { margin: 0; accent-color: var(--accent); width: 14px; height: 14px; }
 
 .action-picker { width: auto; min-height: 31px; max-width: 60%; }
-.action-list { list-style: none; display: grid; gap: 8px; }
+.action-list { list-style: none; display: grid; gap: 8px; margin: 0; padding: 0; }
 .action-card { background: var(--inset); padding: 9px; }
 .action-head {
   display: grid;
