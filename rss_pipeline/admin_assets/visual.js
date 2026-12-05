@@ -184,7 +184,7 @@ function schemaControl(value, property, required, onChange, multiline = false) {
   const placeholder = property.default === undefined ? "" : String(property.default);
   if (property.type === "number" || property.type === "integer") {
     return input(value, onChange, {
-      type: "number", placeholder, step: property.type === "integer" ? "1" : "any",
+      type: "number", placeholder: "", step: property.type === "integer" ? "1" : "any",
       min: property.minimum, max: property.maximum,
     });
   }
@@ -364,6 +364,8 @@ export class VisualEditor {
     const updateHeader = () => {
       overview.querySelector("h2").textContent = workflow.title || workflow.id || "未命名";
       overview.querySelector("code").textContent = `/feeds/${workflow.id}.xml`;
+      const feedPath = this.form.querySelector('[aria-label="只读订阅路径"]');
+      if (feedPath) feedPath.value = `/feeds/${workflow.id}.xml`;
       this.changed({ list: true });
     };
     const id = input(workflow.id, (value) => { workflow.id = value; updateHeader(); }, { name: "工作流 ID" });
@@ -422,6 +424,9 @@ export class VisualEditor {
 
   output(workflow) {
     const body = element("div", "section-body form-grid");
+    const pathControl = input(`/feeds/${workflow.id}.xml`, null, {
+      name: "只读订阅路径", readOnly: true,
+    });
     body.append(
       field("保留条数", input(workflow.keep_latest, (value) => {
         setValue(workflow, "keep_latest", value, true);
@@ -432,6 +437,9 @@ export class VisualEditor {
         workflow.token_env = value;
         this.changed();
       }), { path: `workflows.${this.selected.workflow}.token_env` }),
+      field("订阅路径", pathControl, {
+        hint: "完整订阅地址：站点域名 + 此路径 + ?token=<令牌值>。令牌值不会在此显示。",
+      }),
     );
     return section("RSS 输出", body);
   }
@@ -516,9 +524,28 @@ export class VisualEditor {
             const property = schemaProperty(schema, rawProperty);
             const required = schema.required?.includes(key);
             const multiline = key === "criteria" || ["array", "object"].includes(property.type);
-            grid.append(field((Object.hasOwn(fieldLabels, key) ? fieldLabels[key] : property.title) || key,
-              schemaControl(params[key], property, required, (value) => updateParam(key, value, !required), multiline),
-              { wide: multiline, hint: property.description, path: `${path}.params.${key}` }));
+            const getHint = () => [
+              property.description,
+              params[key] === undefined && ["number", "integer"].includes(property.type)
+                && property.default !== undefined
+                ? `未设置（默认 ${property.default}）`
+                : undefined,
+            ].filter(Boolean).join(" ");
+            let parameterField;
+            const control = schemaControl(params[key], property, required, (value) => {
+              updateParam(key, value, !required);
+              const hint = parameterField.querySelector(".field-hint");
+              const text = getHint();
+              if (text && hint) hint.textContent = text;
+              else if (text) parameterField.append(element("span", "field-hint", text));
+              else hint?.remove();
+            }, multiline);
+            parameterField = field(
+              (Object.hasOwn(fieldLabels, key) ? fieldLabels[key] : property.title) || key,
+              control,
+              { wide: multiline, hint: getHint() || undefined, path: `${path}.params.${key}` },
+            );
+            grid.append(parameterField);
           }
           card.append(grid);
         }
