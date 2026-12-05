@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from rss_pipeline.app import create_app
-from rss_pipeline.config import Config
+from rss_pipeline.config import Config, WorkflowConfig
 from rss_pipeline.items import parse_feed
 from rss_pipeline.network import FetchResponse
 from rss_pipeline.poller import Poller
@@ -157,6 +157,36 @@ def test_rss_endpoint_checks_token_and_only_serves_latest(tmp_path, monkeypatch)
         assert [item.findtext("title") for item in items] == ["New & noteworthy"]
         assert items[0].findtext("guid").startswith("urn:rss-pipeline:")
         assert client.get(path, headers={"If-None-Match": reply.headers["etag"]}).status_code == 304
+
+
+@pytest.mark.parametrize(
+    ("interval", "expected"),
+    [("30s", 1), ("10m", 10), ("30m", 30), ("90m", 90), ("1h", 60), ("2d", 2880)],
+)
+def test_ttl_minutes_derives_from_interval(interval, expected):
+    workflow = WorkflowConfig.model_validate(
+        {
+            "id": "tech",
+            "sources": [{"url": TECH}],
+            "interval": interval,
+            "token_env": "TEST_FEED_TOKEN",
+        }
+    )
+    assert workflow.ttl_minutes == expected
+
+
+def test_rss_output_carries_workflow_ttl(tmp_path, monkeypatch):
+    monkeypatch.setenv("TEST_FEED_TOKEN", "sample-token")
+    settings = config(TECH)
+    fetcher = SourceResponses(**{TECH: [(200, {}, rss(("1", "One")))]})
+    store = Store(Database(tmp_path / "_pipeline.sqlite3"), settings.workflows[0].id)
+    asyncio.run(Poller(settings.workflows[0], store, fetcher, UnusedAI()).run_once())
+    app = create_app(settings, tmp_path, fetcher=fetcher, ai=UnusedAI())
+    with TestClient(app) as client:
+        reply = client.get("/feeds/tech.xml?token=<redacted>")
+        assert reply.status_code == 200
+        channel = ET.fromstring(reply.content).find("channel")
+        assert channel.findtext("ttl") == "10"
 
 
 def test_window_eviction_does_not_make_an_item_new_again(tmp_path):

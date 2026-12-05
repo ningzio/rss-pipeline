@@ -31,12 +31,13 @@ CONTENT_NS = "http://purl.org/rss/1.0/modules/content/"
 ET.register_namespace("content", CONTENT_NS)
 
 
-def _render_feed(title: str, url: str, items: list[Item]) -> bytes:
+def _render_feed(title: str, url: str, items: list[Item], ttl_minutes: int) -> bytes:
     root = ET.Element("rss", version="2.0")
     channel = ET.SubElement(root, "channel")
     ET.SubElement(channel, "title").text = xml_text(title)
     ET.SubElement(channel, "link").text = xml_text(url)
     ET.SubElement(channel, "description").text = xml_text(title)
+    ET.SubElement(channel, "ttl").text = str(ttl_minutes)
     for item in items:
         element = ET.SubElement(channel, "item")
         ET.SubElement(element, "guid", isPermaLink="false").text = item.guid
@@ -54,7 +55,7 @@ def _render_feed(title: str, url: str, items: list[Item]) -> bytes:
 
 def _read_feed(workflow: WorkflowConfig, store: Store, url: str) -> tuple[bytes, str]:
     items = store.latest(workflow.keep_latest)
-    body = _render_feed(workflow.title or workflow.id, url, items)
+    body = _render_feed(workflow.title or workflow.id, url, items, workflow.ttl_minutes)
     return body, '"' + hashlib.sha256(body).hexdigest() + '"'
 
 

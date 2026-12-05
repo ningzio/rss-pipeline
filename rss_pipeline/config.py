@@ -103,6 +103,10 @@ class WorkflowConfig(StrictModel):
         units = {"s": 1, "m": 60, "h": 3600, "d": 86400}
         return int(self.interval[:-1]) * units[self.interval[-1]]
 
+    @property
+    def ttl_minutes(self) -> int:
+        return max(1, (self.interval_seconds + 59) // 60)
+
     @model_validator(mode="after")
     def unique_sources(self) -> Self:
         if len({source.key for source in self.sources}) != len(self.sources):
