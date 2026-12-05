@@ -37,7 +37,7 @@ def test_concurrent_writes_keep_each_secret(tmp_path):
 def test_redaction_covers_sensitive_query_names_fields_and_embedded_known_keys():
     credential = "fixture-known-provider-key"
     original = {
-        "ai": {"configs": [{"api_key_env": "CPA_API_KEY", "api_key": credential}]},
+        "ai": {"providers": [{"legacy_api_key_env": "CPA_API_KEY", "api_key": credential}]},
         "workflows": [
             {
                 "title": f"A title carrying {credential}",
@@ -56,8 +56,8 @@ def test_redaction_covers_sensitive_query_names_fields_and_embedded_known_keys()
     assert not any(
         part in serialized for part in (credential, "one%26two", "again%2Bthird", "four")
     )
-    assert visible["ai"]["configs"][0]["api_key_env"] == "CPA_API_KEY"
-    assert visible["ai"]["configs"][0]["api_key"] == REDACTED
+    assert visible["ai"]["providers"][0]["legacy_api_key_env"] == "CPA_API_KEY"
+    assert visible["ai"]["providers"][0]["api_key"] == REDACTED
     assert visible["workflows"][0]["token_env"] == "WORKFLOW_TOKEN"
     assert visible["workflows"][0]["sources"][0]["url"].endswith("#fragment")
     assert restore_config(visible, original, [credential]) == original

@@ -14,10 +14,12 @@ from pydantic import (
     model_validator,
 )
 
+from .ai_catalog import BUILTINS, Protocol
+
 Identifier = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")]
 EnvName = Annotated[str, Field(pattern=r"^[A-Z_][A-Z0-9_]*$")]
 AIKind = Literal["chat", "decision", "embedding", "image"]
-AI_KINDS = ("chat", "decision", "embedding", "image")
+ProviderID = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")]
 
 
 class StrictModel(BaseModel):
@@ -42,15 +44,36 @@ class SourceConfig(StrictModel):
         return self.id or hashlib.sha256(str(self.url).encode()).hexdigest()
 
 
-class AIProfile(StrictModel):
-    id: Identifier
-    kind: AIKind
-    provider: Literal["openai-compatible", "gemini-decisions"]
-    base_url: AnyHttpUrl | None = None
-    api_key_env: EnvName
-    model: str = Field(min_length=1)
+class AIModel(StrictModel):
+    id: str = Field(min_length=1)
+    name: str | None = None
 
-    @field_validator("base_url")
+    @field_validator("id")
+    @classmethod
+    def nonblank_id(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("model ID must not be blank")
+        return value
+
+
+class AIProvider(StrictModel):
+    id: ProviderID
+    name: str = Field(min_length=1)
+    source: Literal["builtin", "custom"]
+    builtin_id: str | None = None
+    api_base: AnyHttpUrl | None = None
+    protocol: Protocol | None = None
+    models: list[AIModel] = Field(default_factory=list)
+    # References only: migrated installations retain their existing stored/env keys.
+    legacy_api_key_env: EnvName | None = None
+    legacy_id: Identifier | None = None
+
+    @field_validator("api_base", mode="before")
+    @classmethod
+    def blank_base_is_default(cls, value: Any) -> Any:
+        return None if value == "" else value
+
+    @field_validator("api_base")
     @classmethod
     def validate_base_url(cls, value: AnyHttpUrl | None) -> AnyHttpUrl | None:
         if value is not None:
@@ -62,26 +85,72 @@ class AIProfile(StrictModel):
         return value
 
     @model_validator(mode="after")
-    def provider_matches_kind(self) -> Self:
-        if (self.kind == "decision") != (self.provider == "gemini-decisions"):
-            raise ValueError("decision profiles use the gemini-decisions provider")
+    def valid_connection(self) -> Self:
+        if self.source == "builtin":
+            if self.builtin_id not in BUILTINS:
+                raise ValueError("unknown builtin provider")
+            if self.protocol is not None:
+                raise ValueError("builtin provider protocol is determined by the catalog")
+        elif self.builtin_id is not None or self.api_base is None or self.protocol is None:
+            raise ValueError("custom providers require api_base and protocol, without builtin_id")
+        if len({model.id for model in self.models}) != len(self.models):
+            raise ValueError("model IDs must be unique within a provider")
         return self
+
+    @property
+    def secret_name(self) -> str:
+        return self.id.upper().replace("-", "_") + "_API_KEY"
+
+    @property
+    def secret_names(self) -> tuple[str, ...]:
+        names = [self.secret_name]
+        if self.legacy_api_key_env:
+            names.append(self.legacy_api_key_env)
+        if self.source == "builtin":
+            names.append(BUILTINS[self.builtin_id].key_env)
+        return tuple(dict.fromkeys(names))
+
+    @property
+    def effective_protocol(self) -> Protocol:
+        return BUILTINS[self.builtin_id].protocol if self.source == "builtin" else self.protocol
+
+    @property
+    def effective_api_base(self) -> str | None:
+        if self.api_base:
+            return str(self.api_base).rstrip("/")
+        return BUILTINS[self.builtin_id].api_base if self.source == "builtin" else None
+
+    def litellm_model(self, model: str) -> str:
+        prefix = (
+            BUILTINS[self.builtin_id].prefix
+            if self.source == "builtin"
+            else {"anthropic": "anthropic/", "gemini": "gemini/"}.get(self.protocol, "openai/")
+        )
+        return prefix + model
 
 
 class AIConfig(StrictModel):
-    configs: list[AIProfile] = Field(default_factory=list)
+    providers: list[AIProvider] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def unique_ids(self) -> Self:
-        if len({profile.id for profile in self.configs}) != len(self.configs):
-            raise ValueError("AI profile IDs must be unique")
+        if len({provider.id for provider in self.providers}) != len(self.providers):
+            raise ValueError("AI provider IDs must be unique")
+        if len({provider.secret_name for provider in self.providers}) != len(self.providers):
+            raise ValueError("AI provider IDs must derive distinct secret names")
         return self
+
+
+class AIReference(StrictModel):
+    provider: ProviderID
+    model: str = Field(min_length=1)
 
 
 class ActionStep(StrictModel):
     # The old `name` alias is used by work already queued in SQLite.
     type: Identifier = Field(validation_alias=AliasChoices("type", "name"))
-    ai_config: Identifier | None = None
+    # String references are read only for previously queued SQLite action plans.
+    ai_config: AIReference | Identifier | None = None
     params: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -136,7 +205,7 @@ class Config(StrictModel):
 
     @property
     def secret_names(self) -> set[str]:
-        return {profile.api_key_env for profile in self.ai.configs} | {
+        return {name for provider in self.ai.providers for name in provider.secret_names} | {
             workflow.token_env for workflow in self.workflows if workflow.token_env
         }
 
@@ -146,24 +215,27 @@ class Config(StrictModel):
 
         if len({workflow.id for workflow in self.workflows}) != len(self.workflows):
             raise ValueError("workflow IDs must be unique")
-        profiles = {profile.id: profile for profile in self.ai.configs}
+        providers = {provider.id: provider for provider in self.ai.providers}
         actions = registry()
         for workflow in self.workflows:
             for index, step in enumerate(workflow.actions):
                 label = f"workflows.{workflow.id}.actions.{index}"
-                profile = profiles.get(step.ai_config) if step.ai_config else None
-                if step.ai_config and profile is None:
-                    raise ValueError(f"{label}.ai_config references an unknown AI profile")
+                reference = step.ai_config
+                if isinstance(reference, str):
+                    raise ValueError(f"{label}.ai_config requires provider and model")
+                provider = providers.get(reference.provider) if reference else None
+                if reference and provider is None:
+                    raise ValueError(f"{label}.ai_config references an unknown AI provider")
+                if reference and reference.model not in {model.id for model in provider.models}:
+                    raise ValueError(f"{label}.ai_config references an unknown provider model")
                 action = actions.get(step.type)
                 if action is None:
                     continue
                 if action.scope != "item":
                     raise ValueError(f"{label}.type must be an item action")
-                if action.requires and (profile is None or profile.kind != action.requires):
-                    raise ValueError(
-                        f"{label}.ai_config requires an AI profile of kind {action.requires}"
-                    )
-                if not action.requires and profile is not None:
+                if action.requires and provider is None:
+                    raise ValueError(f"{label}.ai_config requires an AI provider and model")
+                if not action.requires and provider is not None:
                     raise ValueError(f"{label}.ai_config is not supported for this action")
                 try:
                     action.schema.model_validate(step.params)

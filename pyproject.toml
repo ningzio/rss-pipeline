@@ -11,6 +11,7 @@ dependencies = [
     "fastapi>=0.115,<1",
     "feedparser>=6,<7",
     "httpx>=0.28,<1",
+    "litellm>=1.111.0",
     "nh3>=0.3.8,<0.4",
     "pydantic>=2.10,<3",
     "pyyaml>=6,<7",

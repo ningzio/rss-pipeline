@@ -15,11 +15,12 @@ install -m 0600 .env.example .env
 | --- | --- |
 | `TECH_NEWS_FEED_TOKEN` | 示例 workflow 的随机订阅令牌，建议使用 `openssl rand -hex 32` 生成 |
 | `GEMINI_API_KEY` | Google AI Studio 密钥，供 Gemini Decisions API 使用 |
-| `CPA_BASE_URL` | 仅首次从 v1 配置升级时使用，迁移到 AI 配置条目的端点 |
-| `CPA_API_KEY` | CPA 客户端密钥 |
+| `CPA_BASE_URL` | 仅首次从 v1 配置升级时使用，迁移为自定义提供商的端点 |
+| `CPA_MAIN_API_KEY` | 示例自定义提供商 `cpa-main` 的密钥；也可在管理页填写 |
+| `CPA_API_KEY` | 旧配置迁移后仍支持的原密钥引用 |
 | `RSS_PIPELINE_ADMIN_TOKEN` | Web UI 管理令牌，与订阅令牌分别生成 |
 
-在 `config.yaml` 选好源，并在 `ai.configs` 设置 CPA 的实际端点和模型 ID 或别名。
+在 `config.yaml` 选好源，并在 `ai.providers` 设置提供商的端点和模型目录。AI 动作通过 `ai_config: {provider: cpa-main, model: gpt-6.1-sol}` 引用目录中的模型。
 
 ```sh
 docker compose up --build -d
@@ -43,26 +44,32 @@ docker build --secret id=pip_ca,src=/etc/ssl/certs/ca-certificates.crt -t rss-pi
 管理页按领域分为四个页签。
 
 - **工作流**用于编辑轮询间隔、来源和订阅输出。
-- **动作链**先选工作流，再添加、排序和配置该工作流的动作。AI 动作只能选用能力匹配的 AI 条目。
-- **AI 配置**用于设置端点、模型和密钥变量名。多个动作可以引用同一条目。删除有引用的条目前，需先修改引用。
+- **动作链**先选工作流，再添加、排序和配置该工作流的动作。AI 动作依次选择提供商和该提供商目录中的模型。
+- **AI 配置**管理提供商注册表。内置目录包含 OpenAI、Anthropic、Google Gemini、DeepSeek、Kimi、OpenRouter、xAI、Mistral、Amazon Bedrock；自定义提供商支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 和 Gemini API。可拉取模型后搜索、勾选，或手动填写模型 ID 和显示名称。删除有引用的提供商或模型前，需先修改动作引用。
 - **高级**提供脱敏的 YAML 编辑。保留 URL 原位置的脱敏占位符时，服务端会回填现有值。保存时会重新序列化 YAML。
 
-可从 AI 配置页替换密钥。服务器将明文保存在持久卷的 `secrets.json`，文件权限为 `0600`，页面只显示是否设置。运行时优先读取该文件，再回退到环境变量。从管理页保存配置或密钥后立即热应用，无需重启容器；未变更的工作流继续运行并保留缓存输出。热应用失败时保留旧活动配置，页面提示重启后生效，保存响应包含 `applied: false` 和 `apply_error`。
+可从 AI 配置页填写或替换密钥，密码框只写不回显，留空不修改。密钥通过 `/admin/api/secrets` 写入持久卷的 `secrets.json`，文件权限为 `0600`；配置文件只存连接信息和模型目录。密钥名由提供商 ID 大写并把 `-` 换成 `_` 后加 `_API_KEY`，例如 `cpa-main` 对应 `CPA_MAIN_API_KEY`。运行时依次检查派生名、迁移保留的原引用名、内置目录环境变量名；每个名字先读密钥库，再读环境变量。绿点表示存在可用密钥，红点表示未配置。保存表单时先暂存提供商密钥，配置保存成功后一起热应用，避免新动作先于密钥生效。从管理页保存配置或密钥后立即热应用，无需重启容器；未变更的工作流继续运行并保留缓存输出。热应用失败时保留旧活动配置，页面提示重启后生效，保存响应包含 `applied: false` 和 `apply_error`。
 
 Compose 首次从页面保存后，以 `rss-data` 卷内的 `/app/data/config.yaml` 为准。直接运行 FastAPI 时，编辑器默认写入 `RSS_PIPELINE_CONFIG` 指定的文件，目录需要对服务进程可写。
 
-### 从 v1 升级
+### 旧 AI 配置迁移
 
-首次启动时，服务会备份有效的旧配置到生效配置旁边的 `config.yaml.<摘要>.v1.bak`，再写入 v2 配置。迁移会把原动作中的模型和 `CPA_BASE_URL` 提取为 AI 条目，保留工作流 ID、动作顺序、模型和密钥变量。应用继续使用已有 SQLite 状态。备份文件保留原始配置，权限为 `0600`。
+启动或热加载时，旧 `ai.configs` 自动转换为 `ai.providers`：`openai-compatible` 转为 `custom` + `openai-chat`，旧 `model` 进入单条模型目录；`gemini-decisions` 转为内置 Google，模型为 `gemini-decision-1`。动作改为引用 `{provider, model}`，筛选规则和阈值不变，原字段删除。
+
+迁移前在生效配置旁备份原始字节为 `config.yaml.<摘要>.ai-configs.bak`，权限为 `0600`。更早的 v1 配置会直接迁移到提供商结构，备份后缀仍为 `.v1.bak`。迁移用 `legacy_api_key_env` 保留旧密钥引用作为回退，不复制密钥明文到配置；特殊旧 ID 会规范化，并用 `legacy_id` 保留队列查找所需的原 ID。已有 SQLite 队列中的旧引用和 v1 模型参数继续解析。重复加载不会再次迁移或生成多份备份。
+
+模型目录接口为 `POST /admin/api/ai/models`，需要管理令牌。可提交 `{provider_id: "google"}`，或提供商草稿字段 `source/builtin_id/api_base/protocol` 和可选 `api_key`。本次传入的密钥仅用于拉取，不落盘。接口返回 `[{id, name}]`，支持 OpenAI 兼容、Gemini、Anthropic 目录和分页；15 秒超时或远端错误会返回明确提示。Bedrock 目录暂不自动拉取，可手动添加模型。内置目录没有硬编码默认模型，因此不显示「恢复默认模型」。
 
 ## 处理方式
 
 - 每个源第一次成功读取时，现有条目以原始内容发布。之后的新条目才经过 action。手动调整 action 的参数会应用于之后入队的条目。
-- `ai_filter` 直连 Gemini Decisions API。它按标题、来源和正文片段判断是否应该跳过。达到阈值才丢弃，调用失败时继续处理。SQLite 的 `action_runs` 保存判定分数、规则哈希和实际结果。
+- `ai_filter` 经 LiteLLM 的进程内 Decisions SDK 调用决策模型（包括 `gemini/gemini-decision-1`），不使用普通对话模拟判定。它按标题、来源和正文片段判断是否应该跳过。达到阈值才丢弃，调用失败时继续处理。SQLite 的 `action_runs` 保存判定分数、规则哈希和实际结果。
 - `full_text` 只对设置了 `full_text: true` 的源生效。提取不到足够正文时保留 RSS 内容。
-- `ai_summary` 经 CPA 生成摘要并加在正文之前。模型调用失败时沿用该动作之前的内容。
+- `ai_summary` 经 LiteLLM `acompletion` 生成摘要并加在正文之前；选择 OpenAI Responses 协议时使用 `aresponses` 提取文本。模型调用失败时沿用该动作之前的内容。
 - `keep_latest` 只限制 RSS 输出条数，已见 GUID、处理结果和判定记录保留在 SQLite 中。AI 请求若在结果落盘前中断，恢复时跳过该次调用并继续处理。
 - 针对私人订阅，服务端只把标题、来源名和文章片段发给判断模型。确认源内容适合发送给你启用的模型服务后再开启 AI action。
+
+LiteLLM 在首次模型调用时懒加载，依赖下限为 `1.111.0`。Decisions 的请求和概率格式参考 [LiteLLM 官方文档](https://docs.litellm.ai/docs/decisions)。
 
 Action 模块放在 `rss_pipeline/actions/`，导出一个声明名称、参数 schema、运行函数和 `requires` 能力类型的 `ACTION` 即可注册。无 AI 依赖的动作可以省略 `requires`。
 

@@ -1,4 +1,4 @@
-import { icon, VisualEditor } from "./visual.js?v=20261205.7";
+import { icon, VisualEditor } from "./visual.js?v=20261205.8";
 
 const configURL = "/admin/api/config";
 const schemaURL = "/admin/api/schema";
@@ -75,15 +75,12 @@ const visual = new VisualEditor({
         showNotice(error.message || "无法获取订阅地址", error.details, "error");
       });
   },
-  onSecret: (name, value) => editOperation(async () => {
-    const { data } = await request(`${secretsURL}/${encodeURIComponent(name)}`, jsonOptions("PUT", { value }));
-    configRestart = secretsRestart = Boolean(data.restart_required);
-    const statuses = Array.from(visual.secrets, ([name, set]) => ({ name, set }));
-    const saved = statuses.find((item) => item.name === data.name);
-    if (saved) saved.set = data.set;
-    visual.setSecrets(statuses);
-    showNotice(data.applied ? "密钥已写入并已生效。" : "密钥已写入。重启容器后生效。");
-  }),
+  onModels: async (provider, apiKey) => {
+    const { data } = await request("/admin/api/ai/models", jsonOptions("POST", {
+      provider, ...(apiKey ? { api_key: apiKey } : {}),
+    }));
+    return data;
+  },
 });
 
 function yamlDirty() {
@@ -194,8 +191,8 @@ function yamlOptions(method, headers = {}) {
 function acceptStructured({ data, etag }) {
   const invalid = Boolean(data.issues?.length);
   const draft = invalid
-    ? { ai: { configs: [] }, workflows: [] }
-    : { ai: data.ai || { configs: [] }, workflows: data.workflows || [] };
+    ? { ai: { providers: [] }, workflows: [] }
+    : { ai: data.ai || { providers: [] }, workflows: data.workflows || [] };
   structuredRevision = invalid ? null : etag;
   structuredDirty = false;
   configRestart = Boolean(data.restart_required);
@@ -221,7 +218,7 @@ function acceptYaml({ data, etag }) {
 async function refreshSecrets() {
   const { data } = await request(secretsURL);
   secretsRestart = Boolean(data.restart_required);
-  visual.setSecrets(data.secrets || []);
+  visual.setSecrets(data.secrets || [], data.providers || []);
 }
 
 function setTab(tab) {
@@ -336,7 +333,7 @@ lock.addEventListener("click", () => {
   notice.hidden = true;
   noticeSummary.textContent = "";
   noticeDetails.replaceChildren();
-  visual.load({ workflows: [], ai: { configs: [] } });
+  visual.load({ workflows: [], ai: { providers: [] } });
   visual.setSecrets([]);
   setTab("workflows");
   workspace.hidden = true;
@@ -381,6 +378,14 @@ save.addEventListener("click", () => {
       acceptYaml(await request(yamlURL, yamlOptions("PUT", { "If-Match": yamlRevision })));
       if (!structuredDirty) structuredRevision = null;
     } else {
+      const pending = new Map(visual.pendingSecrets);
+      for (const [id, value] of pending) {
+        const name = `${id.toUpperCase().replaceAll("-", "_")}_API_KEY`;
+        const provider = visual.draft.ai.providers.find((item) => item.id === id);
+        await request(`${secretsURL}/${encodeURIComponent(name)}`, jsonOptions("PUT", {
+          value, provider, defer_apply: true,
+        }, { "If-Match": structuredRevision }));
+      }
       acceptStructured(await request(configURL, jsonOptions("PUT", visual.draft, { "If-Match": structuredRevision })));
       if (!yamlDirty()) yamlRevision = null;
     }

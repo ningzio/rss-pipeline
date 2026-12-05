@@ -41,21 +41,23 @@ def test_migration_preserves_workflow_order_model_and_sources():
     assert raw == snapshot
     assert migrated == {
         "ai": {
-            "configs": [
+            "providers": [
                 {
                     "id": "gemini-decision",
-                    "kind": "decision",
-                    "provider": "gemini-decisions",
-                    "api_key_env": "GEMINI_API_KEY",
-                    "model": "gemini-decision-1",
+                    "name": "gemini-decision",
+                    "source": "builtin",
+                    "builtin_id": "google",
+                    "legacy_api_key_env": "GEMINI_API_KEY",
+                    "models": [{"id": "gemini-decision-1"}],
                 },
                 {
                     "id": "cpa-main",
-                    "kind": "chat",
-                    "provider": "openai-compatible",
-                    "base_url": CPA,
-                    "api_key_env": "CPA_API_KEY",
-                    "model": "gpt-6.1-sol",
+                    "name": "cpa-main",
+                    "source": "custom",
+                    "protocol": "openai-chat",
+                    "api_base": CPA,
+                    "legacy_api_key_env": "CPA_API_KEY",
+                    "models": [{"id": "gpt-6.1-sol"}],
                 },
             ],
         },
@@ -70,11 +72,15 @@ def test_migration_preserves_workflow_order_model_and_sources():
                 "actions": [
                     {
                         "type": "ai_filter",
-                        "ai_config": "gemini-decision",
+                        "ai_config": {"provider": "gemini-decision", "model": "gemini-decision-1"},
                         "params": {"criteria": "source notes", "threshold": 0.85},
                     },
                     {"type": "full_text", "params": {}},
-                    {"type": "ai_summary", "ai_config": "cpa-main", "params": {"lang": "zh"}},
+                    {
+                        "type": "ai_summary",
+                        "ai_config": {"provider": "cpa-main", "model": "gpt-6.1-sol"},
+                        "params": {"lang": "zh"},
+                    },
                 ],
             },
         ],
@@ -102,17 +108,20 @@ def test_migration_keeps_shared_models_shared_and_other_actions_generic():
     migrated = migrate_v1(raw, None)
 
     assert migrated == migrate_v1(raw, None)
-    profiles = migrated["ai"]["configs"]
-    assert [(profile["id"], profile["model"]) for profile in profiles] == [
+    providers = migrated["ai"]["providers"]
+    assert [(provider["id"], provider["models"][0]["id"]) for provider in providers] == [
         ("cpa-main", "gpt-6.1-sol"),
         ("cpa-main-2", "gemini-flash-lite-latest"),
         ("gemini-decision", "gemini-decision-1"),
     ]
-    assert all("base_url" not in profile for profile in profiles)
+    assert providers[0]["api_base"] == "https://api.openai.com/v1"
     daily, weekly = migrated["workflows"]
-    assert [action["ai_config"] for action in daily["actions"]] == ["cpa-main", "cpa-main-2"]
+    assert [action["ai_config"]["provider"] for action in daily["actions"]] == [
+        "cpa-main",
+        "cpa-main-2",
+    ]
     assert weekly["keep_latest"] == 15
-    assert weekly["actions"][0]["ai_config"] == "cpa-main"
+    assert weekly["actions"][0]["ai_config"] == {"provider": "cpa-main", "model": "gpt-6.1-sol"}
     assert weekly["actions"][1] == {
         "type": "experimental",
         "params": {"model": "private-model", "options": ["x"]},

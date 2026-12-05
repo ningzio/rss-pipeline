@@ -6,7 +6,6 @@ from contextlib import closing
 from copy import deepcopy
 from types import SimpleNamespace
 
-import httpx
 import pytest
 from fastapi.testclient import TestClient
 from test_pipeline import TECH, SourceResponses, UnusedAI, rss
@@ -26,13 +25,13 @@ CONFIG_URL = "/admin/api/config"
 YAML_URL = CONFIG_URL + "/yaml"
 AUTH = {"Authorization": "Bearer admin-test-token"}
 CONFIG = """ai:
-  configs:
+  providers:
     - id: cpa-main
-      kind: chat
-      provider: openai-compatible
-      base_url: https://cpa.example.net/v1
-      api_key_env: CPA_API_KEY
-      model: gpt-6.1-sol
+      name: CPA
+      source: custom
+      protocol: openai-chat
+      api_base: https://cpa.example.net/v1
+      models: [{id: gpt-6.1-sol}]
 workflows:
   - id: tech
     title: Original feed title
@@ -42,7 +41,7 @@ workflows:
     token_env: TEST_FEED_TOKEN
     actions:
       - type: ai_summary
-        ai_config: cpa-main
+        ai_config: {provider: cpa-main, model: gpt-6.1-sol}
         params: {}
 """
 
@@ -56,7 +55,7 @@ def config_files(tmp_path, monkeypatch):
     monkeypatch.setenv("RSS_PIPELINE_EDITABLE_CONFIG", str(destination))
     monkeypatch.setenv("RSS_PIPELINE_ADMIN_TOKEN", "admin-test-token")
     monkeypatch.setenv("TEST_FEED_TOKEN", "feed-test-token")
-    monkeypatch.setenv("CPA_API_KEY", "env-cpa-fixture")
+    monkeypatch.setenv("CPA_MAIN_API_KEY", "env-cpa-fixture")
     monkeypatch.setenv("GEMINI_API_KEY", "env-gemini-fixture")
     return seed, destination
 
@@ -90,7 +89,7 @@ def test_admin_config_requires_an_independent_token(config_files, monkeypatch):
             assert client.get(url, headers=AUTH).headers["cache-control"] == "no-store"
         assert client.put(CONFIG_URL, json={}, headers={}).status_code == 401
         assert (
-            client.put("/admin/api/secrets/CPA_API_KEY", json={"value": "irrelevant"}).status_code
+            client.put("/admin/api/secrets/CPA_MAIN_API_KEY", json={"value": "irrelevant"}).status_code
             == 401
         )
     monkeypatch.delenv("RSS_PIPELINE_ADMIN_TOKEN")
@@ -128,7 +127,7 @@ def test_edit_keeps_action_reference_and_applies_without_restart(config_files, a
     with admin_client(config_files) as client:
         model, etag = read_model(client)
         original_actions = model["workflows"][0]["actions"]
-        model["ai"]["configs"][0]["model"] = "new-model"
+        model["ai"]["providers"][0]["models"].append({"id": "new-model"})
         model["workflows"][0]["title"] = "Updated feed title"
         assert client.post(CONFIG_URL + "/validate", headers=AUTH, json=model).json() == {
             "issues": []
@@ -144,7 +143,7 @@ def test_edit_keeps_action_reference_and_applies_without_restart(config_files, a
         assert read_model(client)[0]["workflows"][0]["actions"] == original_actions
         assert seed.read_text() == CONFIG
         saved = parse_config(destination.read_text())
-        assert saved.ai.configs[0].model == "new-model"
+        assert saved.ai.providers[0].models[-1].id == "new-model"
         feed = client.get("/feeds/tech.xml?token=feed-test-token")
         assert ET.fromstring(feed.content).findtext("channel/title") == "Updated feed title"
         assert client.get(CONFIG_URL, headers=AUTH).json()["restart_required"] is False
@@ -163,19 +162,19 @@ def test_structured_edit_accepts_base_urls_used_by_runtime(config_files, base_ur
     seed.write_text(CONFIG.replace("https://cpa.example.net/v1", base_url), encoding="utf-8")
     with admin_client(config_files) as client:
         model, etag = read_model(client)
-        assert model["ai"]["configs"][0]["base_url"] == base_url
+        assert model["ai"]["providers"][0]["api_base"] == base_url
         assert client.post(CONFIG_URL + "/validate", json=model, headers=AUTH).json() == {
             "issues": []
         }
         reply = client.put(CONFIG_URL, json=model, headers={**AUTH, "If-Match": etag})
         assert reply.status_code == 200
-        assert reply.json()["ai"]["configs"][0]["base_url"] == base_url
+        assert reply.json()["ai"]["providers"][0]["api_base"] == base_url
         reread, reread_etag = read_model(client)
         unchanged = client.put(
             CONFIG_URL, json=reread, headers={**AUTH, "If-Match": reread_etag}
         )
         assert unchanged.status_code == 200
-        assert unchanged.json()["ai"]["configs"][0]["base_url"] == base_url
+        assert unchanged.json()["ai"]["providers"][0]["api_base"] == base_url
 
 
 @pytest.mark.parametrize(
@@ -220,19 +219,18 @@ def test_config_save_accepts_weak_etag_and_rejects_wrong_etag(config_files):
         assert "interval: 15m" in client.get(YAML_URL, headers=AUTH).json()["text"]
 
 
-@pytest.mark.parametrize("change", ["missing", "wrong_kind", "plaintext", "unused"])
+@pytest.mark.parametrize("change", ["missing", "wrong_model", "plaintext", "unused"])
 def test_config_rejects_invalid_references_and_plaintext(config_files, change):
     with admin_client(config_files) as client:
         model, etag = read_model(client)
-        profile = model["ai"]["configs"][0]
+        profile = model["ai"]["providers"][0]
         step = model["workflows"][0]["actions"][0]
         if change == "missing":
-            model["ai"]["configs"].clear()
-        if change == "wrong_kind":
-            profile["kind"] = "decision"
-            profile["provider"] = "gemini-decisions"
+            model["ai"]["providers"].clear()
+        if change == "wrong_model":
+            step["ai_config"]["model"] = "not-in-catalog"
         if change == "plaintext":
-            profile["api_key_env"] = "test-private-plain-value"
+            profile["api_key"] = "test-private-plain-value"
         if change == "unused":
             step["type"] = "full_text"
         before = client.post(CONFIG_URL + "/validate", json=model, headers=AUTH)
@@ -282,10 +280,10 @@ def test_key_rotation_is_write_only_private_and_applies_immediately(config_files
     secret = "replacement-cpa-fixture"
     with admin_client(config_files) as client:
         response = client.put(
-            "/admin/api/secrets/CPA_API_KEY", json={"value": secret}, headers=AUTH
+            "/admin/api/secrets/CPA_MAIN_API_KEY", json={"value": secret}, headers=AUTH
         )
         assert response.json() == {
-            "name": "CPA_API_KEY",
+            "name": "CPA_MAIN_API_KEY",
             "set": True,
             "restart_required": False,
             "applied": True,
@@ -296,15 +294,15 @@ def test_key_rotation_is_write_only_private_and_applies_immediately(config_files
             ).status_code
             == 404
         )
-        assert client.app.state.active_credentials["CPA_API_KEY"] == secret
+        assert client.app.state.active_credentials["CPA_MAIN_API_KEY"] == secret
         assert client.get(CONFIG_URL, headers=AUTH).json()["restart_required"] is False
         for url in (CONFIG_URL, YAML_URL, "/admin/api/secrets"):
             assert secret not in client.get(url, headers=AUTH).text
         path = config_files[1].parent / "secrets.json"
         assert path.stat().st_mode & 0o777 == 0o600
-        assert SecretStore(path).read() == {"CPA_API_KEY": secret}
+        assert SecretStore(path).read() == {"CPA_MAIN_API_KEY": secret}
     with admin_client(config_files) as client:
-        assert client.app.state.active_credentials["CPA_API_KEY"] == secret
+        assert client.app.state.active_credentials["CPA_MAIN_API_KEY"] == secret
         assert client.get("/admin/api/secrets", headers=AUTH).json()["restart_required"] is False
 
 
@@ -431,7 +429,7 @@ def test_failed_secret_apply_preserves_active_credentials(config_files, monkeypa
         with monkeypatch.context() as patch:
             patch.setattr("rss_pipeline.app.Poller", fail)
             response = client.put(
-                "/admin/api/secrets/CPA_API_KEY",
+                "/admin/api/secrets/CPA_MAIN_API_KEY",
                 json={"value": "rotated-private-key"},
                 headers=AUTH,
             )
@@ -439,15 +437,15 @@ def test_failed_secret_apply_preserves_active_credentials(config_files, monkeypa
         assert response.json()["applied"] is False
         assert response.json()["restart_required"] is True
         assert "rotated-private-key" not in response.text
-        assert state.active_credentials["CPA_API_KEY"] == "env-cpa-fixture"
+        assert state.active_credentials["CPA_MAIN_API_KEY"] == "env-cpa-fixture"
         assert state.active_stored_secrets == {}
         assert state.pollers["tech"] is original_poller
         assert client.get(CONFIG_URL, headers=AUTH).json()["restart_required"] is True
         assert SecretStore(config_files[1].parent / "secrets.json").read() == {
-            "CPA_API_KEY": "rotated-private-key"
+            "CPA_MAIN_API_KEY": "rotated-private-key"
         }
         response = client.put(
-            "/admin/api/secrets/CPA_API_KEY", json={"value": "rotated-private-key"}, headers=AUTH
+            "/admin/api/secrets/CPA_MAIN_API_KEY", json={"value": "rotated-private-key"}, headers=AUTH
         )
         assert response.json()["applied"] is True
         assert client.get(CONFIG_URL, headers=AUTH).json()["restart_required"] is False
@@ -483,11 +481,9 @@ def test_hot_apply_uses_new_source_actions_profiles_and_ai_key(config_files, mon
         original_publish(self, row_id)
         published.set()
 
-    def respond(request):
-        requests.append(
-            (request.headers["authorization"], str(request.url), json.loads(request.content))
-        )
-        return httpx.Response(200, json={"choices": [{"message": {"content": "New summary"}}]})
+    async def completion(**kwargs):
+        requests.append((kwargs["api_key"], kwargs["api_base"], kwargs))
+        return {"choices": [{"message": {"content": "New summary"}}]}
 
     class Fetcher:
         async def get(self, url, **kwargs):
@@ -495,14 +491,7 @@ def test_hot_apply_uses_new_source_actions_profiles_and_ai_key(config_files, mon
             return FetchResponse(200, {}, rss(("cached" if url == TECH else "new", title)), url)
 
     monkeypatch.setattr(Store, "publish", signal_publish)
-    monkeypatch.setattr(
-        "rss_pipeline.app.httpx",
-        SimpleNamespace(
-            AsyncClient=lambda **kwargs: httpx.AsyncClient(
-                transport=httpx.MockTransport(respond), **kwargs
-            )
-        ),
-    )
+    monkeypatch.setattr("rss_pipeline.ai.import_module", lambda name: SimpleNamespace(acompletion=completion))
     with TestClient(create_app(state_dir=config_files[1].parent, fetcher=Fetcher())) as client:
         state = client.app.state
         # Finish initial ingestion and initialize the new source so its next item uses actions.
@@ -510,29 +499,29 @@ def test_hot_apply_uses_new_source_actions_profiles_and_ai_key(config_files, mon
         source = SourceConfig(url="https://example.org/new.xml")
         state.pollers["tech"].store.ingest(source.key, [], {}, [])
         rotated = client.put(
-            "/admin/api/secrets/CPA_API_KEY", json={"value": "live-model-key"}, headers=AUTH
+            "/admin/api/secrets/CPA_MAIN_API_KEY", json={"value": "live-model-key"}, headers=AUTH
         )
         assert rotated.json()["applied"] is True
         original_task = state.tasks["tech"]
         original_store = state.pollers["tech"].store
         model, etag = read_model(client)
-        model["ai"]["configs"][0].update(
-            id="new-profile", model="new-model", base_url="http://new-model:8317/v1"
+        model["ai"]["providers"][0].update(
+            id="cpa-main", models=[{"id": "new-model"}], api_base="http://new-model:8317/v1"
         )
         model["workflows"][0].update(
             interval="1s",
             sources=[{"url": str(source.url)}],
             actions=[
-                {"type": "ai_summary", "ai_config": "new-profile", "params": {"lang": "en"}}
+                {"type": "ai_summary", "ai_config": {"provider": "cpa-main", "model": "new-model"}, "params": {"lang": "en"}}
             ],
         )
         response = client.put(CONFIG_URL, json=model, headers={**AUTH, "If-Match": etag})
         assert response.json()["applied"] is True
         assert published.wait(5)
         assert requests[0][:2] == (
-            "Bearer live-model-key", "http://new-model:8317/v1/chat/completions"
+            "live-model-key", "http://new-model:8317/v1"
         )
-        assert requests[0][2]["model"] == "new-model"
+        assert requests[0][2]["model"] == "openai/new-model"
         assert "language en" in requests[0][2]["messages"][0]["content"]
         assert original_task.cancelled()
         assert state.pollers["tech"].store is original_store
@@ -642,6 +631,8 @@ def test_startup_migrates_config_backs_up_private_bytes_and_processes_v1_queue(
       - ai_summary: {model: gpt-6.1-sol, lang: zh}
 """
     seed.write_text(legacy, encoding="utf-8")
+    monkeypatch.setenv("CPA_API_KEY", "env-cpa-fixture")
+    monkeypatch.delenv("CPA_MAIN_API_KEY")
     monkeypatch.setenv("CPA_BASE_URL", "http://cli-proxy-api:8317/v1")
     db = Database(destination.parent / "_pipeline.sqlite3")
     store = Store(db, "tech")
@@ -674,30 +665,19 @@ def test_startup_migrates_config_backs_up_private_bytes_and_processes_v1_queue(
 
     monkeypatch.setattr(Store, "publish", signal_publish)
 
-    def respond(request):
-        received.append(
-            (
-                str(request.url),
-                request.headers["authorization"],
-                json.loads(request.content)["model"],
-            )
-        )
-        return httpx.Response(200, json={"choices": [{"message": {"content": "仍按旧模型摘要。"}}]})
+    async def completion(**kwargs):
+        received.append((kwargs["api_base"], kwargs["api_key"], kwargs["model"]))
+        return {"choices": [{"message": {"content": "仍按旧模型摘要。"}}]}
 
-    model_http = SimpleNamespace(
-        AsyncClient=lambda **kwargs: httpx.AsyncClient(
-            transport=httpx.MockTransport(respond), **kwargs
-        )
-    )
-    monkeypatch.setattr("rss_pipeline.app.httpx", model_http)
+    monkeypatch.setattr("rss_pipeline.ai.import_module", lambda name: SimpleNamespace(acompletion=completion))
     fetcher = SourceResponses(**{TECH: [(304, {}, b"")]})
     with TestClient(create_app(state_dir=destination.parent, fetcher=fetcher)) as client:
         assert saved.wait(5)
         assert received == [
             (
-                "http://cli-proxy-api:8317/v1/chat/completions",
-                "Bearer env-cpa-fixture",
-                "gpt-6.1-sol",
+                "http://cli-proxy-api:8317/v1",
+                "env-cpa-fixture",
+                "openai/gpt-6.1-sol",
             )
         ]
         assert fetcher.requests == [(TECH, {"If-None-Match": "before"})]
@@ -710,13 +690,14 @@ def test_startup_migrates_config_backs_up_private_bytes_and_processes_v1_queue(
         assert parse_config(destination.read_text()).workflows[0].keep_latest == 12
 
         model, etag = read_model(client)
-        action_chain = model["workflows"][0]["actions"]
-        model["ai"]["configs"][0]["model"] = "replacement-model"
+        action_chain = deepcopy(model["workflows"][0]["actions"])
+        model["ai"]["providers"][0]["models"].append({"id": "replacement-model"})
+        model["workflows"][0]["actions"][0]["ai_config"]["model"] = "replacement-model"
         reply = client.put(CONFIG_URL, json=model, headers={**AUTH, "If-Match": etag})
         assert reply.status_code == 200
-        assert reply.json()["workflows"][0]["actions"] == action_chain
+        assert reply.json()["workflows"][0]["actions"][0]["ai_config"]["provider"] == action_chain[0]["ai_config"]["provider"]
         reply = client.put(
-            "/admin/api/secrets/CPA_API_KEY", json={"value": "rotated-cpa-fixture"}, headers=AUTH
+            "/admin/api/secrets/CPA_MAIN_API_KEY", json={"value": "rotated-cpa-fixture"}, headers=AUTH
         )
         assert reply.status_code == 200
 
@@ -725,9 +706,9 @@ def test_startup_migrates_config_backs_up_private_bytes_and_processes_v1_queue(
     with TestClient(create_app(state_dir=destination.parent, fetcher=fetcher)) as client:
         assert saved.wait(5)
         assert received[-1] == (
-            "http://cli-proxy-api:8317/v1/chat/completions",
-            "Bearer rotated-cpa-fixture",
-            "replacement-model",
+            "http://cli-proxy-api:8317/v1",
+            "rotated-cpa-fixture",
+            "openai/replacement-model",
         )
         assert len(received) == 2
         feed = client.get("/feeds/tech.xml?token=feed-test-token").text
@@ -752,7 +733,7 @@ def test_schema_drives_new_action_and_unknown_actions_remain_editable(config_fil
             model, etag = read_model(client)
             model["workflows"][0]["actions"].extend(
                 [
-                    {"type": "demo", "ai_config": "cpa-main", "params": {"instructions": "Test"}},
+                    {"type": "demo", "ai_config": {"provider": "cpa-main", "model": "gpt-6.1-sol"}, "params": {"instructions": "Test"}},
                     {"type": "unknown", "params": {"value": "kept", "count": 2}},
                 ]
             )

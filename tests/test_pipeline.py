@@ -31,21 +31,15 @@ def config(*urls, actions=(), keep_latest=10):
     return Config.model_validate(
         {
             "ai": {
-                "configs": [
+                "providers": [
                     {
-                        "id": "decision",
-                        "kind": "decision",
-                        "provider": "gemini-decisions",
-                        "api_key_env": "GEMINI_API_KEY",
-                        "model": "gemini-decision-1",
+                        "id": "decision", "name": "Google", "source": "builtin",
+                        "builtin_id": "google", "models": [{"id": "gemini-decision-1"}],
                     },
                     {
-                        "id": "chat",
-                        "kind": "chat",
-                        "provider": "openai-compatible",
-                        "base_url": "https://cpa.example.net/v1",
-                        "api_key_env": "CPA_API_KEY",
-                        "model": "gpt-6.1-sol",
+                        "id": "chat", "name": "Chat", "source": "custom",
+                        "protocol": "openai-chat", "api_base": "https://cpa.example.net/v1",
+                        "models": [{"id": "gpt-6.1-sol"}],
                     },
                 ]
             },
@@ -332,7 +326,7 @@ def test_shared_database_isolates_validators_and_filter_results_for_same_source(
             actions=[
                 {
                     "type": "ai_filter",
-                    "ai_config": "decision",
+                    "ai_config": {"provider": "decision", "model": "gemini-decision-1"},
                     "params": {"criteria": "Skip releases"},
                 }
             ],
@@ -342,7 +336,7 @@ def test_shared_database_isolates_validators_and_filter_results_for_same_source(
             actions=[
                 {
                     "type": "ai_filter",
-                    "ai_config": "decision",
+                    "ai_config": {"provider": "decision", "model": "gemini-decision-1"},
                     "params": {"criteria": "Keep releases"},
                 }
             ],
@@ -365,7 +359,7 @@ def test_shared_database_isolates_validators_and_filter_results_for_same_source(
         tech_store = Store(db, tech.id)
         blog_store = Store(db, blog.id)
         decisions = DecideReleases()
-        profiles = {profile.id: profile for profile in config(TECH).ai.configs}
+        profiles = {profile.id: profile for profile in config(TECH).ai.providers}
         tech_poller = Poller(tech, tech_store, tech_fetch, decisions, profiles)
         blog_poller = Poller(blog, blog_store, blog_fetch, decisions, profiles)
 

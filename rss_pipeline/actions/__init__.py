@@ -7,8 +7,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from ..ai import AIClients
-from ..config import AIKind, AIProfile
+from ..ai import AIClients, ResolvedAI
+from ..config import AIKind
 from ..items import Item
 from ..network import Fetcher
 
@@ -18,7 +18,7 @@ class ActionContext:
     fetcher: Fetcher
     ai: AIClients
     full_text: bool
-    ai_config: AIProfile | None = None
+    ai_config: ResolvedAI | None = None
 
 
 @dataclass(frozen=True)

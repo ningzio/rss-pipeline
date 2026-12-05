@@ -3,8 +3,8 @@ import logging
 import sqlite3
 
 from .actions import ActionContext, registry
-from .ai import AIClients
-from .config import AIProfile, SourceConfig, WorkflowConfig
+from .ai import AIClients, ResolvedAI
+from .config import AIProvider, AIReference, SourceConfig, WorkflowConfig
 from .items import parse_feed
 from .network import Fetcher, FetchResponse
 from .store import Pending, Store
@@ -19,13 +19,13 @@ class Poller:
         store: Store,
         fetcher: Fetcher,
         ai: AIClients,
-        profiles: dict[str, AIProfile] | None = None,
+        providers: dict[str, AIProvider] | None = None,
     ):
         self.workflow = workflow
         self.store = store
         self.fetcher = fetcher
         self.ai = ai
-        self.profiles = profiles or {}
+        self.providers = providers or {}
         self.lock = asyncio.Lock()
 
     async def run_once(self) -> None:
@@ -79,22 +79,37 @@ class Poller:
                 try:
                     action = actions[step.type]
                     values = dict(step.params)
-                    profile = self.profiles.get(step.ai_config) if step.ai_config else None
-                    if action.requires and profile is None and not step.ai_config:
+                    reference = step.ai_config
+                    provider = None
+                    model = None
+                    if isinstance(reference, AIReference):
+                        provider = self.providers.get(reference.provider)
+                        model = reference.model
+                    elif isinstance(reference, str):
+                        # Old ai.configs plans already persisted in SQLite.
+                        provider = self.providers.get(reference) or next(
+                            (p for p in self.providers.values() if p.legacy_id == reference), None
+                        )
+                        model = provider.models[0].id if provider and provider.models else None
+                    if action.requires and not reference:
                         # A pending v1 entry already carries the model it was queued with.
                         old_model = values.pop("model", None)
-                        profile = next(
+                        provider = next(
                             (
                                 p
-                                for p in self.profiles.values()
-                                if p.kind == action.requires and p.model == old_model
+                                for p in self.providers.values()
+                                if any(m.id == old_model for m in p.models)
                             ),
                             None,
                         )
-                    if action.requires and (profile is None or profile.kind != action.requires):
-                        raise ValueError("AI profile is unavailable for this action")
+                        model = old_model
+                    if action.requires and (
+                        provider is None or model not in {m.id for m in provider.models}
+                    ):
+                        raise ValueError("AI provider or model is unavailable for this action")
+                    resolved = ResolvedAI(provider, model) if provider and model else None
                     params = action.schema.model_validate(values)
-                    context = ActionContext(self.fetcher, self.ai, entry.full_text, profile)
+                    context = ActionContext(self.fetcher, self.ai, entry.full_text, resolved)
                     if action.requires:
                         await asyncio.to_thread(self.store.begin_action, entry.row_id)
                     async with asyncio.timeout(30):

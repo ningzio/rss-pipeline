@@ -15,7 +15,7 @@ class Params(StrictModel):
 
 async def run(item: Item, params: Params, context: ActionContext) -> ActionResult:
     if context.ai_config is None:
-        raise ValueError("AI profile is required")
+        raise ValueError("AI provider and model are required")
     excerpt = plain_text(item.content or item.summary)[: params.max_input_chars]
     probability = await context.ai.decide(
         context.ai_config,
