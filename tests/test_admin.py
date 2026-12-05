@@ -61,13 +61,14 @@ def config_files(tmp_path, monkeypatch):
     return seed, destination
 
 
-def admin_client(config_files, *, fetcher=None, ai=None):
+def admin_client(config_files, *, fetcher=None, ai=None, base_url="http://testserver"):
     return TestClient(
         create_app(
             state_dir=config_files[1].parent,
             fetcher=fetcher or SourceResponses(**{TECH: [(304, {}, b"")]}),
             ai=ai if ai is not None else UnusedAI(),
-        )
+        ),
+        base_url=base_url,
     )
 
 
