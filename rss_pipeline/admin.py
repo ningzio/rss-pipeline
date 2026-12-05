@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import os
 import secrets
 from dataclasses import dataclass
@@ -25,6 +26,7 @@ from .config_secrets import redact_config, resolve_secret, restore_config
 ASSETS = Path(__file__).with_name("admin_assets")
 NO_STORE = {"Cache-Control": "no-store"}
 MAX_CONFIG_BYTES = 1024 * 1024
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin")
 
 
@@ -73,7 +75,12 @@ class Snapshot:
 
 def read_snapshot(request: Request) -> Snapshot:
     state = request.app.state
-    document = state.config_file.read()
+    return snapshot_from(request, state.config_file.read(), state.secret_store.read())
+
+
+def snapshot_from(
+    request: Request, document: ConfigDocument, stored_keys: dict[str, str]
+) -> Snapshot:
     data: dict = {}
     issues = []
     settings = None
@@ -84,8 +91,7 @@ def read_snapshot(request: Request) -> Snapshot:
         settings = validate_config(raw)
     except InvalidConfig as exc:
         issues = exc.issues
-    stored_keys = state.secret_store.read()
-    known_keys = set(stored_keys.values()) | set(state.active_credentials.values())
+    known_keys = set(stored_keys.values()) | set(request.app.state.active_credentials.values())
     references = settings.secret_names if settings else set()
     references |= {"CPA_API_KEY", "GEMINI_API_KEY", "RSS_PIPELINE_ADMIN_TOKEN"}
     known_keys.update(value for name in references if (value := os.getenv(name)))
@@ -95,12 +101,15 @@ def read_snapshot(request: Request) -> Snapshot:
 def pending_restart(request: Request, snapshot: Snapshot) -> bool:
     state = request.app.state
     return (
-        snapshot.document.etag != state.active_config_etag
+        state.apply_failed
+        or snapshot.document.etag != state.active_config_etag
         or snapshot.stored_keys != state.active_stored_secrets
     )
 
 
-def config_response(request: Request, snapshot: Snapshot, *, as_yaml: bool) -> JSONResponse:
+def config_response(
+    request: Request, snapshot: Snapshot, *, as_yaml: bool, application_result: dict | None = None
+) -> JSONResponse:
     try:
         data = redact_config(snapshot.data, snapshot.known_keys)
     except ValueError:
@@ -113,6 +122,8 @@ def config_response(request: Request, snapshot: Snapshot, *, as_yaml: bool) -> J
         restart_required=pending_restart(request, snapshot),
         issues=redact_config(snapshot.issues, snapshot.known_keys),
     )
+    if application_result is not None:
+        payload.update(application_result)
     return JSONResponse(
         jsonable_encoder(payload), headers={**NO_STORE, "ETag": snapshot.document.etag}
     )
@@ -123,6 +134,18 @@ async def current_snapshot(request: Request) -> Snapshot:
         return await asyncio.to_thread(read_snapshot, request)
     except (OSError, UnicodeError, ValueError):
         raise HTTPException(503, "无法读取配置或密钥状态", headers=NO_STORE) from None
+
+
+async def apply_saved_config(request: Request) -> dict:
+    try:
+        await request.app.state.apply_config()
+    except Exception as exc:
+        # Exception messages can include source URLs or credentials.
+        logger.error("saved configuration could not be applied (%s)", type(exc).__name__)
+        request.app.state.apply_failed = True
+        return {"applied": False, "apply_error": f"热应用失败（{type(exc).__name__}）"}
+    request.app.state.apply_failed = False
+    return {"applied": True}
 
 
 def prepare_draft(text: str, previous: Snapshot, *, as_yaml: bool) -> ConfigDocument:
@@ -171,10 +194,11 @@ async def schema() -> JSONResponse:
 @admin_api.get("/config")
 @admin_api.get("/config/yaml")
 async def read_config(request: Request) -> JSONResponse:
-    snapshot = await current_snapshot(request)
-    return await asyncio.to_thread(
-        config_response, request, snapshot, as_yaml=request.url.path.endswith("/yaml")
-    )
+    async with request.app.state.config_lock:
+        snapshot = await current_snapshot(request)
+        return await asyncio.to_thread(
+            config_response, request, snapshot, as_yaml=request.url.path.endswith("/yaml")
+        )
 
 
 @admin_api.post("/config/validate")
@@ -200,62 +224,77 @@ async def save_config(request: Request) -> JSONResponse:
     if not revision:
         raise HTTPException(428, "请先读取配置，再保存修改", headers=NO_STORE)
     revision = revision.removeprefix("W/")
-    snapshot = await current_snapshot(request)
-    if snapshot.document.etag != revision:
-        raise HTTPException(412, "配置已被修改，请重新读取后再保存", headers=NO_STORE)
     draft = await request_text(request)
     as_yaml = request.url.path.endswith("/yaml")
-    try:
-        document = await asyncio.to_thread(prepare_draft, draft, snapshot, as_yaml=as_yaml)
-        await asyncio.to_thread(request.app.state.config_file.save, document, revision)
-    except InvalidConfig as exc:
-        raise HTTPException(
-            422, redact_config(exc.issues, snapshot.known_keys), headers=NO_STORE
-        ) from None
-    except StaleConfig:
-        raise HTTPException(412, "配置已被修改，请重新读取后再保存", headers=NO_STORE) from None
-    except (OSError, UnicodeError):
-        raise HTTPException(503, "无法写入配置，请检查配置目录权限", headers=NO_STORE) from None
-    saved = await current_snapshot(request)
-    return await asyncio.to_thread(config_response, request, saved, as_yaml=as_yaml)
+    async with request.app.state.config_lock:
+        snapshot = await current_snapshot(request)
+        if snapshot.document.etag != revision:
+            raise HTTPException(412, "配置已被修改，请重新读取后再保存", headers=NO_STORE)
+        try:
+            document = await asyncio.to_thread(prepare_draft, draft, snapshot, as_yaml=as_yaml)
+            await asyncio.to_thread(request.app.state.config_file.save, document, revision)
+        except InvalidConfig as exc:
+            raise HTTPException(
+                422, redact_config(exc.issues, snapshot.known_keys), headers=NO_STORE
+            ) from None
+        except StaleConfig:
+            raise HTTPException(412, "配置已被修改，请重新读取后再保存", headers=NO_STORE) from None
+        except (OSError, UnicodeError):
+            raise HTTPException(503, "无法写入配置，请检查配置目录权限", headers=NO_STORE) from None
+        result = await apply_saved_config(request)
+        saved = await asyncio.to_thread(snapshot_from, request, document, snapshot.stored_keys)
+        return await asyncio.to_thread(
+            config_response, request, saved, as_yaml=as_yaml, application_result=result
+        )
 
 
 @admin_api.get("/secrets")
 async def list_secrets(request: Request) -> JSONResponse:
-    snapshot = await current_snapshot(request)
-    names = sorted(snapshot.settings.secret_names) if snapshot.settings else []
-    return JSONResponse(
-        {
-            "secrets": [
-                {"name": name, "set": bool(resolve_secret(name, snapshot.stored_keys))}
-                for name in names
-            ],
-            "restart_required": pending_restart(request, snapshot),
-        },
-        headers=NO_STORE,
-    )
+    async with request.app.state.config_lock:
+        snapshot = await current_snapshot(request)
+        names = sorted(snapshot.settings.secret_names) if snapshot.settings else []
+        return JSONResponse(
+            {
+                "secrets": [
+                    {"name": name, "set": bool(resolve_secret(name, snapshot.stored_keys))}
+                    for name in names
+                ],
+                "restart_required": pending_restart(request, snapshot),
+            },
+            headers=NO_STORE,
+        )
 
 
 @admin_api.put("/secrets/{name}")
 async def write_secret(name: str, request: Request) -> JSONResponse:
-    snapshot = await current_snapshot(request)
-    if snapshot.settings is None or name not in snapshot.settings.secret_names:
-        raise HTTPException(404, "先保存引用此变量名的配置", headers=NO_STORE)
-    try:
-        data = request_json(await request_text(request))
-        value = data.get("value") if isinstance(data, dict) else None
-        if not isinstance(value, str) or not value.strip() or "\r" in value or "\n" in value:
-            raise InvalidConfig(["请填写有效的密钥值"])
-        await asyncio.to_thread(request.app.state.secret_store.write, name, value)
-    except (InvalidConfig, ValueError):
-        raise HTTPException(422, ["请填写有效的密钥值"], headers=NO_STORE) from None
-    except OSError:
-        raise HTTPException(503, "无法写入密钥存储", headers=NO_STORE) from None
-    updated = await current_snapshot(request)
-    return JSONResponse(
-        {"name": name, "set": True, "restart_required": pending_restart(request, updated)},
-        headers=NO_STORE,
-    )
+    draft = await request_text(request)
+    async with request.app.state.config_lock:
+        snapshot = await current_snapshot(request)
+        if snapshot.settings is None or name not in snapshot.settings.secret_names:
+            raise HTTPException(404, "先保存引用此变量名的配置", headers=NO_STORE)
+        try:
+            data = request_json(draft)
+            value = data.get("value") if isinstance(data, dict) else None
+            if not isinstance(value, str) or not value.strip() or "\r" in value or "\n" in value:
+                raise InvalidConfig(["请填写有效的密钥值"])
+            await asyncio.to_thread(request.app.state.secret_store.write, name, value)
+        except (InvalidConfig, ValueError):
+            raise HTTPException(422, ["请填写有效的密钥值"], headers=NO_STORE) from None
+        except OSError:
+            raise HTTPException(503, "无法写入密钥存储", headers=NO_STORE) from None
+        result = await apply_saved_config(request)
+        updated = await asyncio.to_thread(
+            snapshot_from, request, snapshot.document, {**snapshot.stored_keys, name: value}
+        )
+        return JSONResponse(
+            {
+                "name": name,
+                "set": True,
+                "restart_required": pending_restart(request, updated),
+                **result,
+            },
+            headers=NO_STORE,
+        )
 
 
 router.include_router(admin_api)

@@ -47,7 +47,7 @@ docker build --secret id=pip_ca,src=/etc/ssl/certs/ca-certificates.crt -t rss-pi
 - **AI 配置**用于设置端点、模型和密钥变量名。多个动作可以引用同一条目。删除有引用的条目前，需先修改引用。
 - **高级**提供脱敏的 YAML 编辑。保留 URL 原位置的脱敏占位符时，服务端会回填现有值。保存时会重新序列化 YAML。
 
-可从 AI 配置页替换密钥。服务器将明文保存在持久卷的 `secrets.json`，文件权限为 `0600`，页面只显示是否设置。运行时优先读取该文件，再回退到环境变量。配置和密钥保存后都执行 `docker compose restart rss-pipeline` 生效。
+可从 AI 配置页替换密钥。服务器将明文保存在持久卷的 `secrets.json`，文件权限为 `0600`，页面只显示是否设置。运行时优先读取该文件，再回退到环境变量。从管理页保存配置或密钥后立即热应用，无需重启容器；未变更的工作流继续运行并保留缓存输出。热应用失败时保留旧活动配置，页面提示重启后生效，保存响应包含 `applied: false` 和 `apply_error`。
 
 Compose 首次从页面保存后，以 `rss-data` 卷内的 `/app/data/config.yaml` 为准。直接运行 FastAPI 时，编辑器默认写入 `RSS_PIPELINE_CONFIG` 指定的文件，目录需要对服务进程可写。
 

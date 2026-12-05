@@ -5,7 +5,7 @@ import os
 import secrets
 import sqlite3
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from email.utils import format_datetime
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from .admin import ASSETS
 from .admin import router as admin_router
 from .ai import AIClients
-from .config import Config, WorkflowConfig
+from .config import AIProfile, Config, WorkflowConfig
 from .config_file import ConfigFile
 from .config_secrets import SecretStore, resolve_secret
 from .items import Item, plain_text, xml_text
@@ -84,6 +84,7 @@ def create_app(
             settings = config
         application.state.config_file = config_file
         application.state.active_config_etag = active_etag
+        application.state.apply_failed = False
         directory = state_dir or Path(os.getenv("RSS_PIPELINE_STATE_DIR", "data"))
         secret_store = SecretStore(directory / "secrets.json")
         stored_secrets = await asyncio.to_thread(secret_store.read)
@@ -100,6 +101,10 @@ def create_app(
         pollers: dict[str, Poller] = {}
         database: Database | None = None
         database_lock = asyncio.Lock()
+        state_lock = asyncio.Lock()
+        config_lock = asyncio.Lock()
+        application.state.state_lock = state_lock
+        application.state.config_lock = config_lock
         application.state.workflows = workflows
         application.state.pollers = pollers
         async with (
@@ -113,22 +118,41 @@ def create_app(
             public_fetcher = fetcher or PublicFetcher(public_http)
             models = ai or AIClients(model_http, credentials)
 
-            async def attach(workflow: WorkflowConfig) -> Poller:
+            async def build_poller(
+                workflow: WorkflowConfig,
+                model_clients: AIClients,
+                profile_map: dict[str, AIProfile],
+                previous: Poller | None = None,
+            ) -> Poller:
                 nonlocal database
-                if workflow.id not in pollers:
+                if previous is not None:
+                    store = previous.store
+                else:
                     async with database_lock:
                         if database is None:
                             database = await asyncio.to_thread(
                                 Database, directory / "_pipeline.sqlite3"
                             )
                     store = Store(database, workflow.id)
-                    pollers[workflow.id] = Poller(workflow, store, public_fetcher, models, profiles)
-                return pollers[workflow.id]
+                return Poller(workflow, store, public_fetcher, model_clients, profile_map)
 
-            async def schedule(workflow: WorkflowConfig) -> None:
+            async def schedule(
+                workflow: WorkflowConfig,
+                poller: Poller | None,
+                model_clients: AIClients,
+                profile_map: dict[str, AIProfile],
+                ready: asyncio.Event | None = None,
+            ) -> None:
+                if ready is not None:
+                    await ready.wait()
                 while True:
                     try:
-                        poller = await attach(workflow)
+                        if poller is None:
+                            # Serialize recovery of unavailable state with configuration saves.
+                            async with config_lock:
+                                poller = await build_poller(workflow, model_clients, profile_map)
+                                async with state_lock:
+                                    pollers[workflow.id] = poller
                         await poller.run_once()
                     except Exception as exc:
                         logger.error(
@@ -142,20 +166,122 @@ def create_app(
                         "workflow=%s missing feed token environment variable", workflow.id
                     )
                 try:
-                    await attach(workflow)
+                    pollers[workflow.id] = await build_poller(workflow, models, profiles)
                 except (OSError, sqlite3.Error) as exc:
                     logger.error(
                         "workflow=%s state unavailable (%s)", workflow.id, type(exc).__name__
                     )
 
             await asyncio.gather(*(start(wf) for wf in workflows.values()))
-            tasks = [asyncio.create_task(schedule(wf), name=wf.id) for wf in workflows.values()]
+            tasks = {
+                wf.id: asyncio.create_task(
+                    schedule(wf, pollers.get(wf.id), models, profiles), name=wf.id
+                )
+                for wf in workflows.values()
+            }
+            application.state.tasks = tasks
+
+            async def apply_config() -> None:
+                # The caller holds config_lock across saving, reloading and responding.
+                nonlocal workflows, pollers, tasks, credentials, profiles, models
+                document, updated = await asyncio.to_thread(config_file.load)
+                updated_secrets = await asyncio.to_thread(secret_store.read)
+                updated_credentials = {
+                    name: value
+                    for name in updated.secret_names
+                    if (value := resolve_secret(name, updated_secrets))
+                }
+                updated_profiles = {profile.id: profile for profile in updated.ai.configs}
+                updated_models = ai or AIClients(model_http, updated_credentials)
+                updated_workflows = {workflow.id: workflow for workflow in updated.workflows}
+                updated_pollers = {}
+                for workflow in updated.workflows:
+                    previous = pollers.get(workflow.id)
+                    references = {step.ai_config for step in workflow.actions if step.ai_config}
+                    profiles_unchanged = all(
+                        profiles.get(name) == updated_profiles.get(name) for name in references
+                    )
+                    keys_unchanged = all(
+                        credentials.get(updated_profiles[name].api_key_env)
+                        == updated_credentials.get(updated_profiles[name].api_key_env)
+                        for name in references
+                    )
+                    if (
+                        previous is not None
+                        and previous.workflow == workflow
+                        and profiles_unchanged
+                        and keys_unchanged
+                    ):
+                        updated_pollers[workflow.id] = previous
+                    else:
+                        updated_pollers[workflow.id] = await build_poller(
+                            workflow, updated_models, updated_profiles, previous
+                        )
+
+                replaced = {
+                    name
+                    for name in tasks
+                    if name not in updated_pollers
+                    or updated_pollers[name] is not pollers.get(name)
+                }
+                async with AsyncExitStack() as cycles:
+                    # Let affected cycles finish their threaded writes before stopping them.
+                    # Other workflows and feed readers remain available while we wait.
+                    for name in sorted(replaced):
+                        if previous := pollers.get(name):
+                            await cycles.enter_async_context(previous.lock)
+                    ready = asyncio.Event()
+                    created = {}
+                    try:
+                        for workflow in updated.workflows:
+                            if workflow.id not in tasks or workflow.id in replaced:
+                                created[workflow.id] = asyncio.create_task(
+                                    schedule(
+                                        workflow,
+                                        updated_pollers[workflow.id],
+                                        updated_models,
+                                        updated_profiles,
+                                        ready,
+                                    ),
+                                    name=workflow.id,
+                                )
+                        async with state_lock:
+                            updated_tasks = {
+                                name: task for name, task in tasks.items() if name not in replaced
+                            } | created
+                            stopped = [tasks[name] for name in replaced]
+                            for task in stopped:
+                                task.cancel()
+                            for poller in updated_pollers.values():
+                                poller.ai = updated_models
+                                poller.profiles = updated_profiles
+                            workflows = updated_workflows
+                            pollers = updated_pollers
+                            tasks = updated_tasks
+                            credentials = updated_credentials
+                            profiles = updated_profiles
+                            models = updated_models
+                            application.state.workflows = workflows
+                            application.state.pollers = pollers
+                            application.state.tasks = tasks
+                            application.state.active_credentials = credentials
+                            application.state.active_stored_secrets = updated_secrets
+                            application.state.active_config_etag = document.etag
+                            ready.set()
+                    except BaseException:
+                        for task in created.values():
+                            task.cancel()
+                        await asyncio.gather(*created.values(), return_exceptions=True)
+                        raise
+                    await asyncio.gather(*stopped, return_exceptions=True)
+
+            application.state.apply_config = apply_config
             try:
                 yield
             finally:
-                for task in tasks:
+                for task in tasks.values():
                     task.cancel()
-                await asyncio.gather(*tasks, return_exceptions=True)
+                await asyncio.gather(*tasks.values(), return_exceptions=True)
 
     application = FastAPI(title="RSS Pipeline", lifespan=lifespan)
     application.include_router(admin_router)
@@ -167,11 +293,14 @@ def create_app(
 
     @application.get("/feeds/{workflow_id}.xml", response_class=Response, name="feed")
     async def feed(workflow_id: str, request: Request, token: str = "") -> Response:
-        workflow = request.app.state.workflows.get(workflow_id)
-        secret = request.app.state.active_credentials.get(workflow.token_env) if workflow else None
-        if not secret or not secrets.compare_digest(token.encode(), secret.encode()):
-            raise HTTPException(status_code=404)
-        poller = request.app.state.pollers.get(workflow_id)
+        async with request.app.state.state_lock:
+            workflow = request.app.state.workflows.get(workflow_id)
+            secret = (
+                request.app.state.active_credentials.get(workflow.token_env) if workflow else None
+            )
+            if not secret or not secrets.compare_digest(token.encode(), secret.encode()):
+                raise HTTPException(status_code=404)
+            poller = request.app.state.pollers.get(workflow_id)
         if poller is None:
             raise HTTPException(status_code=503, detail="Workflow state is unavailable")
         url = str(request.url_for("feed", workflow_id=workflow_id))

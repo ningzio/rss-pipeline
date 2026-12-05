@@ -56,12 +56,12 @@ const visual = new VisualEditor({
   },
   onSecret: (name, value) => editOperation(async () => {
     const { data } = await request(`${secretsURL}/${encodeURIComponent(name)}`, jsonOptions("PUT", { value }));
-    secretsRestart = data.restart_required || secretsRestart;
+    configRestart = secretsRestart = Boolean(data.restart_required);
     const statuses = Array.from(visual.secrets, ([name, set]) => ({ name, set }));
     const saved = statuses.find((item) => item.name === data.name);
     if (saved) saved.set = data.set;
     visual.setSecrets(statuses);
-    showNotice("密钥已写入。重启容器后生效。");
+    showNotice(data.applied ? "密钥已写入并已生效。" : "密钥已写入。重启容器后生效。");
   }),
 });
 
@@ -363,7 +363,8 @@ save.addEventListener("click", () => {
       acceptStructured(await request(configURL, jsonOptions("PUT", visual.draft, { "If-Match": structuredRevision })));
       if (!yamlDirty()) yamlRevision = null;
     }
-    showNotice(configRestart ? "配置已保存。重启容器后生效。" : "配置已保存。");
+    secretsRestart = configRestart;
+    showNotice(configRestart ? "配置已保存。重启容器后生效。" : "配置已保存并已生效。");
     if (activeTab === "ai") {
       try { await refreshSecrets(); } catch {
         showNotice("配置已保存。密钥状态暂时无法刷新。");
