@@ -27,13 +27,19 @@ docker compose logs -f rss-pipeline
 
 容器经宿主机的 `127.0.0.1:8089` 提供服务。把 HTTPS 反向代理上的 `/feeds/` 指向这个端口，再把 `https://rss.example.com/feeds/tech-news-cn.xml?token=你的令牌` 加入 Folo。订阅 URL 相当于访问凭据，反向代理日志也应避免存其查询参数。`/healthz` 可检查进程是否响应。
 
-改 YAML 后执行 `docker compose restart rss-pipeline`。改 `.env` 后执行 `docker compose up -d --force-recreate`。状态集中保存在 `rss-data` 卷的 `_pipeline.sqlite3`。在线备份时使用 SQLite 的备份接口，或停容器后备份整个卷。旧版每个 workflow 单独的数据库文件会留在卷中，新版会初始化自己的共享数据库。
+改生效的 YAML 后执行 `docker compose restart rss-pipeline`。改 `.env` 后执行 `docker compose up -d --force-recreate`。状态集中保存在 `rss-data` 卷的 `_pipeline.sqlite3`。在线备份时使用 SQLite 的备份接口，或停容器后备份整个卷。旧版每个 workflow 单独的数据库文件会留在卷中，新版会初始化自己的共享数据库。
 
 如果构建环境经受管代理访问 PyPI，可用 BuildKit 的 `pip_ca` secret 传入该环境的 CA 证书。证书只用于构建时的 pip 请求。
 
 ```sh
 docker build --secret id=pip_ca,src=/etc/ssl/certs/ca-certificates.crt -t rss-pipeline .
 ```
+
+## Web UI
+
+在 `.env` 设置独立的 `RSS_PIPELINE_ADMIN_TOKEN`，可用 `openssl rand -hex 32` 生成。首次设置令牌后执行 `docker compose up -d --build`，访问本机的 `http://127.0.0.1:8089/admin` 并用该令牌解锁。经反向代理访问时，为 `/admin` 及其子路径启用 HTTPS 并转发 `Authorization` 请求头。
+
+页面可以读取、校验和保存完整 YAML。第一次从页面保存时，Compose 会在 `rss-data` 卷写入 `/app/data/config.yaml`。此后以卷内文件为准，宿主机的初始 `config.yaml` 仍作为首次启动的配置来源。页面保存后执行 `docker compose restart rss-pipeline` 使更改生效。直接运行 FastAPI 时，编辑器默认写入 `RSS_PIPELINE_CONFIG` 指定的文件，目录需要对服务进程可写。
 
 ## 处理方式
 

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>配置管理 · RSS Pipeline</title>
+  <link rel="stylesheet" href="/admin/assets/admin.css">
+  <script type="module" src="/admin/assets/admin.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>RSS Pipeline</span>
+      </div>
+      <button id="lock" class="button button-quiet" type="button" hidden>锁定管理页</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="sign-in" class="sign-in" aria-labelledby="sign-in-title">
+      <div class="login-card">
+        <h1 id="sign-in-title">配置管理</h1>
+        <p>输入管理令牌以读取和编辑工作流。</p>
+        <form id="login-form">
+          <label for="admin-token">管理令牌</label>
+          <input id="admin-token" type="password" autocomplete="off" required>
+          <button id="login" class="button button-primary" type="submit">解锁配置</button>
+          <p id="login-error" class="login-error" role="alert" hidden></p>
+        </form>
+      </div>
+    </section>
+
+    <div id="workspace" class="workspace" hidden>
+      <div class="page-heading">
+        <div>
+          <h1>配置管理</h1>
+          <p>编辑工作流 YAML。保存后重启服务以应用更改。</p>
+        </div>
+        <span id="config-status" class="config-status" role="status"></span>
+      </div>
+
+      <div class="workspace-grid">
+        <aside class="workflows panel" aria-labelledby="workflow-heading">
+          <div class="workflows-header">
+            <h2 id="workflow-heading">已保存的工作流</h2>
+            <span id="workflow-count" class="workflow-count"></span>
+          </div>
+          <ul id="workflow-list" class="workflow-list"></ul>
+          <p id="workflow-empty" class="workflow-empty" hidden>配置中暂无可显示的工作流。</p>
+        </aside>
+
+        <section class="editor panel" aria-labelledby="file-name">
+          <div class="editor-header">
+            <div class="editor-file">
+              <span class="file-icon" aria-hidden="true"></span>
+              <h2 id="file-name">config.yaml</h2>
+            </div>
+            <button id="reload" class="button button-quiet" type="button">重新读取</button>
+          </div>
+          <div class="editor-body">
+            <pre id="line-numbers" class="line-numbers" aria-hidden="true"></pre>
+            <textarea id="config-editor" aria-label="YAML 配置"
+              spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
+          </div>
+          <div class="editor-footer">
+            <span id="line-count" class="line-count"></span>
+            <div class="editor-actions">
+              <button id="validate" class="button button-secondary" type="button">校验</button>
+              <button id="save" class="button button-primary" type="button" disabled>保存配置</button>
+            </div>
+          </div>
+          <div id="notice" class="notice" role="status" aria-live="polite" hidden>
+            <p id="notice-summary"></p>
+            <ul id="notice-details" hidden></ul>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

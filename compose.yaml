@@ -3,6 +3,8 @@ services:
     build: .
     restart: unless-stopped
     env_file: .env
+    environment:
+      RSS_PIPELINE_EDITABLE_CONFIG: /app/data/config.yaml
     ports:
       - "127.0.0.1:8089:8080"
     volumes:

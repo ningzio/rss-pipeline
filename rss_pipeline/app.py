@@ -13,9 +13,13 @@ from xml.etree import ElementTree as ET
 import aiohttp
 import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.staticfiles import StaticFiles
 
+from .admin import ASSETS
+from .admin import router as admin_router
 from .ai import AIClients
-from .config import Config, WorkflowConfig, load_config
+from .config import Config, WorkflowConfig
+from .config_file import ConfigFile, parse_config
 from .items import Item, plain_text, xml_text
 from .network import Fetcher, PublicFetcher, public_connector
 from .poller import Poller
@@ -62,7 +66,16 @@ def create_app(
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-        settings = config if config is not None else load_config()
+        config_file = ConfigFile.from_env()
+        active_etag = None
+        if config is None:
+            document = await asyncio.to_thread(config_file.read)
+            settings = await asyncio.to_thread(parse_config, document.text)
+            active_etag = document.etag
+        else:
+            settings = config
+        application.state.config_file = config_file
+        application.state.active_config_etag = active_etag
         directory = state_dir or Path(os.getenv("RSS_PIPELINE_STATE_DIR", "data"))
         workflows = {workflow.id: workflow for workflow in settings.workflows}
         pollers: dict[str, Poller] = {}
@@ -126,6 +139,8 @@ def create_app(
                 await asyncio.gather(*tasks, return_exceptions=True)
 
     application = FastAPI(title="RSS Pipeline", lifespan=lifespan)
+    application.include_router(admin_router)
+    application.mount("/admin/assets", StaticFiles(directory=ASSETS), name="admin-assets")
 
     @application.get("/healthz")
     async def health() -> dict[str, str]:

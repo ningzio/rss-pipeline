@@ -1,10 +1,7 @@
 import hashlib
-import os
 import re
-from pathlib import Path
 from typing import Annotated, Any, Self
 
-import yaml
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, model_validator
 
 Identifier = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")]
@@ -106,5 +103,6 @@ class Config(StrictModel):
 
 
 def load_config() -> Config:
-    path = Path(os.environ.get("RSS_PIPELINE_CONFIG", "config.yaml"))
-    return Config.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    from .config_file import ConfigFile, parse_config
+
+    return parse_config(ConfigFile.from_env().read().text)
