@@ -370,4 +370,6 @@ def test_admin_serves_page_only_with_script_policy(config_files):
         assert "script-src 'self'" in page.headers["content-security-policy"]
         assert client.get("/admin/assets/index.html").status_code == 404
         assert client.get("/admin/assets/admin.css").status_code == 200
-        assert client.get("/admin/assets/admin.js").status_code == 200
+        script = client.get("/admin/assets/admin.js")
+        assert script.status_code == 200
+        assert script.headers["cache-control"] == "no-store"

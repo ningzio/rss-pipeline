@@ -27,6 +27,13 @@ from .poller import Poller
 from .store import Database, Store
 
 logger = logging.getLogger(__name__)
+
+
+class _AdminAssets(StaticFiles):
+    async def get_response(self, path: str, scope) -> Response:
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-store"
+        return response
 CONTENT_NS = "http://purl.org/rss/1.0/modules/content/"
 ET.register_namespace("content", CONTENT_NS)
 
@@ -152,7 +159,7 @@ def create_app(
 
     application = FastAPI(title="RSS Pipeline", lifespan=lifespan)
     application.include_router(admin_router)
-    application.mount("/admin/assets", StaticFiles(directory=ASSETS), name="admin-assets")
+    application.mount("/admin/assets", _AdminAssets(directory=ASSETS), name="admin-assets")
 
     @application.get("/healthz")
     async def health() -> dict[str, str]:
