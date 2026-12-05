@@ -117,6 +117,30 @@ def test_structured_edit_keeps_action_reference_and_activates_on_restart(config_
 
 
 @pytest.mark.parametrize(
+    "base_url",
+    ["http://cli-proxy-api:8317/v1", "http://localhost:8317/v1", "https://cpa.example.net/v1"],
+)
+def test_structured_edit_accepts_base_urls_used_by_runtime(config_files, base_url):
+    seed, _ = config_files
+    seed.write_text(CONFIG.replace("https://cpa.example.net/v1", base_url), encoding="utf-8")
+    with admin_client(config_files) as client:
+        model, etag = read_model(client)
+        assert model["ai"]["configs"][0]["base_url"] == base_url
+        assert client.post(CONFIG_URL + "/validate", json=model, headers=AUTH).json() == {
+            "issues": []
+        }
+        reply = client.put(CONFIG_URL, json=model, headers={**AUTH, "If-Match": etag})
+        assert reply.status_code == 200
+        assert reply.json()["ai"]["configs"][0]["base_url"] == base_url
+        reread, reread_etag = read_model(client)
+        unchanged = client.put(
+            CONFIG_URL, json=reread, headers={**AUTH, "If-Match": reread_etag}
+        )
+        assert unchanged.status_code == 200
+        assert unchanged.json()["ai"]["configs"][0]["base_url"] == base_url
+
+
+@pytest.mark.parametrize(
     "invalid", ["workflows: [", CONFIG.replace("10m", "bad"), CONFIG + "bad_date: 2026-99-01\n"]
 )
 def test_invalid_yaml_reports_issue_without_writing(config_files, invalid):

@@ -624,7 +624,7 @@ export class VisualEditor {
       field("提供方", provider, { path: `${path}.provider` }),
       field("模型", input(profile.model, (value) => set("model", value)), { path: `${path}.model` }),
       field("API 地址", input(profile.base_url, (value) => set("base_url", value, true),
-        { type: "url", placeholder: profile.kind === "decision" ? "可选" : "https://example.com/v1" }),
+        { type: "text", placeholder: profile.kind === "decision" ? "可选" : "https://example.com/v1" }),
       { path: `${path}.base_url` }),
       field("密钥引用名", key, { path: `${path}.api_key_env`, hint: "填写环境变量名，例如 CPA_API_KEY。" }),
     );

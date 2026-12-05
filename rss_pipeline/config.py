@@ -4,6 +4,7 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     AliasChoices,
+    AnyHttpUrl,
     BaseModel,
     ConfigDict,
     Field,
@@ -45,14 +46,16 @@ class AIProfile(StrictModel):
     id: Identifier
     kind: AIKind
     provider: Literal["openai-compatible", "gemini-decisions"]
-    base_url: HttpUrl | None = None
+    base_url: AnyHttpUrl | None = None
     api_key_env: EnvName
     model: str = Field(min_length=1)
 
     @field_validator("base_url")
     @classmethod
-    def validate_base_url(cls, value: HttpUrl | None) -> HttpUrl | None:
+    def validate_base_url(cls, value: AnyHttpUrl | None) -> AnyHttpUrl | None:
         if value is not None:
+            if value.scheme not in {"http", "https"}:
+                raise ValueError("AI base URL must use HTTP or HTTPS")
             endpoint_url(value)
             if value.query is not None:
                 raise ValueError("AI base URL must omit query parameters")

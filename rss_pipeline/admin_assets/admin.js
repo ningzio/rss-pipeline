@@ -1,4 +1,4 @@
-import { icon, VisualEditor } from "./visual.js?v=20261205.3";
+import { icon, VisualEditor } from "./visual.js?v=20261205.4";
 
 const configURL = "/admin/api/config";
 const schemaURL = "/admin/api/schema";
