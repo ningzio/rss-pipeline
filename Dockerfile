@@ -16,4 +16,4 @@ RUN --mount=type=secret,id=pip_ca \
 
 USER 10001:10001
 EXPOSE 8080
-CMD ["uvicorn", "rss_pipeline.app:app", "--host", "0.0.0.0", "--port", "8080", "--workers", "1", "--no-access-log"]
+CMD ["uvicorn", "rss_pipeline.app:app", "--host", "0.0.0.0", "--port", "8080", "--workers", "1", "--no-access-log", "--proxy-headers", "--forwarded-allow-ips", "*"]
