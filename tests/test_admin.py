@@ -97,6 +97,30 @@ def test_admin_config_requires_an_independent_token(config_files, monkeypatch):
         assert client.get(CONFIG_URL, headers=AUTH).status_code == 503
 
 
+def test_admin_feed_url_returns_the_complete_authenticated_url(config_files, monkeypatch):
+    monkeypatch.setenv("TEST_FEED_TOKEN", "feed token&value")
+    with admin_client(config_files, base_url="https://feeds.example.test") as client:
+        path = "/admin/api/workflows/tech/feed-url"
+        assert client.get(path).status_code == 401
+        response = client.get(path, headers=AUTH)
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-store"
+        assert response.json() == {
+            "url": "https://feeds.example.test/feeds/tech.xml?token=feed+token%26value"
+        }
+        assert client.get("/admin/api/workflows/missing/feed-url", headers=AUTH).status_code == 404
+
+
+def test_admin_feed_url_omits_token_for_tokenless_workflows(config_files):
+    seed, _ = config_files
+    seed.write_text(CONFIG.replace("token_env: TEST_FEED_TOKEN", 'token_env: ""'))
+    with admin_client(config_files) as client:
+        assert client.get(CONFIG_URL, headers=AUTH).json()["workflows"][0]["token_env"] == ""
+        response = client.get("/admin/api/workflows/tech/feed-url", headers=AUTH)
+        assert response.status_code == 200
+        assert response.json() == {"url": "http://testserver/feeds/tech.xml"}
+
+
 @pytest.mark.parametrize("as_yaml", [False, True])
 def test_edit_keeps_action_reference_and_applies_without_restart(config_files, as_yaml):
     seed, destination = config_files

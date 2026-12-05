@@ -6,6 +6,7 @@ import secrets
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
@@ -263,6 +264,26 @@ async def list_secrets(request: Request) -> JSONResponse:
             },
             headers=NO_STORE,
         )
+
+
+@admin_api.get("/workflows/{workflow_id}/feed-url")
+async def workflow_feed_url(workflow_id: str, request: Request) -> JSONResponse:
+    snapshot = await current_snapshot(request)
+    if snapshot.settings is None:
+        raise HTTPException(503, "当前配置不可用", headers=NO_STORE)
+    workflow = next(
+        (item for item in snapshot.settings.workflows if item.id == workflow_id), None
+    )
+    if workflow is None:
+        raise HTTPException(404, headers=NO_STORE)
+
+    url = str(request.url_for("feed", workflow_id=workflow_id))
+    if workflow.token_env:
+        secret = resolve_secret(workflow.token_env, snapshot.stored_keys)
+        if not secret:
+            raise HTTPException(503, "订阅令牌不可用", headers=NO_STORE)
+        url = f"{url}?{urlencode({'token': secret})}"
+    return JSONResponse({"url": url}, headers=NO_STORE)
 
 
 @admin_api.put("/secrets/{name}")

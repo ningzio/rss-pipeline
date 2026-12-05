@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from rss_pipeline.app import create_app
 from rss_pipeline.config import Config, WorkflowConfig
+from rss_pipeline.config_file import validate_config
 from rss_pipeline.items import parse_feed
 from rss_pipeline.network import FetchResponse
 from rss_pipeline.poller import Poller
@@ -148,6 +149,7 @@ def test_rss_endpoint_checks_token_and_only_serves_latest(tmp_path, monkeypatch)
     asyncio.run(Poller(settings.workflows[0], store, fetcher, UnusedAI()).run_once())
     app = create_app(settings, tmp_path, fetcher=fetcher, ai=UnusedAI())
     with TestClient(app) as client:
+        assert client.get("/feeds/tech.xml").status_code == 404
         assert client.get("/feeds/tech.xml?token=wrong").status_code == 404
         path = "/feeds/tech.xml?token=sample-token"
         reply = client.get(path)
@@ -157,6 +159,39 @@ def test_rss_endpoint_checks_token_and_only_serves_latest(tmp_path, monkeypatch)
         assert [item.findtext("title") for item in items] == ["New & noteworthy"]
         assert items[0].findtext("guid").startswith("urn:rss-pipeline:")
         assert client.get(path, headers={"If-None-Match": reply.headers["etag"]}).status_code == 304
+
+
+def test_rss_endpoint_is_public_when_workflow_has_no_token(tmp_path):
+    settings = config(TECH)
+    workflow = settings.workflows[0].model_copy(update={"token_env": None})
+    settings = Config(workflows=[workflow])
+    fetcher = SourceResponses(**{TECH: [(200, {}, rss(("1", "Public feed")))]})
+    store = Store(Database(tmp_path / "_pipeline.sqlite3"), workflow.id)
+    asyncio.run(Poller(workflow, store, fetcher, UnusedAI()).run_once())
+    app = create_app(settings, tmp_path, fetcher=fetcher, ai=UnusedAI())
+
+    with TestClient(app) as client:
+        reply = client.get("/feeds/tech.xml")
+        assert reply.status_code == 200
+        assert "Public feed" in reply.text
+
+
+@pytest.mark.parametrize("token_env", [None, ""])
+def test_workflow_token_env_may_be_unset(token_env):
+    settings = validate_config(
+        {
+            "workflows": [
+                {
+                    "id": "tech",
+                    "sources": [{"url": TECH}],
+                    "interval": "10m",
+                    "token_env": token_env,
+                }
+            ]
+        }
+    )
+    assert settings.workflows[0].token_env is None
+    assert settings.secret_names == set()
 
 
 @pytest.mark.parametrize(

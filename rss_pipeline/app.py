@@ -161,7 +161,7 @@ def create_app(
                     await asyncio.sleep(workflow.interval_seconds)
 
             async def start(workflow: WorkflowConfig) -> None:
-                if not credentials.get(workflow.token_env):
+                if workflow.token_env and not credentials.get(workflow.token_env):
                     logger.warning(
                         "workflow=%s missing feed token environment variable", workflow.id
                     )
@@ -295,11 +295,12 @@ def create_app(
     async def feed(workflow_id: str, request: Request, token: str = "") -> Response:
         async with request.app.state.state_lock:
             workflow = request.app.state.workflows.get(workflow_id)
-            secret = (
-                request.app.state.active_credentials.get(workflow.token_env) if workflow else None
-            )
-            if not secret or not secrets.compare_digest(token.encode(), secret.encode()):
+            if workflow is None:
                 raise HTTPException(status_code=404)
+            if workflow.token_env:
+                secret = request.app.state.active_credentials.get(workflow.token_env)
+                if not secret or not secrets.compare_digest(token.encode(), secret.encode()):
+                    raise HTTPException(status_code=404)
             poller = request.app.state.pollers.get(workflow_id)
         if poller is None:
             raise HTTPException(status_code=503, detail="Workflow state is unavailable")

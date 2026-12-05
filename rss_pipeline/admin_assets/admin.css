@@ -336,6 +336,8 @@ code { font-family: var(--mono); font-size: .92em; overflow-wrap: anywhere; }
 .form-input::placeholder { color: var(--muted); }
 .form-input:read-only:not(select), .form-input:disabled { background: var(--inset); }
 textarea.form-input { resize: vertical; }
+.copy-control { display: flex; align-items: stretch; gap: 6px; }
+.copy-control .form-input { flex: 1; }
 input[type="number"], input[type="url"] { font-family: var(--mono); font-size: 12px; }
 .interval-control { display: grid; grid-template-columns: minmax(46px, 1fr) minmax(65px, 1fr); gap: 5px; }
 

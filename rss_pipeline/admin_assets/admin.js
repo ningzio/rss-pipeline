@@ -1,4 +1,4 @@
-import { icon, VisualEditor } from "./visual.js?v=20261205.6";
+import { icon, VisualEditor } from "./visual.js?v=20261205.7";
 
 const configURL = "/admin/api/config";
 const schemaURL = "/admin/api/schema";
@@ -51,8 +51,29 @@ const visual = new VisualEditor({
     notice.hidden = true;
     updateControls();
   },
-  onNavigate: () => {
+  onNavigate: (workflowId) => {
     if (structuredDirty || yamlDirty()) showNotice("有未保存的更改，草稿已保留。");
+    if (!workflowId) return;
+    const address = structuredPanel.querySelector('[aria-label="完整订阅地址"]');
+    const status = structuredPanel.querySelector("[data-feed-url-status]");
+    if (!address || !status) return;
+    address.dataset.workflowId = workflowId;
+    address.value = "";
+    address.placeholder = "正在获取订阅地址…";
+    status.textContent = "";
+    request(`/admin/api/workflows/${encodeURIComponent(workflowId)}/feed-url`)
+      .then(({ data }) => {
+        if (!address.isConnected || address.dataset.workflowId !== workflowId) return;
+        address.value = data.url;
+      })
+      .catch((error) => {
+        if (!address.isConnected || address.dataset.workflowId !== workflowId) return;
+        if (error.status === 404) {
+          address.placeholder = "保存并重启后可获取订阅地址";
+          return;
+        }
+        showNotice(error.message || "无法获取订阅地址", error.details, "error");
+      });
   },
   onSecret: (name, value) => editOperation(async () => {
     const { data } = await request(`${secretsURL}/${encodeURIComponent(name)}`, jsonOptions("PUT", { value }));

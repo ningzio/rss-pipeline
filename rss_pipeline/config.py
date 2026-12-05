@@ -92,7 +92,12 @@ class WorkflowConfig(StrictModel):
     interval: str
     actions: list[ActionStep] = Field(default_factory=list)
     keep_latest: int = Field(default=50, ge=1, le=1000)
-    token_env: EnvName
+    token_env: EnvName | None = None
+
+    @field_validator("token_env", mode="before")
+    @classmethod
+    def empty_token_env_is_unset(cls, value: Any) -> Any:
+        return None if value == "" else value
 
     @field_validator("interval")
     @classmethod
@@ -132,7 +137,7 @@ class Config(StrictModel):
     @property
     def secret_names(self) -> set[str]:
         return {profile.api_key_env for profile in self.ai.configs} | {
-            workflow.token_env for workflow in self.workflows
+            workflow.token_env for workflow in self.workflows if workflow.token_env
         }
 
     @model_validator(mode="after")

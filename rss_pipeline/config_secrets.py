@@ -81,7 +81,7 @@ def _reference_value(value: Any) -> bool:
 
 
 def _nonsecret_value(field: Any, value: Any) -> bool:
-    if value is None or _reference_value(value):
+    if value is None or _reference_value(value) or (field == "token_env" and value == ""):
         return True
     # Token budgets in plugin parameters describe a count and hold no credentials.
     return (

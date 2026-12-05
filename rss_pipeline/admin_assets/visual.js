@@ -272,7 +272,7 @@ export class VisualEditor {
     this.selected.workflow = this.draft.workflows.length;
     this.draft.workflows.push({
       id: `workflow-${index}`, interval: "30m", keep_latest: 50,
-      token_env: `WORKFLOW_${index}_FEED_TOKEN`, sources: [{ url: "" }], actions: [],
+      sources: [{ url: "" }], actions: [],
     });
     this.changed({ render: true });
     this.form.querySelector('[aria-label="工作流 ID"]')?.select();
@@ -312,7 +312,6 @@ export class VisualEditor {
         this.selected[domain] = index;
         this.render();
         this.list.querySelector('[aria-current="true"]')?.focus();
-        this.onNavigate();
       }, { style: "list" });
       control.disabled = this.busy;
       control.setAttribute("aria-current", String(index === selected));
@@ -359,6 +358,7 @@ export class VisualEditor {
         this.actions(workflow),
         this.output(workflow),
       );
+      this.onNavigate(workflow.id);
     }
   }
 
@@ -444,22 +444,45 @@ export class VisualEditor {
 
   output(workflow) {
     const body = element("div", "section-body form-grid");
-    const pathControl = input(`/feeds/${workflow.id}.xml`, null, {
-      name: "只读订阅路径", readOnly: true,
+    const tokenField = field("订阅令牌引用名", input(workflow.token_env, (value) => {
+      setValue(workflow, "token_env", value, true);
+      this.changed();
+    }), {
+      path: `workflows.${this.selected.workflow}.token_env`,
+      hint: "可留空。留空则订阅地址不需要令牌；填写后订阅时必须带 ?token=。",
     });
+    const address = input("", null, {
+      name: "完整订阅地址", readOnly: true, placeholder: "正在获取订阅地址…",
+    });
+    address.dataset.workflowId = workflow.id;
+    const copyStatus = element("span", "field-hint");
+    copyStatus.dataset.feedUrlStatus = "";
+    copyStatus.setAttribute("role", "status");
+    copyStatus.setAttribute("aria-live", "polite");
+    const addressControl = element("div", "copy-control");
+    const copy = button("复制", async () => {
+      if (!address.value) return;
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error("剪贴板不可用");
+        await navigator.clipboard.writeText(address.value);
+        copyStatus.textContent = "已复制";
+      } catch {
+        address.focus();
+        address.select();
+        copyStatus.textContent = "已选中地址，请复制";
+      }
+    });
+    addressControl.append(address, copy);
+    const addressField = element("div", "field field-wide");
+    addressField.append(element("span", "field-label", "完整订阅地址"), addressControl, copyStatus);
     body.append(
       field("保留条数", input(workflow.keep_latest, (value) => {
         setValue(workflow, "keep_latest", value, true);
         this.changed();
       }, { type: "number", min: 1, max: 1000, placeholder: "50" }),
         { path: `workflows.${this.selected.workflow}.keep_latest` }),
-      field("订阅令牌引用名", input(workflow.token_env, (value) => {
-        workflow.token_env = value;
-        this.changed();
-      }), { path: `workflows.${this.selected.workflow}.token_env` }),
-      field("订阅路径", pathControl, {
-        hint: "完整订阅地址：站点域名 + 此路径 + ?token=<令牌值>。令牌值不会在此显示。",
-      }),
+      tokenField,
+      addressField,
     );
     return section("RSS 输出", body);
   }
