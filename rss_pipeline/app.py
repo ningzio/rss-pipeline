@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from .admin import ASSETS
 from .admin import router as admin_router
 from .ai import AIClients
-from .config import AIProfile, Config, WorkflowConfig
+from .config import AIProvider, Config, WorkflowConfig
 from .config_file import ConfigFile
 from .config_secrets import SecretStore, resolve_secret
 from .items import Item, plain_text, xml_text
@@ -96,7 +96,7 @@ def create_app(
         application.state.secret_store = secret_store
         application.state.active_stored_secrets = stored_secrets
         application.state.active_credentials = credentials
-        profiles = {profile.id: profile for profile in settings.ai.configs}
+        providers = {provider.id: provider for provider in settings.ai.providers}
         workflows = {workflow.id: workflow for workflow in settings.workflows}
         pollers: dict[str, Poller] = {}
         database: Database | None = None
@@ -115,13 +115,14 @@ def create_app(
             ) as public_http,
             httpx.AsyncClient(timeout=20, follow_redirects=False) as model_http,
         ):
+            application.state.model_http = model_http
             public_fetcher = fetcher or PublicFetcher(public_http)
-            models = ai or AIClients(model_http, credentials)
+            models = ai or AIClients(credentials)
 
             async def build_poller(
                 workflow: WorkflowConfig,
                 model_clients: AIClients,
-                profile_map: dict[str, AIProfile],
+                provider_map: dict[str, AIProvider],
                 previous: Poller | None = None,
             ) -> Poller:
                 nonlocal database
@@ -134,13 +135,13 @@ def create_app(
                                 Database, directory / "_pipeline.sqlite3"
                             )
                     store = Store(database, workflow.id)
-                return Poller(workflow, store, public_fetcher, model_clients, profile_map)
+                return Poller(workflow, store, public_fetcher, model_clients, provider_map)
 
             async def schedule(
                 workflow: WorkflowConfig,
                 poller: Poller | None,
                 model_clients: AIClients,
-                profile_map: dict[str, AIProfile],
+                provider_map: dict[str, AIProvider],
                 ready: asyncio.Event | None = None,
             ) -> None:
                 if ready is not None:
@@ -150,7 +151,7 @@ def create_app(
                         if poller is None:
                             # Serialize recovery of unavailable state with configuration saves.
                             async with config_lock:
-                                poller = await build_poller(workflow, model_clients, profile_map)
+                                poller = await build_poller(workflow, model_clients, provider_map)
                                 async with state_lock:
                                     pollers[workflow.id] = poller
                         await poller.run_once()
@@ -166,7 +167,7 @@ def create_app(
                         "workflow=%s missing feed token environment variable", workflow.id
                     )
                 try:
-                    pollers[workflow.id] = await build_poller(workflow, models, profiles)
+                    pollers[workflow.id] = await build_poller(workflow, models, providers)
                 except (OSError, sqlite3.Error) as exc:
                     logger.error(
                         "workflow=%s state unavailable (%s)", workflow.id, type(exc).__name__
@@ -175,7 +176,7 @@ def create_app(
             await asyncio.gather(*(start(wf) for wf in workflows.values()))
             tasks = {
                 wf.id: asyncio.create_task(
-                    schedule(wf, pollers.get(wf.id), models, profiles), name=wf.id
+                    schedule(wf, pollers.get(wf.id), models, providers), name=wf.id
                 )
                 for wf in workflows.values()
             }
@@ -183,7 +184,7 @@ def create_app(
 
             async def apply_config() -> None:
                 # The caller holds config_lock across saving, reloading and responding.
-                nonlocal workflows, pollers, tasks, credentials, profiles, models
+                nonlocal workflows, pollers, tasks, credentials, providers, models
                 document, updated = await asyncio.to_thread(config_file.load)
                 updated_secrets = await asyncio.to_thread(secret_store.read)
                 updated_credentials = {
@@ -191,31 +192,33 @@ def create_app(
                     for name in updated.secret_names
                     if (value := resolve_secret(name, updated_secrets))
                 }
-                updated_profiles = {profile.id: profile for profile in updated.ai.configs}
-                updated_models = ai or AIClients(model_http, updated_credentials)
+                updated_providers = {provider.id: provider for provider in updated.ai.providers}
+                updated_models = ai or AIClients(updated_credentials)
                 updated_workflows = {workflow.id: workflow for workflow in updated.workflows}
                 updated_pollers = {}
                 for workflow in updated.workflows:
                     previous = pollers.get(workflow.id)
-                    references = {step.ai_config for step in workflow.actions if step.ai_config}
-                    profiles_unchanged = all(
-                        profiles.get(name) == updated_profiles.get(name) for name in references
+                    references = {
+                        step.ai_config.provider for step in workflow.actions if step.ai_config
+                    }
+                    providers_unchanged = all(
+                        providers.get(name) == updated_providers.get(name) for name in references
                     )
                     keys_unchanged = all(
-                        credentials.get(updated_profiles[name].api_key_env)
-                        == updated_credentials.get(updated_profiles[name].api_key_env)
+                        credentials.get(key) == updated_credentials.get(key)
                         for name in references
+                        for key in updated_providers[name].secret_names
                     )
                     if (
                         previous is not None
                         and previous.workflow == workflow
-                        and profiles_unchanged
+                        and providers_unchanged
                         and keys_unchanged
                     ):
                         updated_pollers[workflow.id] = previous
                     else:
                         updated_pollers[workflow.id] = await build_poller(
-                            workflow, updated_models, updated_profiles, previous
+                            workflow, updated_models, updated_providers, previous
                         )
 
                 replaced = {
@@ -240,7 +243,7 @@ def create_app(
                                         workflow,
                                         updated_pollers[workflow.id],
                                         updated_models,
-                                        updated_profiles,
+                                        updated_providers,
                                         ready,
                                     ),
                                     name=workflow.id,
@@ -254,12 +257,12 @@ def create_app(
                                 task.cancel()
                             for poller in updated_pollers.values():
                                 poller.ai = updated_models
-                                poller.profiles = updated_profiles
+                                poller.providers = updated_providers
                             workflows = updated_workflows
                             pollers = updated_pollers
                             tasks = updated_tasks
                             credentials = updated_credentials
-                            profiles = updated_profiles
+                            providers = updated_providers
                             models = updated_models
                             application.state.workflows = workflows
                             application.state.pollers = pollers

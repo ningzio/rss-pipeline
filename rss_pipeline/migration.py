@@ -1,3 +1,4 @@
+import re
 from collections import Counter
 from copy import deepcopy
 from typing import Any
@@ -102,4 +103,74 @@ def migrate_v1(raw: object, cpa_base_url: str | None) -> dict[str, Any] | None:
         )
         workflows.append(workflow)
 
-    return {"ai": {"configs": list(profiles.values())}, "workflows": workflows}
+    return migrate_ai_configs(
+        {"ai": {"configs": list(profiles.values())}, "workflows": workflows}, cpa_base_url
+    )
+
+
+def migrate_ai_configs(raw: object, cpa_base_url: str | None = None) -> dict | None:
+    """Replace profiles with providers; keep credential references as fallback aliases."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("ai"), dict):
+        return None
+    ai = raw["ai"]
+    if "configs" not in ai or "providers" in ai or not isinstance(ai["configs"], list):
+        return None
+    migrated = deepcopy(raw)
+    providers = []
+    references = {}
+    used_names = set()
+    for profile in ai["configs"]:
+        if not isinstance(profile, dict) or profile.get("provider") not in {
+            "openai-compatible",
+            "gemini-decisions",
+        }:
+            return None
+        if profile.keys() - {"id", "kind", "provider", "base_url", "api_key_env", "model"}:
+            return None
+        if not all(
+            isinstance(profile.get(key), str) and profile[key]
+            for key in ("id", "model", "api_key_env")
+        ):
+            return None
+        original_id = profile["id"]
+        if original_id in references:
+            return None
+        identifier = re.sub(r"[^a-z0-9_-]", "-", original_id.lower())
+        if not identifier[0].isalpha():
+            identifier = "p-" + identifier
+        identifier = identifier[:60]
+        candidate, suffix = identifier, 1
+        while candidate.upper().replace("-", "_") in used_names:
+            suffix += 1
+            candidate = f"{identifier}-{suffix}"
+        used_names.add(candidate.upper().replace("-", "_"))
+        decision = profile["provider"] == "gemini-decisions"
+        model = "gemini-decision-1" if decision else profile["model"]
+        provider = {
+            "id": candidate,
+            "name": original_id,
+            "source": "builtin" if decision else "custom",
+            "legacy_api_key_env": profile["api_key_env"],
+            "models": [{"id": model}],
+        }
+        if candidate != original_id:
+            provider["legacy_id"] = original_id
+        if decision:
+            provider["builtin_id"] = "google"
+            if profile.get("base_url"):
+                provider["api_base"] = profile["base_url"]
+        else:
+            provider.update(
+                api_base=profile.get("base_url") or cpa_base_url or "https://api.openai.com/v1",
+                protocol="openai-chat",
+            )
+        providers.append(provider)
+        references[original_id] = {"provider": candidate, "model": model}
+    migrated["ai"].pop("configs")
+    migrated["ai"]["providers"] = providers
+    for workflow in migrated.get("workflows", []):
+        for action in workflow.get("actions", []):
+            reference = action.get("ai_config")
+            if isinstance(reference, str) and reference in references:
+                action["ai_config"] = deepcopy(references[reference])
+    return migrated

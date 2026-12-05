@@ -10,7 +10,7 @@ import yaml
 from pydantic import ValidationError
 
 from .config import Config
-from .migration import migrate_v1
+from .migration import migrate_ai_configs, migrate_v1
 
 
 class InvalidConfig(ValueError):
@@ -94,13 +94,15 @@ class ConfigFile:
         with self._lock:
             original = self.read()
             raw = read_yaml(original.text)
-            migrated = migrate_v1(raw, os.getenv("CPA_BASE_URL"))
+            v1 = migrate_v1(raw, os.getenv("CPA_BASE_URL"))
+            migrated = v1 if v1 is not None else migrate_ai_configs(raw, os.getenv("CPA_BASE_URL"))
             if migrated is None:
                 return original, validate_config(raw)
             settings = validate_config(migrated)
             document = ConfigDocument(dump_yaml(migrated))
             backup = self.destination.with_name(
-                f"{self.destination.name}.{original.etag[1:13]}.v1.bak"
+                f"{self.destination.name}.{original.etag[1:13]}."
+                f"{'v1' if v1 is not None else 'ai-configs'}.bak"
             )
             if not backup.exists():
                 self._write(backup, original.text.encode(), preserve_mode=False)

@@ -9,3 +9,4 @@ __pycache__/
 build/
 
 *.v1.bak
+*.ai-configs.bak

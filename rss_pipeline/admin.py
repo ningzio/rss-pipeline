@@ -11,9 +11,12 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse
+from pydantic import ValidationError
 
 from .actions import registry
-from .config import AI_KINDS, Config
+from .ai_catalog import catalog_data
+from .ai_models import ModelCatalogError, fetch_models
+from .config import AIProvider, Config
 from .config_file import (
     ConfigDocument,
     InvalidConfig,
@@ -118,7 +121,7 @@ def config_response(
     if as_yaml:
         payload = {"text": dump_yaml(data) if data else ""}
     else:
-        payload = {"ai": data.get("ai", {"configs": []}), "workflows": data.get("workflows", [])}
+        payload = {"ai": data.get("ai", {"providers": []}), "workflows": data.get("workflows", [])}
     payload.update(
         restart_required=pending_restart(request, snapshot),
         issues=redact_config(snapshot.issues, snapshot.known_keys),
@@ -183,7 +186,7 @@ def schema_data() -> dict:
             for name, action in registry().items()
             if action.scope == "item"
         },
-        "ai_kinds": list(AI_KINDS),
+        "ai_providers": catalog_data(),
     }
 
 
@@ -260,10 +263,62 @@ async def list_secrets(request: Request) -> JSONResponse:
                     {"name": name, "set": bool(resolve_secret(name, snapshot.stored_keys))}
                     for name in names
                 ],
+                "providers": [
+                    {"id": provider.id, "secret_name": provider.secret_name,
+                     "set": any(resolve_secret(name, snapshot.stored_keys)
+                                for name in provider.secret_names)}
+                    for provider in snapshot.settings.ai.providers
+                ] if snapshot.settings else [],
                 "restart_required": pending_restart(request, snapshot),
             },
             headers=NO_STORE,
         )
+
+
+@admin_api.post("/ai/models")
+async def available_models(request: Request) -> JSONResponse:
+    snapshot = await current_snapshot(request)
+    try:
+        data = request_json(await request_text(request))
+        if not isinstance(data, dict):
+            raise InvalidConfig(["请提供提供商 ID 或连接设置"])
+        if data.get("provider_id"):
+            provider = next(
+                (p for p in snapshot.settings.ai.providers if p.id == data["provider_id"]), None
+            ) if snapshot.settings else None
+            if provider is None:
+                raise HTTPException(404, "提供商不存在", headers=NO_STORE)
+        else:
+            draft = data.get("provider", data)
+            if not isinstance(draft, dict):
+                raise InvalidConfig(["提供商草稿格式无效"])
+            fields = {key: value for key, value in draft.items() if key != "api_key"}
+            fields.setdefault("id", fields.get("builtin_id") or "draft")
+            fields.setdefault("name", fields["id"])
+            provider = AIProvider.model_validate(fields)
+        key = data.get("api_key")
+        if key is not None and (
+            not isinstance(key, str) or not key.isprintable() or not key.strip()
+        ):
+            raise InvalidConfig(["请输入有效的单行 API 密钥"])
+        key = key or next(
+            (value for name in provider.secret_names
+             if (value := resolve_secret(name, snapshot.stored_keys))), None
+        )
+        if not key:
+            raise InvalidConfig(["请填写 API 密钥，或先配置提供商密钥或环境变量"])
+        async with asyncio.timeout(15):
+            models = await fetch_models(request.app.state.model_http, provider, key)
+    except InvalidConfig as exc:
+        raise HTTPException(422, exc.issues, headers=NO_STORE) from None
+    except ValidationError:
+        # Never echo input values, including one-off API keys or endpoint credentials.
+        raise HTTPException(422, "提供商连接设置无效或密钥未配置，请检查后重试", headers=NO_STORE) from None
+    except TimeoutError:
+        raise HTTPException(504, "获取模型超时（15 秒），请重试或手动添加", headers=NO_STORE) from None
+    except ModelCatalogError as exc:
+        raise HTTPException(502, str(exc), headers=NO_STORE) from None
+    return JSONResponse(models, headers=NO_STORE)
 
 
 @admin_api.get("/workflows/{workflow_id}/feed-url")
@@ -291,19 +346,33 @@ async def write_secret(name: str, request: Request) -> JSONResponse:
     draft = await request_text(request)
     async with request.app.state.config_lock:
         snapshot = await current_snapshot(request)
-        if snapshot.settings is None or name not in snapshot.settings.secret_names:
-            raise HTTPException(404, "先保存引用此变量名的配置", headers=NO_STORE)
         try:
             data = request_json(draft)
             value = data.get("value") if isinstance(data, dict) else None
             if not isinstance(value, str) or not value.strip() or "\r" in value or "\n" in value:
                 raise InvalidConfig(["请填写有效的密钥值"])
+            deferred = data.get("defer_apply") is True
+            provider_draft = data.get("provider")
+            if deferred:
+                # The provider editor stages keys before saving/applying its full config.
+                # Keep the active clients on their previous keys until that save succeeds.
+                provider = AIProvider.model_validate(provider_draft)
+                if name != provider.secret_name:
+                    raise InvalidConfig(["提供商密钥名称不匹配"])
+                revision = request.headers.get("if-match", "").removeprefix("W/")
+                if revision != snapshot.document.etag:
+                    raise HTTPException(412, "配置已被修改，请重新读取后再保存", headers=NO_STORE)
+            elif snapshot.settings is None or name not in snapshot.settings.secret_names:
+                raise HTTPException(404, "先保存引用此变量名的配置", headers=NO_STORE)
             await asyncio.to_thread(request.app.state.secret_store.write, name, value)
-        except (InvalidConfig, ValueError):
+        except (InvalidConfig, ValueError, ValidationError):
             raise HTTPException(422, ["请填写有效的密钥值"], headers=NO_STORE) from None
         except OSError:
             raise HTTPException(503, "无法写入密钥存储", headers=NO_STORE) from None
-        result = await apply_saved_config(request)
+        result = (
+            {"applied": False, "deferred": True}
+            if deferred else await apply_saved_config(request)
+        )
         updated = await asyncio.to_thread(
             snapshot_from, request, snapshot.document, {**snapshot.stored_keys, name: value}
         )

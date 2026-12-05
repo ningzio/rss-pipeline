@@ -30,17 +30,26 @@ const fieldLabels = {
   lang: "摘要语言",
 };
 
-const kinds = {
-  chat: "对话",
-  decision: "决策",
-  embedding: "嵌入",
-  image: "图像",
-};
+const protocols = [
+  ["openai-chat", "OpenAI Chat Completions"],
+  ["openai-responses", "OpenAI Responses"],
+  ["anthropic", "Anthropic Messages"],
+  ["gemini", "Gemini API"],
+];
+const secretName = (id) => `${id.toUpperCase().replaceAll("-", "_")}_API_KEY`;
 
-const providers = {
-  "openai-compatible": "OpenAI 兼容",
-  "gemini-decisions": "Gemini Decisions",
-};
+function modal(title) {
+  const dialog = element("dialog", "provider-dialog");
+  const heading = element("div", "section-head");
+  const caption = element("h2", "", title);
+  caption.id = "provider-dialog-title";
+  dialog.setAttribute("aria-labelledby", caption.id);
+  heading.append(caption, button("关闭", () => dialog.close(), { style: "quiet" }));
+  dialog.append(heading);
+  dialog.addEventListener("close", () => dialog.remove());
+  document.body.append(dialog);
+  return dialog;
+}
 
 const units = { s: "秒", m: "分钟", h: "小时", d: "天" };
 
@@ -211,30 +220,33 @@ function schemaControl(value, property, required, onChange, multiline = false, k
 }
 
 export class VisualEditor {
-  constructor({ onChange, onNavigate, onSecret }) {
+  constructor({ onChange, onNavigate, onModels }) {
     this.list = document.querySelector("#entity-list");
     this.heading = document.querySelector("#list-heading");
     this.form = document.querySelector("#detail");
     this.add = document.querySelector("#add-entity");
     this.onChange = onChange;
     this.onNavigate = onNavigate;
-    this.onSecret = onSecret;
+    this.onModels = onModels;
+    this.pendingSecrets = new Map();
+    this.providerStatus = new Map();
     this.selected = { workflow: 0, ai: 0 };
-    this.draft = { workflows: [], ai: { configs: [] } };
-    this.schemas = { actions: {}, ai_kinds: [] };
+    this.draft = { workflows: [], ai: { providers: [] } };
+    this.schemas = { actions: {}, ai_providers: [] };
     this.secrets = new Map();
     this.tab = "workflows";
     this.busy = false;
-    this.add.addEventListener("click", () => this.tab === "ai" ? this.addProfile() : this.addWorkflow());
+    this.add.addEventListener("click", () => this.tab === "ai" ? this.addProvider() : this.addWorkflow());
   }
 
   load(draft) {
     const ids = {
       workflow: this.draft.workflows[this.selected.workflow]?.id,
-      ai: this.draft.ai.configs[this.selected.ai]?.id,
+      ai: this.draft.ai.providers[this.selected.ai]?.id,
     };
     this.draft = draft;
-    for (const [domain, choices] of [["workflow", draft.workflows], ["ai", draft.ai.configs]]) {
+    this.pendingSecrets.clear();
+    for (const [domain, choices] of [["workflow", draft.workflows], ["ai", draft.ai.providers]]) {
       const match = choices.findIndex((item) => item.id === ids[domain]);
       this.selected[domain] = match >= 0 ? match : Math.max(0, Math.min(this.selected[domain], choices.length - 1));
     }
@@ -243,7 +255,8 @@ export class VisualEditor {
 
   setSchemas(schemas) { this.schemas = schemas; }
 
-  setSecrets(statuses) {
+  setSecrets(statuses, providers = []) {
+    this.providerStatus = new Map(providers.map((item) => [item.id, item.set]));
     this.secrets = new Map(statuses.map((item) => [item.name, Boolean(item.set)]));
     if (this.tab === "ai") this.render();
   }
@@ -257,7 +270,7 @@ export class VisualEditor {
     this.busy = busy;
     this.form.disabled = busy;
     this.add.disabled = busy;
-    for (const control of this.list.querySelectorAll("button")) control.disabled = busy;
+    for (const control of this.list.querySelectorAll("button")) control.disabled = busy || control.dataset.locked === "true";
   }
 
   changed({ render = false, list = false } = {}) {
@@ -278,31 +291,114 @@ export class VisualEditor {
     this.form.querySelector('[aria-label="工作流 ID"]')?.select();
   }
 
-  addProfile() {
-    let index = this.draft.ai.configs.length + 1;
-    while (this.draft.ai.configs.some((item) => item.id === `ai-${index}`)) index++;
-    this.selected.ai = this.draft.ai.configs.length;
-    this.draft.ai.configs.push({
-      id: `ai-${index}`, kind: "chat", provider: "openai-compatible",
-      api_key_env: `AI_${index}_API_KEY`, model: "",
-    });
-    this.changed({ render: true });
-    this.form.querySelector('[aria-label="配置 ID"]')?.select();
+  catalog(provider) {
+    return this.schemas.ai_providers.find((entry) => entry.id === provider.builtin_id);
+  }
+
+  keyAvailable(provider) {
+    return this.providerStatus.get(provider.id) || this.secrets.get(secretName(provider.id))
+      || this.secrets.get(provider.legacy_api_key_env) || this.secrets.get(this.catalog(provider)?.key_env);
+  }
+
+  addProvider() {
+    const dialog = modal("添加提供商");
+    const tabs = element("div", "provider-tabs");
+    tabs.setAttribute("role", "tablist");
+    const body = element("div", "form-grid");
+    const error = element("p", "field-error");
+    error.setAttribute("role", "alert");
+    let provider;
+    let password = "";
+    const uniqueID = (base) => {
+      let id = base, count = 1;
+      while (this.draft.ai.providers.some((entry) => secretName(entry.id) === secretName(id))) id = `${base}-${++count}`;
+      return id;
+    };
+    const render = (source) => {
+      const builtin = this.schemas.ai_providers[0];
+      provider = source === "builtin"
+        ? { id: uniqueID(builtin.id), name: builtin.name, source, builtin_id: builtin.id, models: [] }
+        : { id: uniqueID("custom"), name: "", source, api_base: "", protocol: "openai-chat", models: [] };
+      body.replaceChildren();
+      for (const tab of tabs.children) tab.setAttribute("aria-selected", String(tab.dataset.source === source));
+      if (source === "builtin") {
+        body.append(field("提供商", select(provider.builtin_id,
+          this.schemas.ai_providers.map((entry) => [entry.id, entry.name]), (id) => {
+            const entry = this.schemas.ai_providers.find((item) => item.id === id);
+            provider.builtin_id = id;
+            provider.id = uniqueID(id);
+            provider.name = entry.name;
+            keyHint.textContent = `留空可使用环境变量 ${entry.key_env}`;
+          }, "内置提供商"), { wide: true }));
+      } else {
+        body.append(
+          field("Provider ID", input(provider.id, (value) => { provider.id = value; }, { name: "Provider ID" })),
+          field("显示名称", input("", (value) => { provider.name = value; }, { name: "显示名称" })),
+          field("API 地址", input("", (value) => { provider.api_base = value; }, { name: "API 地址", placeholder: "https://example.com/v1" })),
+          field("API 协议", select(provider.protocol, protocols, (value) => { provider.protocol = value; }, "API 协议")),
+        );
+      }
+      const key = input(password, (value) => { password = value; }, {
+        type: "password", name: "API 密钥", autocomplete: "new-password", placeholder: "输入 API 密钥",
+      });
+      const keyField = field("API 密钥", key, { wide: true });
+      const keyHint = element("span", "field-hint", source === "builtin"
+        ? `留空可使用环境变量 ${builtin.key_env}` : "留空可使用 Provider ID 对应的密钥环境变量");
+      keyField.append(keyHint);
+      body.append(keyField);
+    };
+    for (const [source, title] of [["builtin", "第三方模型提供商"], ["custom", "自定义模型 API"]]) {
+      const tab = button(title, () => render(source));
+      tab.dataset.source = source;
+      tab.setAttribute("role", "tab");
+      tabs.append(tab);
+    }
+    const confirm = button("添加提供商", () => {
+      if (!/^[a-z][a-z0-9_-]{0,63}$/.test(provider.id) || !provider.name.trim()
+        || this.draft.ai.providers.some((entry) => secretName(entry.id) === secretName(provider.id))) {
+        error.textContent = "请填写唯一的 Provider ID（小写字母开头）和显示名称。";
+        return;
+      }
+      if (provider.source === "custom") {
+        try {
+          const url = new URL(provider.api_base);
+          if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error();
+        } catch { error.textContent = "请填写有效的 HTTP 或 HTTPS API 地址。"; return; }
+      }
+      this.selected.ai = this.draft.ai.providers.length;
+      this.draft.ai.providers.push(provider);
+      if (password) this.pendingSecrets.set(provider.id, password);
+      dialog.close();
+      this.changed({ render: true });
+    }, { style: "primary" });
+    dialog.append(tabs, body, error, confirm);
+    render("builtin");
+    dialog.showModal();
   }
 
   references(id) {
     return this.draft.workflows.flatMap((workflow) => (workflow.actions || [])
-      .filter((action) => action.ai_config === id)
+      .filter((action) => action.ai_config?.provider === id)
       .map((action) => ({ workflow: workflow.title || workflow.id, action: action.type })));
+  }
+
+  removeProvider(index) {
+    const provider = this.draft.ai.providers[index];
+    if (this.references(provider.id).length) return;
+    this.pendingSecrets.delete(provider.id);
+    this.draft.ai.providers.splice(index, 1);
+    if (index < this.selected.ai) this.selected.ai--;
+    this.selected.ai = Math.max(0, Math.min(this.selected.ai, this.draft.ai.providers.length - 1));
+    this.changed({ render: true });
   }
 
   renderList() {
     const isAI = this.tab === "ai";
     const domain = isAI ? "ai" : "workflow";
     const selected = this.selected[domain];
-    const choices = isAI ? this.draft.ai.configs : this.draft.workflows;
-    this.heading.textContent = isAI ? "AI 条目" : "工作流";
-    this.add.title = isAI ? "新建 AI 配置" : "新建工作流";
+    const choices = isAI ? this.draft.ai.providers : this.draft.workflows;
+    this.heading.textContent = isAI ? "提供商" : "工作流";
+    this.add.title = isAI ? "添加提供商" : "新建工作流";
     this.add.setAttribute("aria-label", this.add.title);
     this.list.replaceChildren();
     choices.forEach((entry, index) => {
@@ -316,19 +412,35 @@ export class VisualEditor {
       control.disabled = this.busy;
       control.setAttribute("aria-current", String(index === selected));
       const info = element("span", "entity-info");
-      const title = isAI ? entry.id : entry.title || entry.id;
+      const title = isAI ? entry.name : entry.title || entry.id;
       info.append(element("span", "entity-title", title || "未命名"));
       if (!isAI && entry.title && entry.id !== title) {
         info.append(element("code", "entity-id", entry.id));
       }
-      const caption = isAI ? (kinds[entry.kind] || entry.kind) : `${entry.sources.length} 个来源 · ${entry.actions?.length || 0} 个动作`;
+      const caption = isAI ? `${entry.source === "custom" ? "自定义" : this.catalog(entry)?.name || "内置"} · ${entry.models.length} 个模型` : `${entry.sources.length} 个来源 · ${entry.actions?.length || 0} 个动作`;
       info.append(element("span", "entity-caption", caption));
       control.replaceChildren(info, icon("arrow"));
+      if (isAI) {
+        control.setAttribute("aria-label", `编辑提供商 ${entry.name}`);
+        const dot = element("span", `provider-status ${this.keyAvailable(entry) ? "available" : "missing"}`);
+        dot.setAttribute("role", "img");
+        dot.setAttribute("aria-label", this.keyAvailable(entry) ? "密钥可用" : "未配密钥");
+        dot.title = dot.getAttribute("aria-label");
+        info.querySelector(".entity-title").prepend(dot);
+      }
       listItem.append(control);
+      if (isAI) {
+        listItem.classList.add("provider-list-item");
+        const remove = button(`删除提供商 ${entry.name}`, () => this.removeProvider(index),
+          { style: "icon", glyph: "trash", compact: true });
+        remove.dataset.locked = String(this.references(entry.id).length > 0);
+        remove.disabled = this.busy || remove.dataset.locked === "true";
+        listItem.append(remove);
+      }
       this.list.append(listItem);
     });
     if (!choices.length) {
-      this.list.append(element("li", "list-empty", isAI ? "暂无 AI 条目" : "暂无工作流"));
+      this.list.append(element("li", "list-empty", isAI ? "暂无提供商" : "暂无工作流"));
     }
   }
 
@@ -336,9 +448,9 @@ export class VisualEditor {
     this.renderList();
     this.form.replaceChildren();
     if (this.tab === "ai") {
-      const profile = this.draft.ai.configs[this.selected.ai];
-      if (profile) this.form.append(this.profile(profile));
-      else this.form.append(this.empty("还没有 AI 条目", "新建 AI 配置后，动作链可以按能力引用它。", "新建 AI 配置", () => this.addProfile()));
+      const profile = this.draft.ai.providers[this.selected.ai];
+      if (profile) this.form.append(this.provider(profile));
+      else this.form.append(this.empty("还没有提供商", "添加提供商并选择模型后，即可用于工作流动作。", "添加提供商", () => this.addProvider()));
       return;
     }
     const workflow = this.draft.workflows[this.selected.workflow];
@@ -499,8 +611,10 @@ export class VisualEditor {
       if (!type) return;
       if (!workflow.actions) workflow.actions = actions;
       const action = { type, params: {} };
-      const matching = this.draft.ai.configs.filter((profile) => profile.kind === declarations[type].requires);
-      if (matching.length === 1) action.ai_config = matching[0].id;
+      const matching = this.draft.ai.providers.filter((provider) => provider.models.length);
+      if (declarations[type].requires && matching.length === 1) {
+        action.ai_config = { provider: matching[0].id, model: matching[0].models[0].id };
+      }
       actions.push(action);
       this.changed({ render: true });
     }, "添加动作");
@@ -547,17 +661,29 @@ export class VisualEditor {
       };
 
       if (declaration?.requires) {
-        const choices = this.draft.ai.configs.filter((profile) => profile.kind === declaration.requires);
-        const available = choices.some((profile) => profile.id === action.ai_config);
-        const node = field(`AI 配置 · ${kinds[declaration.requires] || declaration.requires}`,
-          select(available ? action.ai_config : "", [
-            ["", choices.length ? "请选择 AI 配置" : "暂无匹配的 AI 配置"],
-            ...choices.map((profile) => [profile.id, profile.id]),
-          ], (value) => { setValue(action, "ai_config", value, true); this.changed(); }),
-          { path: `${path}.ai_config`,
-            hint: action.ai_config && !available ? `当前引用 ${action.ai_config} 不匹配或不存在。` : undefined });
-        node.classList.add("action-dependency");
-        card.append(node);
+        const choices = this.draft.ai.providers;
+        const provider = choices.find((entry) => entry.id === action.ai_config?.provider);
+        const grid = element("div", "form-grid action-dependency");
+        grid.append(field("提供商", select(provider?.id || "", [
+          ["", choices.length ? "请选择提供商" : "请先添加提供商"],
+          ...choices.map((entry) => [entry.id, entry.name]),
+        ], (id) => {
+          const selected = choices.find((entry) => entry.id === id);
+          if (selected) action.ai_config = { provider: id, model: selected.models[0]?.id || "" };
+          else delete action.ai_config;
+          this.changed({ render: true });
+        }, "动作提供商"), { path: `${path}.ai_config.provider` }));
+        const models = provider?.models || [];
+        grid.append(field("模型", select(action.ai_config?.model || "", [
+          ["", models.length ? "请选择模型" : "请先在提供商中添加模型"],
+          ...models.map((model) => [model.id, model.name || model.id]),
+        ], (id) => {
+          action.ai_config.model = id;
+          this.changed();
+        }, "动作模型"), { path: `${path}.ai_config.model`,
+          hint: declaration.requires === "decision" ? "请选择支持 Decisions 接口的决策模型。" : undefined }));
+        grid.querySelector('[aria-label="动作模型"]').disabled = !provider;
+        card.append(grid);
       }
 
       if (declaration) {
@@ -643,85 +769,40 @@ export class VisualEditor {
     return block;
   }
 
-  profile(profile) {
-    const references = this.references(profile.id);
+  provider(provider) {
+    const references = this.references(provider.id);
     const block = document.createDocumentFragment();
-    const remove = button("删除 AI 配置", () => {
-      this.draft.ai.configs.splice(this.selected.ai, 1);
-      this.selected.ai = Math.max(0, Math.min(this.selected.ai, this.draft.ai.configs.length - 1));
-      this.changed({ render: true });
-    }, { style: "quiet", glyph: "trash" });
+    const remove = button("删除提供商", () => this.removeProvider(this.selected.ai),
+      { style: "quiet", glyph: "trash" });
     remove.disabled = references.length > 0;
-    if (references.length) remove.title = "此条目仍被动作引用";
-    const overview = this.overview(profile.id, `${kinds[profile.kind] || profile.kind} · ${providers[profile.provider] || profile.provider}`, remove);
+    if (references.length) remove.title = "此提供商仍被动作引用";
+    const overview = this.overview(provider.name, provider.source === "custom" ? "自定义模型 API" : this.catalog(provider)?.name, remove);
     const body = element("div", "section-body form-grid");
-    const set = (key, value, optional = false) => {
-      setValue(profile, key, value, optional);
-      this.changed();
-    };
-    const id = input(profile.id, (value) => {
-      profile.id = value;
-      overview.querySelector("h2").textContent = value || "未命名";
-      this.changed({ list: true });
-    }, { name: "配置 ID", readOnly: references.length > 0 });
-    const kindsPicker = select(profile.kind,
-      (this.schemas.ai_kinds?.length ? this.schemas.ai_kinds : Object.keys(kinds)).map(
-        (kind) => [kind, kinds[kind] || kind],
-      ), (kind) => {
-        profile.kind = kind;
-        profile.provider = kind === "decision" ? "gemini-decisions" : "openai-compatible";
-        this.changed({ render: true });
-      });
-    kindsPicker.disabled = references.length > 0;
-    const currentProviders = profile.kind === "decision"
-      ? [["gemini-decisions", providers["gemini-decisions"]]]
-      : [["openai-compatible", providers["openai-compatible"]]];
-    if (!currentProviders.some(([id]) => id === profile.provider)) {
-      currentProviders.unshift([profile.provider, profile.provider]);
-    }
-    let apiField;
-    const updateApiField = () => {
-      const unused = profile.provider === "gemini-decisions";
-      apiField.querySelector("input").disabled = unused;
-      let hint = apiField.querySelector(".field-hint");
-      if (unused && !hint) {
-        hint = element("span", "field-hint", "此提供方不需要 API 地址。");
-        apiField.append(hint);
-      } else if (!unused) {
-        hint?.remove();
-      }
-    };
-    const provider = select(profile.provider, currentProviders, (value) => {
-      set("provider", value);
-      updateApiField();
-    });
-    let keySection = this.keySection(profile);
-    const key = input(profile.api_key_env, (value) => {
-      profile.api_key_env = value;
-      this.changed();
-    });
-    key.addEventListener("change", () => {
-      const updated = this.keySection(profile);
-      keySection.replaceWith(updated);
-      keySection = updated;
-    });
-    const path = `ai.configs.${this.selected.ai}`;
-    apiField = field("API 地址", input(profile.base_url, (value) => set("base_url", value, true),
-      { type: "text", placeholder: "https://example.com/v1" }),
-    { path: `${path}.base_url` });
+    const set = (key, value, optional = false) => { setValue(provider, key, value, optional); this.changed(); };
+    const path = `ai.providers.${this.selected.ai}`;
     body.append(
-      field("配置 ID", id, { path: `${path}.id`, hint: references.length ? "当前有动作引用此 ID。" : undefined }),
-      field("能力类型", kindsPicker, { path: `${path}.kind` }),
-      field("提供方", provider, { path: `${path}.provider` }),
-      field("模型", input(profile.model, (value) => set("model", value)), { path: `${path}.model` }),
-      apiField,
-      field("密钥引用名", key, {
-        path: `${path}.api_key_env`,
-        hint: "此引用名决定运行时读取哪把钥匙；下方「密钥」显示的正是该引用名对应钥匙的设置状态。",
-      }),
+      field("Provider ID", input(provider.id, (value) => { set("id", value); this.renderList(); },
+        { name: "Provider ID", readOnly: true }), { path: `${path}.id` }),
+      field("显示名称", input(provider.name, (value) => {
+        set("name", value); overview.querySelector("h2").textContent = value; this.renderList();
+      }, { name: "显示名称" }), { path: `${path}.name` }),
+      field("API 地址", input(provider.api_base, (value) => set("api_base", value, true), {
+        name: "API 地址", placeholder: this.catalog(provider)?.api_base || "https://example.com/v1",
+      }), { path: `${path}.api_base`, hint: provider.source === "builtin" ? "留空使用提供商默认地址" : undefined }),
     );
-    updateApiField();
-    block.append(overview, section("连接设置", body), keySection);
+    if (provider.source === "custom") {
+      body.append(field("API 协议", select(provider.protocol, protocols, (value) => set("protocol", value), "API 协议"), { path: `${path}.protocol` }));
+    }
+    const password = input(this.pendingSecrets.get(provider.id) || "", (value) => {
+      if (value) this.pendingSecrets.set(provider.id, value);
+      else this.pendingSecrets.delete(provider.id);
+      this.changed();
+    }, { type: "password", name: "API 密钥", autocomplete: "new-password",
+      placeholder: this.keyAvailable(provider) ? "已配置，留空不修改" : "输入 API 密钥" });
+    const env = this.catalog(provider)?.key_env || secretName(provider.id);
+    body.append(field("API 密钥", password, { wide: true,
+      hint: `保存时更新密钥；留空可使用环境变量 ${env}。${provider.legacy_api_key_env ? `原密钥引用 ${provider.legacy_api_key_env} 仍可使用。` : ""}` }));
+    block.append(overview, section("连接设置", body), this.modelSection(provider));
     if (references.length) {
       const list = element("ul", "section-body reference-list");
       for (const reference of references) {
@@ -729,34 +810,109 @@ export class VisualEditor {
         item.append(element("span", "", reference.workflow), element("code", "", reference.action));
         list.append(item);
       }
-      block.append(section("引用此配置的动作", list));
+      block.append(section("引用此提供商的动作", list));
     }
     return block;
   }
 
-  keySection(profile) {
-    const secret = element("div", "section-body secret-body");
-    const available = this.secrets.has(profile.api_key_env);
-    const isSet = this.secrets.get(profile.api_key_env);
-    const secretLabel = element("div", "secret-label");
-    secretLabel.append(element("code", "", profile.api_key_env || "未填写引用名"),
-      element("span", "badge", available ? (isSet ? "已设置" : "未设置") : "请先保存配置"));
-    secret.append(secretLabel);
-    if (available) {
-      const row = element("div", "secret-edit");
-      const reference = profile.api_key_env;
-      const password = input("", null, { type: "password", name: "新密钥", autocomplete: "new-password", placeholder: "输入新密钥" });
-      const submit = button(isSet ? "更换密钥" : "写入密钥", async () => {
-        const value = password.value;
-        if (!value) return;
-        if (await this.onSecret(reference, value)) password.value = "";
-      }, { glyph: "key" });
-      submit.disabled = true;
-      password.addEventListener("input", () => { submit.disabled = !password.value; });
-      row.append(password, submit);
-      secret.append(row);
-    }
-    return section("密钥", secret);
+  requiredModels(provider) {
+    return new Set(this.draft.workflows.flatMap((workflow) => workflow.actions || [])
+      .filter((action) => action.ai_config?.provider === provider.id).map((action) => action.ai_config.model));
+  }
+
+  modelSection(provider) {
+    const body = element("div", "section-body model-catalog");
+    const tools = element("div", "model-tools");
+    const status = element("p", "field-hint");
+    status.setAttribute("role", "status");
+    const fetch = button("获取可用模型", async () => {
+      fetch.disabled = true;
+      status.textContent = "正在获取模型…";
+      try {
+        const models = await this.onModels(provider, this.pendingSecrets.get(provider.id));
+        if (!this.draft.ai.providers.includes(provider)) return;
+        status.textContent = models.length ? `获取到 ${models.length} 个模型` : "服务未返回模型，可手动添加。";
+        if (models.length) this.chooseModels(provider, models);
+      } catch (error) {
+        status.textContent = error.details?.length
+          ? error.details.map((issue) => typeof issue === "string" ? issue : issue.msg || "连接设置无效").join("；")
+          : error.message || "无法获取模型，请手动添加。";
+      }
+      finally { fetch.disabled = this.busy; }
+    }, { glyph: "refresh" });
+    tools.append(fetch, button("添加模型", () => {
+      provider.models.push({ id: "", name: "" });
+      this.changed({ render: true });
+      this.form.querySelectorAll('[aria-label="模型 ID"]').item(provider.models.length - 1)?.focus();
+    }, { glyph: "plus" }));
+    const defaults = this.catalog(provider)?.default_models || [];
+    if (defaults.length) tools.append(button("恢复默认模型", () => {
+      const required = this.requiredModels(provider);
+      provider.models = [...defaults.map((model) => ({ ...model })), ...provider.models.filter((model) => required.has(model.id) && !defaults.some((entry) => entry.id === model.id))];
+      this.changed({ render: true });
+    }));
+    body.append(tools, status);
+    if (!provider.models.length) body.append(element("p", "empty-note", "还没有模型。获取可用模型，或手动添加模型 ID。"));
+    const required = this.requiredModels(provider);
+    provider.models.forEach((model, index) => {
+      const row = element("div", "model-row");
+      const path = `ai.providers.${this.selected.ai}.models.${index}`;
+      const remove = button(`删除模型 ${model.id}`, () => {
+        provider.models.splice(index, 1);
+        this.changed({ render: true });
+      }, { style: "icon", glyph: "trash", compact: true });
+      remove.disabled = required.has(model.id);
+      if (remove.disabled) remove.title = "此模型仍被动作引用";
+      row.append(
+        field("模型 ID", input(model.id, (value) => { model.id = value; this.changed(); }, { name: "模型 ID", readOnly: required.has(model.id) }), { path: `${path}.id` }),
+        field("显示名称", input(model.name, (value) => { setValue(model, "name", value, true); this.changed(); }, { name: "模型显示名称", placeholder: model.id }), { path: `${path}.name` }), remove,
+      );
+      body.append(row);
+    });
+    return section("模型目录", body);
+  }
+
+  chooseModels(provider, fetched) {
+    const dialog = modal("选择模型");
+    const models = new Map(fetched.map((model) => [model.id, model]));
+    for (const model of provider.models) if (model.id) models.set(model.id, model);
+    const selected = new Set(provider.models.map((model) => model.id));
+    const required = this.requiredModels(provider);
+    const tools = element("div", "model-tools");
+    const list = element("div", "model-options");
+    const count = element("p", "field-hint");
+    count.setAttribute("role", "status");
+    let search = "";
+    const filtered = () => [...models.values()].filter((model) => `${model.id} ${model.name || ""}`.toLowerCase().includes(search));
+    const render = () => {
+      list.replaceChildren();
+      count.textContent = `已选择 ${selected.size} / ${models.size} 个模型`;
+      for (const model of filtered()) {
+        const row = element("label", "model-option");
+        const check = element("input");
+        check.type = "checkbox";
+        check.checked = selected.has(model.id);
+        check.disabled = required.has(model.id);
+        check.addEventListener("change", () => {
+          if (check.checked) selected.add(model.id); else selected.delete(model.id);
+          count.textContent = `已选择 ${selected.size} / ${models.size} 个模型`;
+        });
+        const label = element("span");
+        label.append(element("strong", "", model.name || model.id), element("code", "", model.id));
+        row.append(check, label);
+        list.append(row);
+      }
+    };
+    tools.append(input("", (value) => { search = value.toLowerCase(); render(); }, { name: "搜索模型", placeholder: "搜索模型" }),
+      button("全选", () => { for (const model of filtered()) selected.add(model.id); render(); }),
+      button("取消选择", () => { for (const model of filtered()) if (!required.has(model.id)) selected.delete(model.id); render(); }));
+    dialog.append(tools, count, list, button("确认选择", () => {
+      provider.models = [...models.values()].filter((model) => selected.has(model.id));
+      dialog.close();
+      this.changed({ render: true });
+    }, { style: "primary" }));
+    render();
+    dialog.showModal();
   }
 
   showIssues(issues) {
