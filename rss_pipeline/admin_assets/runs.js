@@ -17,7 +17,7 @@ function control(text, handler) {
   return result;
 }
 
-export function runRecords(workflowId, request, onSelect = () => {}) {
+export function runRecords(workflowId, request, onSelect = () => {}, { persisted = true } = {}) {
   const panel = node("section", "panel section run-records");
   panel.setAttribute("aria-label", "运行记录");
   const head = node("div", "section-head");
@@ -146,6 +146,12 @@ export function runRecords(workflowId, request, onSelect = () => {}) {
       panel.setAttribute("aria-busy", "false");
     }
   }
-  void load(0);
+  if (persisted) void load(0);
+  else {
+    message.textContent = "保存工作流后可查看运行记录。";
+    refresh.disabled = previous.disabled = next.disabled = true;
+    pages.hidden = true;
+    panel.setAttribute("aria-busy", "false");
+  }
   return panel;
 }

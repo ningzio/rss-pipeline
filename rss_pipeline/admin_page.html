@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>配置管理 · RSS Pipeline</title>
-  <link rel="stylesheet" href="/admin/assets/admin.css?v=20261205.10">
-  <script type="module" src="/admin/assets/admin.js?v=20261205.10"></script>
+  <link rel="stylesheet" href="/admin/assets/admin.css?v=20261205.11">
+  <script type="module" src="/admin/assets/admin.js?v=20261205.11"></script>
 </head>
 <body>
   <header class="topbar">
@@ -23,6 +23,7 @@
   <main>
     <section id="sign-in" class="sign-in" aria-labelledby="sign-in-title">
       <div class="login-card">
+        <span class="login-emblem" data-icon="lock" aria-hidden="true"></span>
         <h1 id="sign-in-title">配置管理</h1>
         <p>输入管理令牌，解锁 RSS Pipeline 设置。</p>
         <form id="login-form">
@@ -38,12 +39,8 @@
     </section>
 
     <div id="workspace" class="workspace" hidden>
-      <div class="page-heading">
-        <h1>配置管理</h1>
-        <span id="config-status" class="config-status" role="status"></span>
-      </div>
       <div class="workspace-toolbar">
-        <nav class="tabs" role="tablist" aria-label="配置领域">
+        <nav class="tabs" role="tablist" aria-label="配置领域" aria-orientation="vertical">
           <button id="tab-workflows" type="button" role="tab" data-tab="workflows" aria-selected="true" aria-controls="structured-panel">
             <span data-icon="layers" aria-hidden="true"></span>工作流
           </button>
@@ -54,12 +51,18 @@
             <span data-icon="code" aria-hidden="true"></span>高级
           </button>
         </nav>
-        <div class="save-tools">
-          <button id="reload" class="button button-quiet" type="button">
-            <span data-icon="refresh" aria-hidden="true"></span><span>重新读取</span>
-          </button>
-          <button id="validate" class="button button-secondary" type="button">校验</button>
-          <button id="save" class="button button-primary" type="button" disabled>保存配置</button>
+        <div class="page-heading">
+          <h1 id="workspace-title">工作流</h1>
+          <div class="workspace-actions">
+            <span id="config-status" class="config-status" role="status"></span>
+            <div class="save-tools">
+              <button id="reload" class="button button-quiet" type="button">
+                <span data-icon="refresh" aria-hidden="true"></span><span>重新读取</span>
+              </button>
+              <button id="validate" class="button button-secondary" type="button">校验</button>
+              <button id="save" class="button button-primary" type="button" disabled>保存配置</button>
+            </div>
+          </div>
         </div>
       </div>
       <p id="restart-banner" class="banner" role="status" hidden>

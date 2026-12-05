@@ -1,110 +1,164 @@
-# Workflow action canvas
+# Admin UI redesign
 
-Implemented on `feature-action-canvas`, based on `9124111` (also the latest
-`origin/main`, confirmed with `git fetch origin` before implementation). No merge
-into `main`, deployment, or production/shared-staging data/config changes.
+Implemented on `feature-ui-redesign`, based on `1b65f64`, on December 5, 2026.
+Read the repository `AGENTS.md`, the complete task brief, and the installed
+`frontend-design/SKILL.md` before designing. The brief's design direction takes
+precedence over the old gray-only style guidance. No merge or deployment was
+performed; production and shared staging configuration/data were not accessed.
 
-## Changes
+## Design direction
 
-- Added a **流程** section before the existing workflow sections: one merged
-  **订阅来源** node, each action in chain order, and **RSS 输出**. Inline SVG
-  straight arrows connect them. Desktop chains scroll inside the panel; at
-  widths up to 660px they run vertically. Zero-action workflows show two nodes.
-- Added `admin_assets/canvas.js` using native DOM/SVG and the existing flat gray
-  styling. No framework or dependency was added. Names/descriptions reuse the
-  display registry; a shared formatter reads scalar parameter values/defaults
-  from action schemas and provider/model references from current configuration.
-  Full-text nodes use the registry's source-flag description; long rules remain
-  in the existing action forms.
-- Structure-mode source details show source IDs/URLs and full-text flags.
-  Clicking an action focuses, scrolls to, and highlights its existing edit card.
-  Parameter edits update the canvas immediately. No canvas editing, drag/drop,
-  ordering, or connection tools were introduced.
-- Expanding a history round selects it for the canvas. A timestamped status bar
-  and **退出** control identify the round. Source/action/output badges show its
-  recorded counts. Failed nodes use neutral dashed borders and the existing
-  bold failure-badge treatment; no extra status palette was added.
-- Node details show per-item original links, pass/filter/failure outcomes,
-  recorded probability/threshold, and failure reasons. Source details show HTTP
-  status, fetched count, and error; output details list published items. All
-  node detail lists initially show at most **50** records, with **显示更多**
-  adding 50 at a time.
-- Canvas selection shares the existing history detail promise. Node clicks and
-  reopening a loaded round make **no additional detail request**. History
-  disclosures, full details, keyboard toggling, refresh, pagination, and retry
-  remain available. Exit leaves disclosures open. Delayed responses cannot
-  override a newer selection, reenter run mode after exit, or affect another
-  workflow. Node clicks preserve focus and horizontal scroll position.
-- Text uses DOM text nodes; article links allow only HTTP(S), with
-  `noopener noreferrer`. Anonymous sources are matched to current URLs using
-  the same SHA-256 key as `SourceConfig`; removed sources retain their recorded
-  key instead of receiving another source's name.
-- Run records have no historical configuration snapshot. The UI explicitly
-  labels parameters as **current configuration**; recorded action positions/types
-  absent from the current chain remain visible as historical nodes. Configured
-  steps with no audit show execution zero. Running rounds are marked as recorded
-  snapshots; refresh history and reopen to update them.
-- **No backend API, storage, migration, scheduler, or pipeline changes.** Existing
-  source results, `new_count`, item `state`, and indexed action audits suffice.
-  Updated README and bumped HTML/CSS/JS/module references consistently to
-  **`20261205.10`**.
+**Feed operations workspace:** make the source → action chain → RSS output the
+visual center of the product, with a quiet index for switching workflows and a
+persistent rail for switching configuration domains. This replaces the old
+centered form and horizontal top tabs with an application shell that gives
+navigation, editing, and execution evidence distinct levels of hierarchy.
 
-## Count definitions
+The compact design plan used these core tokens:
 
-- **抓取**: sum of `sources[].item_count`, before source/item deduplication. A 304,
-  failed HTTP fetch, or source error contributes zero.
-- **新增**: existing round `new_count`, counting new database inserts, including
-  first-success baseline items that intentionally bypass actions.
-- **执行**: distinct `entry_id` values with an audit matching both `action_index`
-  and action type. Repeated action types at different positions are independent.
-- **过滤**: distinct items at that step with `outcome='dropped'`, the actual stored
-  filter outcome. The view also recognizes the `filtered` spelling.
-- **失败**: distinct items at that step with `outcome='failed'` or `'interrupted'`,
-  consistent with existing round failure semantics. Zero filter/failure badges
-  are omitted; execution zero stays visible.
-- **发布**: count of the selected round's items with recorded `state='published'`.
-  This includes items finishing the chain after failures, resumed items completed
-  this round, zero-action items, and intentional first-success direct publication.
-  Filtered/pending items and previously published duplicates do not count. This
-  is neither `new_count-filtered_count` nor the current RSS retention total.
+| Role | Value |
+| --- | --- |
+| Workspace canvas | `#F5F7FB` |
+| Surface | `#FFFFFF` |
+| Primary ink | `#20293C` |
+| Secondary text | `#69758C` |
+| Navigation/action accent | `#5148D7` |
+| Structural edge | `#DCE2ED` |
+
+Aptos / Segoe UI Variable / Segoe UI form the Latin UI stack; PingFang SC,
+Microsoft YaHei and Noto Sans CJK SC provide local Chinese fallbacks. Headings
+use a deliberate 23–26 px scale, section labels 14 px, controls 13 px on desktop,
+and readable 16 px text inputs on mobile. Numbers use tabular alignment; IDs,
+URLs, numeric inputs and YAML use the local monospace stack. No remote fonts,
+assets or font downloads are required.
+
+Layout alternatives were a denser version of the previous top-tab form and a
+persistent product rail. The rail was selected to separate global navigation
+from the source/action/feed sequence:
+
+```text
+Desktop: [product rail] [workflow/provider index] [overview + canvas + forms]
+Mobile:  [brand + lock]
+         [heading + save tools + horizontal navigation]
+         [two-column index]
+         [overview + vertical canvas + single-column forms]
+```
+
+The review against the brief removed decorative metrics, promotional labels,
+and uniform shadows on every panel. The canvas is the one emphasized surface:
+a subtle drafting grid, connected nodes, and a clear run-mode selection state.
+Controls have 7–8 px corners, panels 12 px, and dialogs 16 px; elevation is
+reserved chiefly for dialogs and sign-in. Indigo denotes interaction/selection;
+green, amber and red distinguish recorded outcomes, always alongside text.
+Spacing follows a 4 px rhythm with 16–20 px form padding and 20–28 px section
+separation. One complete light theme is used even under an OS dark preference.
+
+## Changed files
+
+| File | Change |
+| --- | --- |
+| `rss_pipeline/admin_page.html` | Application header/navigation/save-tool structure, active-domain heading, sign-in emblem, asset version bump. Existing functional Chinese copy is retained. |
+| `rss_pipeline/admin_assets/admin.css` | Complete light-theme component system: shell, index, forms, sources, ordered actions, output, history rows, canvas/run overlay/node details, provider/model dialogs, YAML, sign-in, responsive layout, focus/hover/disabled/invalid states and reduced-motion support. |
+| `rss_pipeline/admin_assets/admin.js` | Active heading and authenticated shell state; vertical/horizontal tab orientation and keyboard arrows; guard feed-URL lookups for unsaved workflows. Existing save/auth/ETag/secrets flows remain in place. |
+| `rss_pipeline/admin_assets/visual.js` | Reuse existing SVG icons in section headings; remember saved workflow IDs for draft handling; forward saved state to feed/history views; versioned module references. |
+| `rss_pipeline/admin_assets/runs.js` | For an unsaved workflow, show the existing save-first message and disabled history controls instead of sending a request that must return 404. After save, normal history loading resumes. |
+| `tests/browser_ui_redesign.py` | Reproducible real-Chromium walkthrough and full-page screenshot archive using a temporary local fixture app. |
+| `REPORT.md` | This completion report replaces the previous task's report. |
+
+All HTML and module asset references now use **`?v=20261205.11`**. The stack is
+still native HTML/CSS/JS: no framework, runtime dependency, build step or backend
+code/API/schema change. `canvas.js` was not rewritten; its existing interaction
+and audit-count behavior receives the shared CSS treatment.
+
+The only incidental behavior adjustment is the frontend draft guard. The broader
+walkthrough discovered that creating an unsaved workflow generated two handled
+404s in the console (feed URL and history). Using the last loaded/saved IDs avoids
+those requests, keeps the existing save-first copy, and re-enables the original
+endpoints immediately after saving. This is covered by the new browser test.
 
 ## Verification
 
-- `.venv/bin/pytest -q`: **150 passed, 1 failed**. The only failure is the
-  documented pre-existing
-  `tests/test_pipeline.py::test_rss_output_carries_workflow_ttl` (its redacted
-  fixture URL token returns 404). The test was not changed or investigated.
+- `.venv/bin/pytest -q`: **150 passed, 1 failed**, in 10.62 seconds. The only
+  failure is the documented, pre-existing
+  `tests/test_pipeline.py::test_rss_output_carries_workflow_ttl`. It was not
+  modified or investigated. Full log:
+  `/home/ubuntu/agent/ux/redesign-pytest.log`.
 - `.venv/bin/ruff check rss_pipeline tests`: **passed**.
 - `git diff --check`: **passed**.
-- Added the reproducible browser regression harness
-  `~/agent/browser-venv/bin/python tests/browser_action_canvas.py`. It creates a
-  temporary local config/data directory and ephemeral loopback port, stubs all
-  source and AI calls, and shuts down/removes temporary state on completion.
-  It never deploys or contacts real sources/providers. Committed fixtures use
-  example endpoints and a fixture admin token, with no real config or keys.
-- Real **Chromium 159.0.8154.6**, Playwright, **1440×1100** and **390×844**:
-  **passed at both widths**, zero JavaScript/page-console errors, no page
-  horizontal overflow. Rendered desktop/mobile screenshots were inspected.
-- Mixed fixture: an already-published duplicate, three new processed items
-  (one filtered; one summary timeout that still publishes), one first-success
-  baseline item, an HTTP 503 source, and an anonymous 304 source. Assertions verify
-  **5 fetched / 4 new / 3 published**, filter **3 executed / 1 filtered**,
-  summary **2 executed / 1 failed**, and repeated filter **2 executed**. All
-  seven action audits and four new items remain visible in history.
-- Further assertions cover source identities/status/errors; scores and failure
-  reasons; current parameter/default updates; edit-card navigation/focus; repeated
-  action step isolation; safe untrusted titles and JavaScript-URL rejection;
-  empty rounds; zero-action publication; 55-item action/output pagination;
-  60-source pagination; 12-action horizontal/vertical layout; historical steps;
-  cached reselection; exit/out-of-order races; workflow switching during a pending
-  request; failure/retry through history; history paging/refresh/keyboard
-  disclosure toggling; and output-node visibility.
-- Local ignored evidence: `.venv/action-canvas-check/browser-results.json`,
-  `server.log`, `canvas-run-{1440,390}.png`, `canvas-long-{1440,390}.png`.
-  Browser tests run separately from pytest because Playwright is supplied by
-  the server browser venv, not a project dependency.
+- `~/agent/browser-venv/bin/python tests/browser_ui_redesign.py`: **passed** in
+  real **Chromium 159.0.8154.6**, at **1440×1100** and **390×844**. At both widths:
+  **zero JavaScript/page-console errors, zero external requests, no page or
+  visible form/panel overflow**. Screenshots were visually inspected for layout,
+  hierarchy, clipping and mobile dialog fit.
+- Additional responsive checks at **760, 820, 1024 and 1280 px** passed without
+  page overflow, including navigation orientation changes.
+- Walkthrough exercises remembered-token restoration after reload, lock clearing
+  remembered credentials, keyboard arrows/Home and visible focus, light theme
+  under dark OS preference, and reduced-motion settings.
+- Workflow coverage: create/save/delete; source add/remove; action add/reorder/
+  remove; draft preservation across tabs; validate; structured hot-save notice;
+  output URL availability and the browser's select-for-copy fallback; draft
+  save-first states followed by live URL/history after save; empty draft state.
+- Provider coverage: builtin/custom add dialog; custom provider creation; actual
+  admin model-catalog endpoint with a stubbed upstream; search/select/confirm;
+  manual model add/remove; provider save/delete; referenced-provider protection.
+  Saving a fixture key clears its input, reports configured status and does not
+  expose the key through config, YAML or secret-status API responses.
+- Advanced coverage: YAML rendering/line numbers, edit/save/hot apply, reload,
+  and structured view reflecting YAML changes. Secret management remains in the
+  existing AI-provider forms; the advanced page retains the existing redacted
+  YAML editor and environment-reference behavior.
+- `~/agent/browser-venv/bin/python tests/browser_action_canvas.py --artifacts
+  /home/ubuntu/agent/ux/redesign-shots/canvas-regression`: **passed again after
+  the final CSS/JS changes**, at both widths, with zero JavaScript errors and
+  no page overflow. Covers structure/run modes, node details, recorded counts,
+  historical steps, zero actions, long-chain horizontal/vertical layout,
+  50-item pagination, safe untrusted text/links, cached reselection, out-of-order
+  requests, exit/switch races, history pagination/refresh and failure/retry.
 
-The supplied brief itself ends mid-sentence with a literal
-`...[truncated 390 chars]`. All available text was read; the stated verification
-and exit/switching/history regressions were covered. Existing optional-SOCKS,
-deprecation, and root-owned pytest-cache permission warnings remain unchanged.
+Both browser harnesses launch an ephemeral loopback port with a temporary
+config/SQLite directory, stub RSS/AI calls, and terminate the local subprocess
+and remove temporary state when finished. The new harness additionally stubs
+model discovery and uses explicitly fake environment/stored keys. No live
+provider/source calls, production files, deployment commands or real keys were
+used. Browser tooling comes from the existing server browser venv and was not
+added as a project dependency.
+
+Machine-readable evidence:
+
+- `/home/ubuntu/agent/ux/redesign-shots/ui-results.json`
+- `/home/ubuntu/agent/ux/redesign-shots/canvas-regression/browser-results.json`
+- `/home/ubuntu/agent/ux/redesign-ui.log`
+- `/home/ubuntu/agent/ux/redesign-canvas.log`
+
+## Full-page PNG archive
+
+All requested review screens are archived outside the repo, with English names.
+The workflow list is the existing index/detail split view; no new list-only
+route was introduced.
+
+| Screen | Desktop path | Mobile path |
+| --- | --- | --- |
+| Sign-in | `/home/ubuntu/agent/ux/redesign-shots/sign-in-1440.png` | `/home/ubuntu/agent/ux/redesign-shots/sign-in-390.png` |
+| Workflow list/index | `/home/ubuntu/agent/ux/redesign-shots/workflows-1440.png` | `/home/ubuntu/agent/ux/redesign-shots/workflows-390.png` |
+| Workflow structure canvas + source details | `/home/ubuntu/agent/ux/redesign-shots/workflow-structure-1440.png` | `/home/ubuntu/agent/ux/redesign-shots/workflow-structure-390.png` |
+| Run overlay + selected summary-node details | `/home/ubuntu/agent/ux/redesign-shots/workflow-run-1440.png` | `/home/ubuntu/agent/ux/redesign-shots/workflow-run-390.png` |
+| AI configuration / write-only key form | `/home/ubuntu/agent/ux/redesign-shots/ai-1440.png` | `/home/ubuntu/agent/ux/redesign-shots/ai-390.png` |
+| Add-provider dialog | `/home/ubuntu/agent/ux/redesign-shots/provider-dialog-1440.png` | `/home/ubuntu/agent/ux/redesign-shots/provider-dialog-390.png` |
+| Model chooser | `/home/ubuntu/agent/ux/redesign-shots/model-dialog-1440.png` | `/home/ubuntu/agent/ux/redesign-shots/model-dialog-390.png` |
+| Advanced / YAML | `/home/ubuntu/agent/ux/redesign-shots/advanced-1440.png` | `/home/ubuntu/agent/ux/redesign-shots/advanced-390.png` |
+| Empty workflow draft | `/home/ubuntu/agent/ux/redesign-shots/empty-workflows-1440.png` | `/home/ubuntu/agent/ux/redesign-shots/empty-workflows-390.png` |
+
+Additional canvas regression screenshots are in
+`/home/ubuntu/agent/ux/redesign-shots/canvas-regression/`.
+
+## Known remaining issues / limits
+
+- The single known TTL unit-test failure remains, as instructed.
+- Existing optional PySocks, telemetry deprecation and root-owned pytest-cache
+  warnings remain unchanged.
+- No new UI defects were found in the required Chromium walkthrough. Browser
+  validation was local fixture validation, not a production deployment or a
+  cross-browser certification. Long action chains intentionally scroll within
+  the desktop canvas and stack vertically on narrow screens; YAML and URL
+  inputs retain their native internal scrolling.

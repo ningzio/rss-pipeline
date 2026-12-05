@@ -1,5 +1,5 @@
-import { runRecords } from "./runs.js?v=20261205.10";
-import { actionCanvas } from "./canvas.js?v=20261205.10";
+import { runRecords } from "./runs.js?v=20261205.11";
+import { actionCanvas } from "./canvas.js?v=20261205.11";
 
 const svgNamespace = "http://www.w3.org/2000/svg";
 const paths = {
@@ -144,7 +144,11 @@ function field(title, control, { wide = false, hint, path } = {}) {
 function section(title, body, action) {
   const panel = element("section", "panel section");
   const head = element("div", "section-head");
-  head.append(element("h3", "", title));
+  const heading = element("h3");
+  const glyphs = { "基本信息": "file", "订阅来源": "rss", "处理动作": "layers", "RSS 输出": "rss", "连接设置": "cpu", "模型目录": "layers", "引用此提供商的动作": "route" };
+  if (glyphs[title]) heading.append(icon(glyphs[title]));
+  heading.append(document.createTextNode(title));
+  head.append(heading);
   if (action) head.append(action);
   panel.append(head, body);
   return panel;
@@ -235,6 +239,7 @@ export class VisualEditor {
     this.pendingSecrets = new Map();
     this.providerStatus = new Map();
     this.selected = { workflow: 0, ai: 0 };
+    this.savedWorkflowIds = new Set();
     this.draft = { workflows: [], ai: { providers: [] } };
     this.schemas = { actions: {}, ai_providers: [] };
     this.secrets = new Map();
@@ -249,6 +254,7 @@ export class VisualEditor {
       ai: this.draft.ai.providers[this.selected.ai]?.id,
     };
     this.draft = draft;
+    this.savedWorkflowIds = new Set(draft.workflows.map((workflow) => workflow.id));
     this.pendingSecrets.clear();
     for (const [domain, choices] of [["workflow", draft.workflows], ["ai", draft.ai.providers]]) {
       const match = choices.findIndex((item) => item.id === ids[domain]);
@@ -492,9 +498,10 @@ export class VisualEditor {
         this.sources(workflow),
         this.actions(workflow),
         this.output(workflow),
-        runRecords(workflow.id, this.onRuns, (run, detail) => canvas.selectRun(run, detail)),
+        runRecords(workflow.id, this.onRuns, (run, detail) => canvas.selectRun(run, detail),
+          { persisted: this.savedWorkflowIds.has(workflow.id) }),
       );
-      this.onNavigate(workflow.id);
+      this.onNavigate(workflow.id, this.savedWorkflowIds.has(workflow.id));
     }
   }
 

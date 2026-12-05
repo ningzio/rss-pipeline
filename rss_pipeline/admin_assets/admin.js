@@ -1,4 +1,4 @@
-import { icon, VisualEditor } from "./visual.js?v=20261205.10";
+import { icon, VisualEditor } from "./visual.js?v=20261205.11";
 
 const configURL = "/admin/api/config";
 const schemaURL = "/admin/api/schema";
@@ -53,7 +53,7 @@ const visual = new VisualEditor({
     notice.hidden = true;
     updateControls();
   },
-  onNavigate: (workflowId) => {
+  onNavigate: (workflowId, persisted = true) => {
     if (structuredDirty || yamlDirty()) showNotice("有未保存的更改，草稿已保留。");
     if (!workflowId) return;
     const address = structuredPanel.querySelector('[aria-label="完整订阅地址"]');
@@ -61,6 +61,11 @@ const visual = new VisualEditor({
     if (!address || !status) return;
     address.dataset.workflowId = workflowId;
     address.value = "";
+    if (!persisted) {
+      address.placeholder = "保存并重启后可获取订阅地址";
+      status.textContent = "";
+      return;
+    }
     address.placeholder = "正在获取订阅地址…";
     status.textContent = "";
     request(`/admin/api/workflows/${encodeURIComponent(workflowId)}/feed-url`)
@@ -226,6 +231,7 @@ async function refreshSecrets() {
 
 function setTab(tab) {
   activeTab = tab;
+  byId("workspace-title").textContent = { workflows: "工作流", ai: "AI 配置", yaml: "高级" }[tab];
   for (const control of tabs) {
     const selected = control.dataset.tab === tab;
     control.setAttribute("aria-selected", String(selected));
@@ -287,7 +293,7 @@ function navigate(tab) {
 for (const [index, tab] of tabs.entries()) {
   tab.addEventListener("click", () => navigate(tab.dataset.tab));
   tab.addEventListener("keydown", (event) => {
-    const directions = { ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 };
+    const directions = { ArrowRight: (index + 1) % tabs.length, ArrowDown: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length, ArrowUp: (index + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 };
     if (!Object.hasOwn(directions, event.key)) return;
     event.preventDefault();
     navigate(tabs[directions[event.key]].dataset.tab);
@@ -326,6 +332,7 @@ async function unlock(credential, { remember = false, restoring = false } = {}) 
       showNotice("此浏览器无法记住管理令牌，刷新后请重新输入。");
     }
     tokenField.value = "";
+    document.body.dataset.auth = "unlocked";
     signIn.hidden = true;
     workspace.hidden = false;
     lock.hidden = false;
@@ -368,6 +375,7 @@ lock.addEventListener("click", () => {
   visual.load({ workflows: [], ai: { providers: [] } });
   visual.setSecrets([]);
   setTab("workflows");
+  delete document.body.dataset.auth;
   workspace.hidden = true;
   lock.hidden = true;
   signIn.hidden = false;
@@ -448,6 +456,13 @@ window.addEventListener("beforeunload", (event) => {
   event.preventDefault();
   event.returnValue = "";
 });
+
+const mobileNavigation = matchMedia("(max-width: 760px)");
+function updateNavigationOrientation() {
+  workspace.querySelector(".tabs").setAttribute("aria-orientation", mobileNavigation.matches ? "horizontal" : "vertical");
+}
+mobileNavigation.addEventListener("change", updateNavigationOrientation);
+updateNavigationOrientation();
 
 const rememberedToken = readRememberedToken();
 if (rememberedToken) void unlock(rememberedToken, { remember: true, restoring: true });
