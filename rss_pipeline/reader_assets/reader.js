@@ -9,6 +9,7 @@ const ALLOWED_TAGS = new Set([
 const DROP_CONTENT = new Set(["iframe", "object", "script", "style", "svg", "template"]);
 
 const $ = (id) => document.getElementById(id);
+const desktop = window.matchMedia("(min-width: 1024px)");
 const state = {
   feeds: [],
   entries: [],
@@ -212,15 +213,46 @@ function renderTimeline() {
   $("empty-copy").textContent = state.failures && state.entries.length === 0
     ? "请稍后刷新；受保护的订阅无法从公开阅读页读取。"
     : "刷新订阅后，新文章会显示在这里。";
+  updateArticleNavigation();
+}
+
+function updateEntryState(button, entry) {
+  const read = isRead(entry);
+  button.classList.toggle("read", read);
+  button.classList.toggle("unread", !read);
+  button.setAttribute("aria-label", (read ? "已读：" : "未读：") + sourceLabel(entry) + "，" + entry.title);
+  if (state.activeArticle?.key === entry.key) button.setAttribute("aria-current", "true");
+  else button.removeAttribute("aria-current");
+}
+
+function updateReadState() {
+  // Keep list nodes, focus and scroll position intact while switching articles.
+  const entriesByKey = new Map(state.entries.map((entry) => [entry.key, entry]));
+  for (const button of $("article-list").children) {
+    const entry = entriesByKey.get(button.dataset.entry);
+    if (entry) updateEntryState(button, entry);
+  }
+  for (const tab of $("feed-filters").children) {
+    const entries = tab.dataset.feed === "*" ? state.entries
+      : state.entries.filter((entry) => entry.workflowId === tab.dataset.feed);
+    const unread = unreadCount(entries);
+    const count = tab.querySelector(".filter-count");
+    count.textContent = String(unread);
+    count.setAttribute("aria-label", unread + " 篇未读");
+    count.classList.toggle("has-unread", unread > 0);
+  }
+  const unread = unreadCount(filteredEntries());
+  $("unread-summary").textContent = unread + " 篇未读";
+  $("mark-workflow-read").hidden = state.activeFeed === "*" || unread === 0;
+  updateArticleNavigation();
 }
 
 function renderEntry(entry) {
   const button = document.createElement("button");
-  const read = isRead(entry);
   button.type = "button";
-  button.className = "entry " + (read ? "read" : "unread");
+  button.className = "entry";
   button.dataset.entry = entry.key;
-  button.setAttribute("aria-label", (read ? "已读：" : "未读：") + sourceLabel(entry) + "，" + entry.title);
+  updateEntryState(button, entry);
 
   const source = document.createElement("span");
   source.className = "entry-source";
@@ -277,19 +309,37 @@ function showArticle(entry) {
     original.removeAttribute("href");
     original.hidden = true;
   }
-  $("timeline-view").hidden = true;
-  $("article-view").hidden = false;
+  syncViews();
   document.title = entry.title + " · RSS 阅读";
-  renderTimeline();
-  window.scrollTo(0, 0);
+  updateReadState();
+  $("article-view").scrollTop = 0;
+  if (!desktop.matches) window.scrollTo(0, 0);
+}
+
+function syncViews() {
+  $("timeline-view").hidden = !desktop.matches && Boolean(state.activeArticle);
+  $("article-view").hidden = !state.activeArticle;
+  $("detail-empty").hidden = !desktop.matches || Boolean(state.activeArticle);
+}
+
+function updateArticleNavigation() {
+  const entries = filteredEntries();
+  const index = entries.findIndex((entry) => entry.key === state.activeArticle?.key);
+  $("previous-article").disabled = index <= 0;
+  $("next-article").disabled = index < 0 || index >= entries.length - 1;
+}
+
+function switchArticle(offset) {
+  const entries = filteredEntries();
+  const index = entries.findIndex((entry) => entry.key === state.activeArticle?.key);
+  if (index >= 0 && entries[index + offset]) openEntry(entries[index + offset]);
 }
 
 function showTimeline() {
   state.activeArticle = null;
-  $("article-view").hidden = true;
-  $("timeline-view").hidden = false;
+  syncViews();
   document.title = "阅读 · RSS Pipeline";
-  renderTimeline();
+  updateReadState();
 }
 
 function routeFromHash() {
@@ -303,7 +353,8 @@ function routeFromHash() {
 }
 
 function openEntry(entry) {
-  window.history.pushState({ entry: entry.key }, "", "#entry=" + encodeURIComponent(entry.key));
+  const method = desktop.matches ? "replaceState" : "pushState";
+  window.history[method]({ entry: entry.key, readerBack: !desktop.matches }, "", "#entry=" + encodeURIComponent(entry.key));
   showArticle(entry);
 }
 
@@ -356,7 +407,12 @@ $("feed-filters").addEventListener("click", (event) => {
   const tab = event.target.closest("[data-feed]");
   if (!tab) return;
   state.activeFeed = tab.dataset.feed;
+  if (state.activeArticle && !filteredEntries().some((entry) => entry.key === state.activeArticle.key)) {
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    showTimeline();
+  }
   renderTimeline();
+  $("timeline-scroll").scrollTop = 0;
 });
 
 $("article-list").addEventListener("click", (event) => {
@@ -369,11 +425,11 @@ $("article-list").addEventListener("click", (event) => {
 $("mark-workflow-read").addEventListener("click", () => {
   if (state.activeFeed === "*") return;
   for (const entry of state.entries) if (entry.workflowId === state.activeFeed) markRead(entry);
-  renderTimeline();
+  updateReadState();
 });
 
 $("back-to-list").addEventListener("click", () => {
-  if (window.location.hash.startsWith("#entry=") && window.history.state?.entry) {
+  if (window.location.hash.startsWith("#entry=") && window.history.state?.readerBack) {
     window.history.back();
   } else {
     window.history.replaceState(null, "", window.location.pathname + window.location.search);
@@ -382,11 +438,25 @@ $("back-to-list").addEventListener("click", () => {
 });
 
 $("refresh").addEventListener("click", refreshFeeds);
+$("previous-article").addEventListener("click", () => switchArticle(-1));
+$("next-article").addEventListener("click", () => switchArticle(1));
+document.addEventListener("keydown", (event) => {
+  if (!desktop.matches || !state.activeArticle || event.defaultPrevented
+      || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+      || event.target.closest("input, textarea, select, [contenteditable], [role='textbox']")) return;
+  const offset = event.key === "j" ? 1 : event.key === "k" ? -1 : 0;
+  if (offset) {
+    event.preventDefault();
+    switchArticle(offset);
+  }
+});
+desktop.addEventListener("change", syncViews);
 window.addEventListener("popstate", routeFromHash);
 window.addEventListener("hashchange", routeFromHash);
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261206.7", { scope: "/reader" }).catch(() => {}));
 }
 
+syncViews();
 refreshFeeds();

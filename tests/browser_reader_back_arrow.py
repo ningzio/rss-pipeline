@@ -62,7 +62,8 @@ def check_browser(base, artifacts):
     results = []
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
-        for width, height in ((1440, 1000), (390, 844)):
+        # The back button belongs to single-pane layouts (desktop uses two panes).
+        for width, height in ((1023, 1000), (390, 844)):
             for color_scheme in ("light", "dark"):
                 context = browser.new_context(
                     viewport={"width": width, "height": height},

@@ -10,11 +10,11 @@
   <meta name="apple-mobile-web-app-title" content="RSS 阅读">
   <meta name="description" content="阅读 RSS Pipeline 发布的文章。">
   <title>阅读 · RSS Pipeline</title>
-  <link rel="manifest" href="/reader/manifest.webmanifest">
-  <link rel="apple-touch-icon" href="/reader/assets/icon-180.png?v=20261206.6">
-  <link rel="icon" href="/reader/assets/icon.svg?v=20261206.6" type="image/svg+xml">
-  <link rel="stylesheet" href="/reader/assets/reader.css?v=20261206.6">
-  <script type="module" src="/reader/assets/reader.js?v=20261206.6"></script>
+  <link rel="manifest" href="/reader/manifest.webmanifest?v=20261206.7">
+  <link rel="apple-touch-icon" href="/reader/assets/icon-180.png?v=20261206.7">
+  <link rel="icon" href="/reader/assets/icon.svg?v=20261206.7" type="image/svg+xml">
+  <link rel="stylesheet" href="/reader/assets/reader.css?v=20261206.7">
+  <script type="module" src="/reader/assets/reader.js?v=20261206.7"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -51,12 +51,19 @@
           <button id="mark-workflow-read" class="text-button" type="button" hidden>将此工作流全部标为已读</button>
         </div>
 
-        <div id="article-list" class="article-list" aria-live="polite" aria-busy="true"></div>
-        <div id="empty-state" class="empty-state" hidden>
-          <span class="empty-mark" aria-hidden="true">✓</span>
-          <h2 id="empty-title">暂时没有文章</h2>
-          <p id="empty-copy">刷新订阅后，新文章会显示在这里。</p>
+        <div id="timeline-scroll" class="timeline-scroll" tabindex="0" aria-label="文章列表">
+          <div id="article-list" class="article-list" aria-live="polite" aria-busy="true"></div>
+          <div id="empty-state" class="empty-state" hidden>
+            <span class="empty-mark" aria-hidden="true">✓</span>
+            <h2 id="empty-title">暂时没有文章</h2>
+            <p id="empty-copy">刷新订阅后，新文章会显示在这里。</p>
+          </div>
         </div>
+      </section>
+
+      <section id="detail-empty" class="detail-empty" aria-label="文章阅读区" hidden>
+        <h2>选择一篇文章</h2>
+        <p>从左侧列表打开文章，在这里接着读。</p>
       </section>
 
       <section id="article-view" class="article-view" aria-labelledby="article-title" hidden>
@@ -65,6 +72,10 @@
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12.5 4.5-5.5 5.5 5.5 5.5M7.2 10h9"/></svg>
             <span>返回列表</span>
           </button>
+          <div class="article-switcher" role="group" aria-label="切换文章">
+            <button id="previous-article" class="back-button" type="button" aria-keyshortcuts="k" title="上一篇（k）" disabled>上一篇</button>
+            <button id="next-article" class="back-button" type="button" aria-keyshortcuts="j" title="下一篇（j）" disabled>下一篇</button>
+          </div>
           <a id="original-link" class="original-link" href="#" target="_blank" rel="noopener noreferrer" hidden>看原文</a>
         </div>
         <article class="reading-paper">

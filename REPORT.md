@@ -1,68 +1,103 @@
-# Reader「返回列表」箭头修复报告
+# Reader 双栏布局与文章切换报告
 
-日期：2026-12-06。分支：`feature-reader-back-arrow`，基于任务开始时的 `2e1a686`。
+日期：2026-12-06。分支：`feature-reader-two-pane`。基线：`origin/main` 的 `c900f26`（返回箭头修复）。任务开始时 harness 已处于该分支，工作区干净；拉取 `origin/main` 后确认分支与它完全一致，再开始修改。
 
-## 修改文件与原因
+## 改动
 
-| 文件 | 改动说明 |
+- **桌面 ≥1024px**：占满可用宽度的 master-detail 布局；左栏固定 400px，工作流筛选与未读计数保留在顶部，文章列表独立滚动；右栏正文独立滚动并居中。1440px 下正文实际宽度为 778px，阅读纸张外宽上限 860px。
+- 首次进入右栏显示选择文章的提示，不自动打开文章或消耗未读数。点击列表在原文档内更新正文，保留左侧实际 DOM 节点、焦点和滚动位置；使用 `aria-current` 和主题色背景高亮当前篇。
+- 沿用现有 localStorage key 和已读逻辑，打开即标记已读，条目状态、总未读数和各工作流未读数即时更新；刷新后保持已读状态并恢复深链接文章。
+- 右栏提供「上一篇 / 下一篇」，严格按当前筛选后的列表顺序切换，到边界禁用对应按钮。桌面支持 `j` 下一篇、`k` 上一篇，编辑输入框时不触发；方向键保持浏览器的滚动行为。
+- 桌面用 History API 的 `replaceState` 更新文章 hash 深链接，无整页请求，也不因逐篇阅读累积历史条目。手机继续用 `pushState`，保留「列表 → 文章 → 返回列表」及浏览器前进/后退；直接打开文章链接也能返回列表。另设历史标记处理桌面缩窄到手机后的返回兜底。
+- 工作流切换后，若当前文章不在新列表里，右栏显示选择提示；批量已读、刷新、空列表和受保护订阅跳过逻辑保留。窗口跨越 1024px 断点时即时切换布局。
+- 保留现有安全净化、原文链接、AI 翻译/AI 摘要顺序与标签、系统深色主题、PWA 与公开阅读站权限边界。原有返回 SVG 路径和方向未修改。
+
+## 文件
+
+| 文件 | 内容 |
 | --- | --- |
-| `rss_pipeline/reader_assets/reader.css` | 删除 `.back-button svg { transform: rotate(180deg); }`。按钮原有 SVG 本来就向左，是这条旋转规则使其显示成向右；删除后恢复 ←。保留 SVG 路径、描边、颜色、按钮样式、尺寸及间距。 |
-| `rss_pipeline/reader_page.html` | Reader 的 CSS、JS 和图标 URL 统一从 `?v=20261206.5` 升到 `?v=20261206.6`，沿用现有版本格式。 |
-| `rss_pipeline/reader_assets/sw.js` | 应用壳缓存名升级到 `rss-reader-shell-20261206.6`，预缓存资源 URL 同步升级。保留现有激活时删除旧 reader 缓存的逻辑，防止旧 PWA 应用壳继续引用旧 CSS。 |
-| `rss_pipeline/reader_assets/manifest.webmanifest` | 图标 URL 同步到 `20261206.6`，与页面和预缓存清单保持一致；图标内容没有修改。 |
-| `tests/test_pipeline.py` | 扩展现有 reader 路由测试：验证页面资源、manifest 图标和 service worker 缓存版本一致，全部资源可访问并保留 `Cache-Control: no-store`。 |
-| `tests/browser_reader_back_arrow.py` | 新增可重复执行的 Chromium 回归检查和临时夹具服务器。按 SVG 最终屏幕坐标判断箭头方向，覆盖桌面/手机、浅色/深色、应用内返回和直接访问文章 URL 后返回。 |
-| `REPORT.md` | 覆盖为本次改动、逐项方向核查及验证结果。 |
+| `rss_pipeline/reader_page.html` | 列表滚动容器、右栏占位、前后篇按钮；现有筛选与已读控件仍在左栏；资源引用升级。 |
+| `rss_pipeline/reader_assets/reader.css` | 1024px 双栏断点、独立滚动、正文宽度和当前条目高亮；窄屏继续沿用原有布局。 |
+| `rss_pipeline/reader_assets/reader.js` | 响应式视图状态、原地更新已读/选中态、筛选顺序导航、j/k、桌面/手机 History API 分流。 |
+| `rss_pipeline/reader_assets/sw.js` | 缓存名及预缓存 URL 升级；保留旧 reader 缓存清理和不缓存订阅数据的逻辑。 |
+| `rss_pipeline/reader_assets/manifest.webmanifest` | 图标 URL 同步升级。 |
+| `tests/test_pipeline.py` | 扩展公开阅读站/PWA 测试，验证页面、manifest、图标、SW 注册、预缓存版本完全一致，旧版本不再被引用。 |
+| `tests/browser_reader_two_pane.py` | 新增可重复执行的真实 Chromium 回归及临时夹具服务器，支持 `--base-url` 验证 staging 隔离实例。 |
+| `tests/browser_reader_back_arrow.py` | 箭头检查改为 1023px 与 390px，覆盖单栏断点上界和手机；1440px 双栏由新增回归覆盖。 |
+| `REPORT.md` | 覆盖为本次报告。 |
 
-没有改动 reader JavaScript、导航事件处理、文章内容处理、服务端业务逻辑、管理界面或生产配置/数据。
+未改服务端业务逻辑、管理端静态资源或真实配置/数据；没有合并 main 或部署生产。
 
-## Reader 方向核查清单
+## 资源版本
 
-核查范围：完整阅读 `reader_page.html`、`reader_assets/reader.js`、`reader.css`、`sw.js`、`manifest.webmanifest`、`icon.svg`；检索箭头字符、SVG、伪元素、transform 与方向相关文案；目视核查 PNG 图标和 Chromium 渲染。
+统一从 `20261206.6` 升级为 **`20261206.7`**：
 
-| 元素 | 原方向或表现 | 结论 |
-| --- | --- | --- |
-| 文章页「返回列表」 | SVG 路径向左，但 CSS 旋转 180° 后实际向右 → | **已修复为 ←**。符合返回列表语义，保留原 SVG 实现。 |
-| 顶部「刷新」SVG | 双弧循环箭头 | 符合刷新语义，无需改动。 |
-| 刷新中的旋转动画 | `rotate(360deg)`，循环顺时针旋转 | 表示正在刷新，与文案一致，无需改动。 |
-| 左上角「RSS 阅读」首页链接 | RSS 品牌图形，无导航箭头 | 链接回 `/reader`，不存在反向图标。 |
-| CSS 品牌图形、SVG favicon、PNG 主屏幕图标 | RSS 圆点及向外扩散弧线 | 是订阅标识，无返回/前进语义，无需改动。 |
-| 文章页「看原文」 | 纯文字，没有外链箭头 | 原文链接、新窗口打开行为正确，不存在反向图标。 |
-| 文章正文内链接 | 保留文本；安全链接在新窗口打开，没有 reader 自动添加的方向图标 | 不存在 reader 提供的反向图标。 |
-| 时间线文章条目（前往文章） | 整行可点击，无箭头 | 文案、点击进入文章的行为一致。 |
-| 工作流筛选、全部文章筛选 | 标签及未读数字，无方向图标 | 无反向问题。 |
-| 「将此工作流全部标为已读」 | 纯文字 | 无方向图标。 |
-| 上一篇 / 下一篇、分页、前进控件 | 当前 reader 没有这些控件 | 已核查模板、脚本及样式，没有遗漏的左右箭头。 |
-| 展开 / 收起 | Reader 界面没有自定义折叠控件；正文净化器允许原生 `details` / `summary` | 没有 reader 自定义箭头或旋转规则覆盖浏览器原生折叠标记，无反向实现。 |
-| 空状态 ✓、来源及日期分隔符 `/`、未读竖线 | 非方向符号 | 无返回/前进/展开语义，无需改动。 |
+- HTML 的 CSS、JS、favicon、apple-touch-icon URL。
+- HTML 的 manifest URL（新增显式版本参数）。
+- manifest 内两个图标 URL。
+- SW 注册 URL（新增显式版本参数）。
+- SW 缓存名 `rss-reader-shell-20261206.7` 与全部版本化预缓存 URL，包括 manifest。
 
-除「返回列表」外，未发现其他需要修正的反向图标。
+保留无 query 的 manifest 预缓存别名以兼容该公开入口；全部带版本的引用均为 `.7`。Chromium 已实际验证新 worker 激活、缓存名正确，以及版本化 manifest/CSS/JS/图标进入预缓存。
 
-## 测试结果
+## 验证结果
 
-- `.venv/bin/pytest -q`：**290 passed，1 failed**，17.28 秒。唯一失败是简报指定的既有问题 `tests/test_pipeline.py::test_rss_output_carries_workflow_ttl`；未修改、跳过或规避该测试。
-- `.venv/bin/ruff check rss_pipeline tests`：**通过**。
-- `git diff --check`：**通过**。
-- Chromium `159.0.8154.6` 本地回归：**4/4 通过**（1440×1000、390×844，各浅色/深色）。
-- 同一 Chromium 对 staging 容器内隔离夹具回归：**4/4 通过**。
+| 验证 | 结果 |
+| --- | --- |
+| `.venv/bin/pytest -q` | **290 passed，1 failed**，17.29s。唯一失败为已知 `tests/test_pipeline.py::test_rss_output_carries_workflow_ttl`，未追查、修改、跳过或规避；基线不回退。 |
+| `.venv/bin/ruff check rss_pipeline tests` | **通过**。 |
+| `git diff --check` | **通过**。 |
+| 新 Chromium 回归：本地 | **4/4 通过**：1440×1000、390×844，各浅色/深色。 |
+| 新 Chromium 回归：staging 隔离实例 | **4/4 通过**：同上。 |
+| 原箭头 Chromium 回归：本地 | **4/4 通过**：1023×1000、390×844，各浅色/深色；箭头尖端屏幕坐标始终位于左侧，SVG 16×16px、间距 7px、padding `0px 10px` 保持不变。 |
 
-先在未删除旋转规则时运行新增浏览器回归，断言正确失败：最终 transform 为 `matrix(-1, 0, 0, -1, 0, 0)`，箭头尖端的屏幕 x 坐标位于尾部右侧。修复后上述 8 组检查均确认尖端位于左侧、箭杆水平；SVG 仍为 16×16 px，图标与文字间距仍为 7 px，按钮 padding 仍为 `0px 10px`。
+Chromium 版本：`159.0.8154.6`。所有场景无 JavaScript 错误、无意外 console 错误、无横向溢出。夹具中的受保护订阅刻意返回 404，测试只排除该固定 URL 的预期资源错误，其余 console error 一律失败。
 
-每组同时检查：列表打开文章、应用内历史返回、直接文章链接的返回兜底、已读状态、原文链接目标与新窗口属性、无横向溢出、无 JavaScript/console 错误。已目视核查桌面深色和手机浅色截图，布局正常。
+pytest 的 3 条警告为现有依赖弃用、可选 SOCKS 依赖与 `.pytest_cache` 目录写权限问题。
 
-全量 pytest 还报告已有依赖弃用/可选依赖警告，以及 `.pytest_cache` 写入权限警告；没有因此修改环境或相关代码。
+### 新增浏览器断言
 
-## Staging 隔离方式与证据
+- 桌面首篇/第二篇切换期间：左列表与右文章同时可见、主文档网络导航请求为零、document marker 不变、左侧第二篇仍为同一 DOM 节点。
+- 当前篇唯一高亮且已读，其他条目取消选中；总未读数及工作流未读数即时递减，重新加载后已读与 hash 文章恢复。
+- 测量 400px 左栏和 700–780px 正文范围；正文在右栏内居中。
+- 分别滚动两个面板；前后篇按钮、j/k 和点击可见列表条目后，左栏 `scrollTop` 保持 410px。
+- 当前筛选内前后篇顺序、首尾禁用、工作流批量已读、空工作流、受保护工作流跳过、刷新后的当前文章与已读状态。
+- 1024px/1023px 精确断点、打开文章后缩窄的返回兜底、无效 hash 的安全兜底。
+- 手机单栏、向左箭头、工作流筛选、返回、浏览器后退/前进、直接文章深链接返回；手机不会触发桌面 j/k。
+- AI 翻译在正文前、AI 摘要在正文后，中文标签与内容保留。
+- 实际 PWA worker 和缓存资源均为 `.7`；公开页面不包含管理令牌或订阅令牌值，请求不携带 token、不访问 `/admin`，也没有任何外部网络请求。
 
-在现有 `staging-rss-pipeline-1` 容器的 `/tmp/reader-back-arrow-6vgyLD/` 放置候选代码，通过该目录的 `PYTHONPATH` 在独立端口 18091 启动夹具实例。使用 `Config` 夹具、临时 SQLite、固定条目和返回 304 的假 fetcher；配置路径显式指向临时目录，不读取现有 staging 配置，没有真实抓取或模型调用，也没有重启或替换现有 staging 服务。验证后已停止额外夹具实例。
+### 复现命令
 
-通过 HTTP 验证 staging 返回的 CSS 与工作区候选 CSS 字节完全一致，SHA-256 为 `6b0308b47fd59f32b08e8b890f77a03c19e160c5b86e6153022cd3edd0af0ff6`。
+```sh
+.venv/bin/pytest -q
+.venv/bin/ruff check rss_pipeline tests
+~/agent/browser-venv/bin/python tests/browser_reader_two_pane.py --artifacts /tmp/reader-two-pane-check
+~/agent/browser-venv/bin/python tests/browser_reader_back_arrow.py --artifacts /tmp/reader-back-arrow-check
+```
 
-证据目录：`/home/ubuntu/agent/ux/reader-back-arrow/`。
+## Staging 隔离
 
-- `pytest.txt`：全量测试输出。
-- `local-browser.txt`、`local/results.json`：本地 Chromium 结果。
-- `staging-browser.txt`、`staging/results.json`、`staging.json`、`staging-server.log`：staging Chromium 结果、隔离实例位置与服务器日志。
-- `local/`、`staging/` 各包含四张截图：`reader-back-1440-light.png`、`reader-back-1440-dark.png`、`reader-back-390-light.png`、`reader-back-390-dark.png`。
+候选代码复制到 `staging-rss-pipeline-1:/tmp/reader-two-pane-8qBn4y/`，通过独立 `PYTHONPATH` 在容器内 18092 端口运行新增夹具服务器。临时配置与 SQLite 位于它新建的临时目录；夹具包含 24 篇主工作流文章、3 篇第二工作流文章、受保护工作流和空工作流。固定 fetcher 只返回 304，使用测试专用的合成令牌，没有真实订阅抓取或模型调用。
 
-分支交由维护者审查、合并和部署；本次没有合并到 `main` 或部署生产。
+通过临时本地 HTTP 转发运行 Chromium，既没有覆盖或重启现有 staging 服务，也没有读取或修改生产配置/数据；测试后已停止独立夹具进程和转发服务。
+
+HTTP 返回资源与工作区字节完全相同：
+
+- `reader.css` SHA-256：`78524380c66cd6970066a6ddf1e1e8fd07cd62f40fa2c7a49fc41b7ec9676180`
+- `reader.js` SHA-256：`dda67e6208566ebe8e66283aab75ca4cc2c138a99438f40bec9226db7a5ee6d6`
+
+## 截图与日志（均在仓库外）
+
+证据根目录：`/home/ubuntu/agent/ux/reader-two-pane/`。
+
+本地截图已目视自检，桌面双栏、当前篇高亮、正文行宽、深浅主题与手机返回均正常。下列为主要验收截图：
+
+- 桌面 1440 双栏全景：`/home/ubuntu/agent/ux/reader-two-pane/local/reader-1440-light-overview.png`
+- 桌面 1440 打开第二篇：`/home/ubuntu/agent/ux/reader-two-pane/local/reader-1440-light-article.png`
+- 手机 390 文章页：`/home/ubuntu/agent/ux/reader-two-pane/local/reader-390-light-article.png`
+- 手机 390 列表：`/home/ubuntu/agent/ux/reader-two-pane/local/reader-390-light-list.png`
+
+`local/` 和 `staging/` 各含上述场景的 light/dark 截图共 8 张及 `results.json`。`back-arrow/` 含 4 张箭头截图及 `results.json`。
+
+根目录另有 `pytest.txt`、`ruff.txt`、`back-arrow.txt`、`staging-browser.txt`、`staging-server.log`、`staging.json`。其中 staging 元数据记录隔离路径、临时端口与资源校验值。
