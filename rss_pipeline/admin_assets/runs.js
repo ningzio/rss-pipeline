@@ -1,6 +1,20 @@
 const statuses = { running: "运行中", ok: "成功", partial: "部分失败", error: "失败" };
-const outcomes = { completed: "完成", dropped: "已过滤", failed: "失败", interrupted: "中断" };
-const actions = { ai_filter: "AI 筛选", ai_summary: "AI 摘要", full_text: "抓取全文" };
+const outcomes = { completed: "完成", skipped: "已跳过", dropped: "已过滤", failed: "失败", interrupted: "中断" };
+const actions = { ai_filter: "AI 筛选", ai_summary: "AI 摘要", ai_translate: "AI 翻译", full_text: "抓取全文" };
+const translationReasons = {
+  same_language: "正文与目标语言相同", different_language: "正文与目标语言不同",
+  uncertain_language: "语言不确定，继续翻译", detection_failed: "语言检测失败，继续翻译",
+  detection_timeout: "语言检测超时，继续翻译",
+};
+
+export function translationDetails(metadata) {
+  if (!metadata.translation_status) return "";
+  const status = { skipped: "已跳过翻译", translated: "已翻译", failed: "翻译失败" }[metadata.translation_status];
+  return [status, `检出语言 ${metadata.detected_language || "未知"}`,
+    translationReasons[metadata.reason],
+    metadata.detection_provider && `检测模型 ${metadata.detection_provider} / ${metadata.detection_model}`,
+    metadata.detection_cached ? "复用检测结果" : ""].filter(Boolean).join(" · ");
+}
 const time = (value) => value == null ? "—" : new Date(value * 1000).toLocaleString("zh-CN", { hour12: false });
 
 function node(tag, className = "", text) {
@@ -82,6 +96,7 @@ export function runRecords(workflowId, request, onSelect = () => {}, { persisted
           let text = `第 ${step.action_index + 1} 步 · ${actions[step.action] || step.action} · ${outcomes[step.outcome] || step.outcome}`;
           if (typeof metadata.probability === "number") text += ` · 筛选分数 ${metadata.probability.toFixed(3)}`;
           if (typeof metadata.threshold === "number") text += ` · 阈值 ${metadata.threshold.toFixed(3)}`;
+          if (metadata.translation_status) text += ` · ${translationDetails(metadata)}`;
           if (metadata.error) text += ` · ${metadata.reason || metadata.error}`;
           record.textContent = text;
           list.append(record);

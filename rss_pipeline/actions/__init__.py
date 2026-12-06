@@ -8,7 +8,7 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 from ..ai import AIClients, ResolvedAI
-from ..config import AIKind
+from ..config import AIKind, AIProvider
 from ..items import ArtifactOutput, Item
 from ..network import Fetcher
 
@@ -19,6 +19,10 @@ class ActionContext:
     ai: AIClients
     full_text: bool
     ai_config: ResolvedAI | None = None
+    providers: dict[str, AIProvider] = field(default_factory=dict)
+    # Shared with the runner so diagnostics survive a later action failure.
+    metadata: dict[str, Any] = field(default_factory=dict)
+    checkpoint_state: Callable[[dict[str, Any]], Awaitable[None]] | None = None
 
 
 @dataclass(frozen=True)
@@ -28,6 +32,7 @@ class ActionResult:
     metadata: dict[str, Any] = field(default_factory=dict)
     # A delta to append; the runner supplies action identity and persists it.
     artifacts: list[ArtifactOutput] = field(default_factory=list)
+    skipped: bool = False
 
 
 @dataclass(frozen=True)

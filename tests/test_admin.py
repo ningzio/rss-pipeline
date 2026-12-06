@@ -577,6 +577,45 @@ def test_hot_apply_uses_new_source_actions_profiles_and_ai_key(config_files, mon
         assert ET.fromstring(feed.content).findtext("channel/ttl") == "1"
 
 
+def test_detection_provider_and_key_changes_rebuild_affected_workflow(config_files):
+    class Fetcher:
+        async def get(self, url, **kwargs):
+            return FetchResponse(304, {}, b"", url)
+
+    with admin_client(config_files, fetcher=Fetcher()) as client:
+        model, etag = read_model(client)
+        provider = deepcopy(model["ai"]["providers"][0])
+        provider.update(id="cheap", name="Detection", models=[{"id": "tiny-chat"}])
+        model["ai"]["providers"].append(provider)
+        model["workflows"][0]["actions"] = [{
+            "type": "ai_translate",
+            "ai_config": {"provider": "cpa-main", "model": "gpt-6.1-sol"},
+            "params": {
+                "skip_if_same_language": True,
+                "detection_ai_config": {"provider": "cheap", "model": "tiny-chat"},
+            },
+        }]
+        saved = client.put(CONFIG_URL, json=model, headers={**AUTH, "If-Match": etag})
+        assert saved.status_code == 200 and saved.json()["applied"]
+        state = client.app.state
+        original = state.tasks["tech"]
+        store = state.pollers["tech"].store
+        model, etag = read_model(client)
+        model["ai"]["providers"][1]["api_base"] = "https://new-detection.example.net/v1"
+        updated = client.put(CONFIG_URL, json=model, headers={**AUTH, "If-Match": etag})
+        assert updated.status_code == 200 and updated.json()["applied"]
+        assert original.cancelled() and state.tasks["tech"] is not original
+        assert state.pollers["tech"].store is store
+        original = state.tasks["tech"]
+        rotated = client.put(
+            "/admin/api/secrets/CHEAP_API_KEY", json={"value": "fixture-detection-key"}, headers=AUTH
+        )
+        assert rotated.status_code == 200 and rotated.json()["applied"]
+        assert original.cancelled() and state.tasks["tech"] is not original
+        assert state.active_credentials["CHEAP_API_KEY"] == "fixture-detection-key"
+        assert "fixture-detection-key" not in rotated.text
+
+
 def test_apply_waits_for_affected_writes_while_other_workflows_and_feeds_continue(
     config_files, monkeypatch
 ):

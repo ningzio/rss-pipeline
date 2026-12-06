@@ -97,6 +97,12 @@ class Poller:
 
     async def _process(self, entry: Pending) -> None:
         item = entry.item
+
+        async def checkpoint_state(state):
+            nonlocal item
+            await asyncio.to_thread(self.store.checkpoint_state, entry.row_id, state)
+            item = item.model_copy(update={"action_state": state})
+
         actions = registry()
         for index in range(entry.next_action, len(entry.plan)):
             step = entry.plan[index]
@@ -148,7 +154,11 @@ class Poller:
                         raise ValueError("AI provider or model is unavailable for this action")
                     resolved = ResolvedAI(provider, model) if provider and model else None
                     params = action.schema.model_validate(values)
-                    context = ActionContext(self.fetcher, self.ai, entry.full_text, resolved)
+                    context = ActionContext(
+                        self.fetcher, self.ai, entry.full_text, resolved,
+                        providers=self.providers, metadata=metadata,
+                        checkpoint_state=checkpoint_state,
+                    )
                     # A consumer must explicitly name the artifact kinds it reads.
                     # The runner retains the full channel, even if an action returns
                     # a fresh Item or the filtered input object.
@@ -169,12 +179,15 @@ class Poller:
                         for artifact in result.artifacts
                     ]
                     updated = result.item.model_copy(update={
-                        "artifacts": [*item.artifacts, *produced]
+                        "artifacts": [*item.artifacts, *produced],
+                        "action_state": item.action_state,
                     })
                 except sqlite3.Error:
                     raise
                 except Exception as exc:
                     outcome = "failed"
+                    if "translation_status" in metadata:
+                        metadata["translation_status"] = "failed"
                     metadata.update({
                         "error": type(exc).__name__,
                         "reason": "Action or provider timed out"
@@ -186,7 +199,13 @@ class Poller:
                     artifacts = produced
                     dropped = result.dropped
                     metadata.update(result.metadata)
-                    outcome = "dropped" if dropped else "completed"
+                    outcome = "dropped" if dropped else "skipped" if result.skipped else "completed"
+            if outcome == "skipped":
+                logger.info(
+                    "workflow=%s item=%s action=%s outcome=skipped language=%s reason=%s",
+                    self.workflow.id, item.guid, step.type,
+                    metadata.get("detected_language"), metadata.get("reason"),
+                )
             if outcome in {"failed", "interrupted"}:
                 logger.warning(
                     "workflow=%s item=%s action=%s outcome=%s error=%s",

@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from html import escape
 from html.parser import HTMLParser
 from io import BytesIO
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urljoin, urlsplit
 from xml.etree import ElementTree as ET
 
@@ -100,6 +100,8 @@ class Item(BaseModel):
     summary: str
     source: str
     artifacts: list[Artifact] = Field(default_factory=list)
+    # Internal checkpoints, never rendered into feeds or reader content.
+    action_state: dict[str, Any] = Field(default_factory=dict)
 
     @property
     def body(self) -> str:

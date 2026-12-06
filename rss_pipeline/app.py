@@ -19,10 +19,11 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from .actions import registry
 from .admin import ASSETS
 from .admin import router as admin_router
 from .ai import AIClients
-from .config import AIProvider, Config, WorkflowConfig
+from .config import AIProvider, AIReference, Config, WorkflowConfig
 from .config_file import ConfigFile
 from .config_secrets import SecretStore, resolve_secret
 from .items import Artifact, Item, plain_text, xml_text
@@ -258,6 +259,14 @@ def create_app(
                     references = {
                         step.ai_config.provider for step in workflow.actions if step.ai_config
                     }
+                    for step in workflow.actions:
+                        action = registry().get(step.type)
+                        if action:
+                            params = action.schema.model_validate(step.params)
+                            references.update(
+                                value.provider for value in vars(params).values()
+                                if isinstance(value, AIReference)
+                            )
                     providers_unchanged = all(
                         providers.get(name) == updated_providers.get(name) for name in references
                     )

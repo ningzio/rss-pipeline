@@ -1,3 +1,5 @@
+import { translationDetails } from "./runs.js?v=20261206.6";
+
 const svgNS = "http://www.w3.org/2000/svg";
 const pageSize = 50;
 const failed = (step) => ["failed", "interrupted"].includes(step.outcome);
@@ -47,6 +49,7 @@ export function actionSummary(action, declaration, providers, labels, descriptio
   }
   const properties = declaration?.schema?.properties || {};
   for (const [key, property] of Object.entries(properties)) {
+    if (property["x-enabled-by"] && !action.params?.[property["x-enabled-by"]]) continue;
     if (!["number", "integer", "boolean"].includes(property.type)
         && !(property.type === "string" && (property.enum || property.maxLength <= 80))) continue;
     const value = action.params?.[key] ?? property.default;
@@ -186,6 +189,8 @@ export function actionCanvas(workflow, { declarations, providers, describeAction
           const count = (predicate) => new Set(results.filter(({ step }) => predicate(step)).map(({ item }) => item.entry_id)).size;
           const failures = count(failed), drops = count(filtered);
           badges.append(badge("执行", count(() => true)));
+          const skips = count((step) => step.outcome === "skipped");
+          if (skips) badges.append(badge("跳过", skips));
           if (drops) badges.append(badge("过滤", drops));
           if (failures) {
             badges.append(badge("失败", failures, true));
@@ -253,13 +258,16 @@ export function actionCanvas(workflow, { declarations, providers, describeAction
         const article = node("article", "run-item");
         const heading = node("div", "run-item-heading");
         heading.append(articleLink(item.title, item.link),
-          node("span", `run-badge${failed(step) ? " run-problem" : ""}`, failed(step) ? "失败" : filtered(step) ? "过滤" : "通过"));
+          node("span", `run-badge${failed(step) ? " run-problem" : ""}`, failed(step) ? "失败" : filtered(step) ? "过滤" : step.outcome === "skipped" ? "已跳过" : "通过"));
         article.append(heading);
         const metadata = step.metadata || {};
         const values = [];
         if (typeof metadata.probability === "number") values.push(`筛选分数 ${metadata.probability.toFixed(3)}`);
         if (typeof metadata.threshold === "number") values.push(`阈值 ${metadata.threshold.toFixed(3)}`);
-        if (metadata.reason || metadata.error) values.push(metadata.reason || metadata.error);
+        if (metadata.translation_status) values.push(translationDetails(metadata));
+        if ((metadata.reason || metadata.error) && (!metadata.translation_status || metadata.error)) {
+          values.push(metadata.reason || metadata.error);
+        }
         if (values.length) article.append(node("p", "field-hint", values.join(" · ")));
         return article;
       };

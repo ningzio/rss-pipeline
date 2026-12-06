@@ -14,7 +14,7 @@ from pydantic import (
     model_validator,
 )
 
-from .ai_catalog import BUILTINS, Protocol
+from .ai_catalog import BUILTINS, Protocol, supports_chat
 
 Identifier = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")]
 EnvName = Annotated[str, Field(pattern=r"^[A-Z_][A-Z0-9_]*$")]
@@ -245,7 +245,7 @@ class Config(StrictModel):
                 if not action.requires and provider is not None:
                     raise ValueError(f"{label}.ai_config is not supported for this action")
                 try:
-                    action.schema.model_validate(step.params)
+                    params = action.schema.model_validate(step.params)
                 except ValidationError as exc:
                     issues = []
                     for error in exc.errors(
@@ -254,6 +254,20 @@ class Config(StrictModel):
                         location = ".".join((label, "params", *map(str, error["loc"])))
                         issues.append(f"{location} · {error['msg']}")
                     raise ValueError("\n".join(issues)) from None
+                # Optional secondary models use the same registry references as
+                # the action's primary AI model (e.g. translation language checks).
+                for name in type(params).model_fields:
+                    secondary = getattr(params, name)
+                    if not isinstance(secondary, AIReference):
+                        continue
+                    provider = providers.get(secondary.provider)
+                    location = f"{label}.params.{name}"
+                    if provider is None:
+                        raise ValueError(f"{location} references an unknown AI provider")
+                    if secondary.model not in {model.id for model in provider.models}:
+                        raise ValueError(f"{location} references an unknown provider model")
+                    if not supports_chat(secondary.model):
+                        raise ValueError(f"{location} requires a chat model")
         return self
 
 

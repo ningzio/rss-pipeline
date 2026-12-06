@@ -346,6 +346,15 @@ class Store:
                 (self.workflow_id, row_id),
             )
 
+    def checkpoint_state(self, row_id: int, state: dict[str, Any]) -> None:
+        """Save internal action state without advancing the plan or changing content."""
+        with closing(self.database.connect()) as db, db:
+            db.execute(
+                "UPDATE entries SET item=json_set(item, '$.action_state', json(?)) "
+                "WHERE workflow_id=? AND id=?",
+                (json.dumps(state), self.workflow_id, row_id),
+            )
+
     def finish_action(
         self,
         row_id: int,

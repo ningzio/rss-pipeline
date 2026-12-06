@@ -93,7 +93,10 @@ def action_records(store):
 def test_translate_schema_defaults_and_provider_references():
     action = registry()["ai_translate"]
     assert action.requires == "chat"
-    assert action.schema().model_dump() == {"target_language": "简体中文", "mode": "replace"}
+    assert action.schema().model_dump() == {
+        "target_language": "简体中文", "mode": "replace", "skip_if_same_language": False,
+        "detection_ai_config": None, "detection_max_input_chars": 2200,
+    }
     schema = action.schema.model_json_schema()
     assert schema["title"] == "AI 翻译"
     assert schema["properties"]["mode"]["enum"] == ["replace", "bilingual"]

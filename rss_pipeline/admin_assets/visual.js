@@ -1,5 +1,5 @@
-import { runRecords } from "./runs.js?v=20261206.1";
-import { actionCanvas } from "./canvas.js?v=20261206.1";
+import { runRecords } from "./runs.js?v=20261206.6";
+import { actionCanvas } from "./canvas.js?v=20261206.6";
 
 const svgNamespace = "http://www.w3.org/2000/svg";
 const paths = {
@@ -440,7 +440,7 @@ export class VisualEditor {
 
   references(id) {
     return this.draft.workflows.flatMap((workflow) => (workflow.actions || [])
-      .filter((action) => action.ai_config?.provider === id)
+      .filter((action) => action.ai_config?.provider === id || action.params?.detection_ai_config?.provider === id)
       .map((action) => ({ workflow: workflow.title || workflow.id, action: action.type })));
   }
 
@@ -790,6 +790,30 @@ export class VisualEditor {
           const grid = element("div", "form-grid action-fields");
           for (const [key, rawProperty] of properties) {
             const property = schemaProperty(schema, rawProperty);
+            if (property["x-enabled-by"] && !params[property["x-enabled-by"]]) continue;
+            if (property["x-ai-reference"]) {
+              const nonChat = new RegExp(this.schemas.non_chat_model_pattern, "i");
+              const choices = this.draft.ai.providers.map((provider) => ({
+                ...provider, models: provider.models.filter((model) => !nonChat.test(model.id)),
+              })).filter((provider) => provider.models.length);
+              const reference = params[key];
+              const provider = choices.find((entry) => entry.id === reference?.provider);
+              const models = provider?.models || [];
+              grid.append(field("检测提供商", select(provider?.id || "", [
+                ["", "沿用翻译模型"], ...choices.map((entry) => [entry.id, entry.name]),
+              ], (id) => {
+                const selected = choices.find((entry) => entry.id === id);
+                updateParam(key, selected ? { provider: id, model: selected.models[0]?.id || "" } : "", true);
+                this.changed({ render: true });
+              }, "检测提供商"), { path: `${path}.params.${key}.provider`, hint: property.description }));
+              const model = select(reference?.model || "", [
+                ["", provider ? "请选择模型" : "沿用翻译模型"],
+                ...models.map((entry) => [entry.id, entry.name || entry.id]),
+              ], (id) => updateParam(key, { provider: provider.id, model: id }), "检测模型");
+              model.disabled = !provider;
+              grid.append(field("检测模型", model, { path: `${path}.params.${key}.model` }));
+              continue;
+            }
             const required = schema.required?.includes(key);
             const multiline = property.format === "multiline" || ["array", "object"].includes(property.type);
             const assist = multiline && property.type === "string" && property["x-prompt-assist"];
@@ -806,12 +830,17 @@ export class VisualEditor {
               ? property.default : params[key];
             const control = schemaControl(value, property, required, (value) => {
               updateParam(key, value, !required && !assist);
+              if (properties.some(([, item]) => item["x-enabled-by"] === key)) {
+                this.changed({ render: true });
+                return;
+              }
               const hint = parameterField.querySelector(".field-hint");
               const text = getHint();
               if (text && hint) hint.textContent = text;
               else if (text) parameterField.append(element("span", "field-hint", text));
               else hint?.remove();
             }, multiline, key);
+            control.setAttribute("aria-label", (Object.hasOwn(fieldLabels, key) ? fieldLabels[key] : property.title) || key);
             if (assist) control.rows = 8;
             if (property.type === "string" && property.maxLength) control.maxLength = property.maxLength;
             parameterField = field(
@@ -1028,7 +1057,8 @@ export class VisualEditor {
 
   requiredModels(provider) {
     return new Set(this.draft.workflows.flatMap((workflow) => workflow.actions || [])
-      .filter((action) => action.ai_config?.provider === provider.id).map((action) => action.ai_config.model));
+      .flatMap((action) => [action.ai_config, action.params?.detection_ai_config])
+      .filter((reference) => reference?.provider === provider.id).map((reference) => reference.model));
   }
 
   modelSection(provider) {

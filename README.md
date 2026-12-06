@@ -69,7 +69,10 @@ Compose 首次从页面保存后，以 `rss-data` 卷内的 `/app/data/config.ya
 - `ai_filter` 经 LiteLLM 的进程内 Decisions SDK 调用决策模型（包括 `gemini/gemini-decision-1`），不使用普通对话模拟判定。它按标题、来源和正文片段判断是否应该跳过。达到阈值才丢弃，调用失败时继续处理。SQLite 的 `action_runs` 保存判定分数、规则哈希和实际结果。
 - `full_text` 只对设置了 `full_text: true` 的源生效。提取不到足够正文时保留 RSS 内容。
 - `ai_summary` 经 LiteLLM `acompletion` 生成纯文本摘要，追加到独立的 `artifacts` 通道（`kind=summary, position=lead, format=text`），不改正文；选择 OpenAI Responses 协议时使用 `aresponses` 提取文本。模型调用失败时沿用该动作之前的内容。
-- `ai_translate` 翻译动作链当前位置的标题与正文（正文为空时使用源条目摘要），通过与 `ai_summary` 相同的 LiteLLM 通路调用提供商。`ai_config: {provider, model}` 引用提供商目录，在管理页使用同款联动下拉；`params.target_language` 为目标语言，默认 `简体中文`。`params.mode` 默认为 `replace`，替换标题和正文；`bilingual` 同样替换标题，保留原文，译文追加为 `kind=translation, position=lead, format=html` 的 artifact，渲染时位于原文之前。HTML 结构、链接、图片与代码保持，代码不译；专有名词与技术术语要求一致。即使源语言与目标语言相同也照常调用，不做语言检测。
+- `ai_translate` 翻译动作链当前位置的标题与正文（正文为空时使用源条目摘要），通过与 `ai_summary` 相同的 LiteLLM 通路调用提供商。`ai_config: {provider, model}` 引用提供商目录，在管理页使用同款联动下拉；`params.target_language` 为目标语言，默认 `简体中文`。`params.mode` 默认为 `replace`，替换标题和正文；`bilingual` 同样替换标题，保留原文，译文追加为 `kind=translation, position=lead, format=html` 的 artifact，渲染时位于原文之前。HTML 结构、链接、图片与代码保持，代码不译；专有名词与技术术语要求一致。
+- 可选 `params.skip_if_same_language` 默认 `false`，保持原有直接翻译行为。开启后，用一次小型 LLM 调用判断**正文主语言**，中英混排按主导语言判断，标题只提供上下文，不读取 artifacts。与目标相同时，两种模式都跳过标题和正文翻译，保留现有内容及 artifacts，不新增 translation artifact。检测支持语言名称及代码（如 `简体中文`、`zh`、`en`）；通用 `zh` 接受中文的不同字形，明确指定简体/繁体时则要求字形匹配。
+- `params.detection_ai_config: {provider, model}` 可单独指定已注册的对话模型，建议选小而便宜的模型；**留空或不配置时沿用翻译动作的提供商和模型**。管理页开启开关后显示联动选择。检测只发送标题前 300 字及正文纯文本前 `detection_max_input_chars` 字（默认 2200，可设 1–50000），输出上限 256 token；SDK 和外层等待均限 10 秒，短于翻译调用的 60 秒。失败、超时、空正文、无法判断或无效返回均继续翻译。检测只是对正文开头片段的模型判断，不能保证识别全文后部的语言变化。
+- 每条目、每目标语言的检测结果（含失败/不确定结果）先保存在条目内部 `action_state` 的 SQLite 检查点，再执行翻译；重跑、重启或更换检测模型均复用该结果，不再次检测，不进入 feed 正文或 artifacts。开启检测时，运行记录增加 `translation_status`（`translated` / `skipped` / `failed`）、`detected_language`、`reason`、检测提供商/模型及缓存标记；同语言的动作 outcome 为 `skipped`，管理页运行列表和流程节点明细均显示检出语言与原因。
 - 动作默认只读取当前正文，源条目摘要仅作正文为空时的回退。`ai_filter` 的摘录有意排除 artifacts；摘要和翻译输入也不包含先前的附加产物。输出时统一按「lead artifacts → 正文 → trail artifacts」组装 HTML，各组内保持动作链顺序，块间用 `<hr>` 分隔。渲染层通过 `ARTIFACT_LABELS` 映射添加标签：`summary` 为「AI 摘要」，`translation` 为「AI 翻译」，均使用 `<p><strong>标签</strong></p>`；新增 kind 只需扩展映射，未知 kind 不加标签。纯文本产物转义一次，HTML 产物保留结构。包含 artifacts 的条目在 RSS `description` 与 `content:encoded` 中输出相同的完整结果。没有 artifacts 的存量条目保持原有输出，包括已拼入正文的旧摘要块，不回溯处理。
 - 翻译顺序有意义：`full_text → ai_translate` 翻译提取后的全文，`ai_translate(replace) → ai_summary` 对译文生成摘要，`ai_translate(bilingual) → ai_summary` 则仍对原文生成摘要；`ai_summary → ai_translate` 不会再翻译摘要。长文优先沿块级元素边界分块，每次输入不超过 4000 字符；过大的单块继续按子元素及文本的句子/空白边界切分，无可用边界时保留所有字符逐段处理。逐块完成后按原结构拼回，不截断尾部。任一块超时、失败、返回不完整内容或改变 HTML/代码结构时，整个翻译动作记为 `failed`，条目保持该动作之前的内容并继续后续动作。每次提供商调用保留 60 秒超时，整个翻译动作允许跨多个分块执行；成功结果与 artifacts 一起由 SQLite 检查点缓存，重轮询或重启不重复翻译、也不重复追加产物。运行记录 metadata 包含 `provider`、`model`、`target_language`、`mode`。
 - `keep_latest` 只限制 RSS 输出条数，已见 GUID 和处理结果保留在 SQLite 中；运行记录与关联动作明细按工作流滚动保留最近 200 轮，历史无 run id 的动作记录另保留最近 200 条。AI 请求若在结果落盘前中断，恢复时跳过该次调用并继续处理。
@@ -91,6 +94,10 @@ Action 模块放在 `rss_pipeline/actions/`，导出一个声明名称、参数 
   params:
     target_language: 简体中文
     mode: bilingual
+    skip_if_same_language: true
+    # 可省略；省略时沿用上面的翻译模型。此提供商及模型须已注册。
+    detection_ai_config: {provider: google, model: gemini-2.5-flash-lite}
+    detection_max_input_chars: 2200
 ```
 
 ## 本地开发
