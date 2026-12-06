@@ -150,6 +150,42 @@ class Database:
                     db.execute("ALTER TABLE entries ADD COLUMN source_key TEXT")
                 if add_feed_title:
                     db.execute("ALTER TABLE source_state ADD COLUMN feed_title TEXT")
+        # Schema upgrades must commit before backing up this data migration.
+        self._migrate_translation_lead()
+
+    def _migrate_translation_lead(self) -> None:
+        # The old position is the migration predicate: subsequent startups do
+        # not rewrite rows or backups. Keep checkpoints and action audits aligned.
+        targets = []
+        for table, column, path in (
+            ("entries", "item", "$.artifacts"),
+            ("action_runs", "artifacts", "$"),
+        ):
+            query = f"""
+                SELECT id, {column} FROM {table}
+                WHERE EXISTS (
+                    SELECT 1 FROM json_each({column}, '{path}')
+                    WHERE json_extract(value, '$.kind') = 'translation'
+                      AND json_extract(value, '$.position') = 'trail'
+                )
+            """
+            targets.append((table, column, query))
+        with closing(self.connect()) as db, db:
+            if not any(db.execute(query + " LIMIT 1").fetchone() for _, _, query in targets):
+                return
+            self._backup(db, self.path, ".pre-translation-lead.bak")
+            db.execute("BEGIN IMMEDIATE")
+            for table, column, query in targets:
+                for row in db.execute(query).fetchall():
+                    payload = json.loads(row[column])
+                    artifacts = payload["artifacts"] if column == "item" else payload
+                    for artifact in artifacts:
+                        if artifact["kind"] == "translation" and artifact["position"] == "trail":
+                            artifact["position"] = "lead"
+                    db.execute(
+                        f"UPDATE {table} SET {column}=? WHERE id=?",
+                        (json.dumps(payload, ensure_ascii=False), row["id"]),
+                    )
 
     @staticmethod
     def _backup(db: sqlite3.Connection, path: Path, suffix: str) -> None:

@@ -145,7 +145,7 @@ def test_modes_preserve_html_links_images_and_code(mode):
     assert result.item.summary == (item.summary if mode == "bilingual" else expected)
     if mode == "bilingual":
         assert [artifact.model_dump() for artifact in result.artifacts] == [
-            {"kind": "translation", "position": "trail", "format": "html", "body": expected}
+            {"kind": "translation", "position": "lead", "format": "html", "body": expected}
         ]
     else:
         assert result.artifacts == []
@@ -181,7 +181,7 @@ def test_litellm_protocols_audit_and_restart_do_not_rebill(tmp_path, sdk, mode, 
     if mode == "bilingual":
         assert [artifact.model_dump() for artifact in result.artifacts] == [
             {
-                "kind": "translation", "position": "trail", "format": "html",
+                "kind": "translation", "position": "lead", "format": "html",
                 "body": translated(item.content), "action": "ai_translate", "action_index": 0,
             }
         ]

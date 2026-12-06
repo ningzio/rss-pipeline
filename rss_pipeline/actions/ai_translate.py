@@ -18,7 +18,7 @@ class Params(StrictModel):
     mode: Literal["replace", "bilingual"] = Field(
         default="replace",
         title="翻译模式",
-        description="replace：替换标题与正文；bilingual：标题替换，原文后以 <hr> 附上全文译文。",
+        description="replace：替换标题与正文；bilingual：标题替换，原文前以 <hr> 分隔全文译文。",
     )
 
     @field_validator("target_language")
@@ -42,7 +42,7 @@ async def run(item: Item, params: Params, context: ActionContext) -> ActionResul
             item.model_copy(update={"title": title}),
             artifacts=[
                 ArtifactOutput(
-                    kind="translation", position="trail", format="html", body=translated
+                    kind="translation", position="lead", format="html", body=translated
                 )
             ],
         )

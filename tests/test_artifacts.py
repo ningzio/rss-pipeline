@@ -72,24 +72,43 @@ def test_summary_then_translation_isolated_and_merged_once(tmp_path, mode):
     )
     if mode == "bilingual":
         assert item.artifacts[1] == Artifact(
-            kind="translation", position="trail", format="html", body=translated(original.content),
+            kind="translation", position="lead", format="html", body=translated(original.content),
             action="ai_translate", action_index=1,
         )
     else:
         assert len(item.artifacts) == 1
     expected = (
         "<p><strong>AI 摘要</strong></p><p>A &lt;summary&gt; &amp; &quot;fact&quot;</p><hr>"
+        + ("<p><strong>AI 翻译</strong></p>" + translated(original.content) + "<hr>"
+           if mode == "bilingual" else "")
         + item.content
-        + ("<hr>" + translated(original.content) if mode == "bilingual" else "")
     )
     output = rendered_item(item)
     assert output.findtext("description") == expected
     assert output.findtext(f"{{{CONTENT_NS}}}encoded") == expected
     assert expected.count("AI 摘要") == 1
+    assert expected.count("AI 翻译") == (1 if mode == "bilingual" else 0)
     assert expected.count("A &lt;summary&gt;") == 1
     detail = poller.store.run_detail("summary-translation")["items"][0]["actions"]
     assert detail[0]["artifacts"] == [item.artifacts[0].model_dump()]
     assert detail[1]["artifacts"] == [a.model_dump() for a in item.artifacts[1:]]
+
+
+def test_translation_then_summary_preserves_lead_production_order(tmp_path):
+    ai = fixture_ai()
+    original = article()
+    poller = queue(tmp_path, [translate_step(mode="bilingual"), summary_step()], ai, original)
+    asyncio.run(poller.run_once())
+    (item,) = poller.store.latest(1)
+    assert [(a.kind, a.position) for a in item.artifacts] == [
+        ("translation", "lead"), ("summary", "lead"),
+    ]
+    assert ai.summarize.call_args.args[1] == "Read the guide."
+    assert rendered_item(item).findtext("description") == (
+        "<p><strong>AI 翻译</strong></p>" + translated(original.content) + "<hr>"
+        "<p><strong>AI 摘要</strong></p><p>A &lt;summary&gt; &amp; &quot;fact&quot;</p><hr>"
+        + original.content
+    )
 
 
 def test_two_summaries_append_in_chain_order_without_summarizing_each_other(tmp_path):
@@ -282,7 +301,8 @@ def test_empty_body_uses_source_excerpt_without_putting_artifacts_into_body_fiel
     assert ai.translate.call_args.args[1] == original.summary
     assert item.artifacts[1].body == translated(original.summary)
     assert rendered_item(item).findtext("description").endswith(
-        "<hr>" + original.summary + "<hr>" + translated(original.summary)
+        "<hr><p><strong>AI 翻译</strong></p>" + translated(original.summary)
+        + "<hr>" + original.summary
     )
 
 
@@ -321,12 +341,31 @@ def test_feed_merge_partitions_stably_and_escapes_text_once(content):
         "<p><strong>AI 摘要</strong></p><p>&lt;tag&gt; &amp; data</p><hr>"
         "<p>Second lead &lt;text&gt;</p><hr>"
         + (content or "<p>Source excerpt.</p>")
-        + "<hr><p>First tail</p><hr><p>Second tail</p>"
+        + "<hr><p><strong>AI 翻译</strong></p><p>First tail</p>"
+        "<hr><p><strong>AI 翻译</strong></p><p>Second tail</p>"
     )
     output = rendered_item(item)
     assert output.findtext("description") == output.findtext(f"{{{CONTENT_NS}}}encoded") == expected
     assert item.content == content
     assert [a.action_index for a in item.artifacts] == [0, 1, 2, 3]
+
+
+@pytest.mark.parametrize("kind,label", [
+    ("summary", "AI 摘要"), ("translation", "AI 翻译"), ("future-kind", None),
+])
+@pytest.mark.parametrize("format", ["text", "html"])
+@pytest.mark.parametrize("position", ["lead", "trail"])
+def test_artifact_labels_follow_kind_for_each_format_and_position(kind, label, format, position):
+    item = article().model_copy(update={"artifacts": [
+        Artifact(kind=kind, position=position, format=format, body="<p>Data &amp; text</p>",
+                 action="fixture_output", action_index=0),
+    ]})
+    body = ("<p>&lt;p&gt;Data &amp;amp; text&lt;/p&gt;</p>" if format == "text"
+            else "<p>Data &amp; text</p>")
+    block = (f"<p><strong>{label}</strong></p>" if label else "") + body
+    expected = f"{block}<hr>{item.content}" if position == "lead" else f"{item.content}<hr>{block}"
+    output = rendered_item(item)
+    assert output.findtext("description") == output.findtext(f"{{{CONTENT_NS}}}encoded") == expected
 
 
 def test_artifacts_without_a_body_do_not_add_empty_separators():

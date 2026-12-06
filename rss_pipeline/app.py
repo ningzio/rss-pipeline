@@ -51,12 +51,16 @@ class _ReaderAssets(StaticFiles):
 
 CONTENT_NS = "http://purl.org/rss/1.0/modules/content/"
 ET.register_namespace("content", CONTENT_NS)
+ARTIFACT_LABELS = {
+    "summary": "AI 摘要",
+    "translation": "AI 翻译",
+}
 
 
 def _render_artifact(artifact: Artifact) -> str:
     body = f"<p>{escape(artifact.body)}</p>" if artifact.format == "text" else artifact.body
-    if artifact.kind == "summary":
-        return f"<p><strong>AI 摘要</strong></p>{body}"
+    if label := ARTIFACT_LABELS.get(artifact.kind):
+        return f"<p><strong>{escape(label)}</strong></p>{body}"
     return body
 
 
