@@ -219,6 +219,11 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--focus); outline-
 .workflow-delete-dialog { width: min(480px, calc(100vw - 32px)); }
 .workflow-delete-dialog > p { color: var(--text); line-height: 1.8; overflow-wrap: anywhere; }
 .dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.prompt-field-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
+.prompt-tools { display: flex; flex-wrap: wrap; gap: 4px; }
+.prompt-tools .button { min-height: 32px; padding: 5px 8px; font-size: 12px; }
+.prompt-assist-dialog textarea { min-height: 180px; max-height: 35dvh; }
+.prompt-assist-dialog > [role="status"] { min-height: 21px; }
 .provider-tabs { padding: 4px; gap: 4px; background: var(--inset); border-radius: 9px; }
 .provider-tabs .button { flex: 1; border-color: transparent; background: transparent; box-shadow: none; }
 .provider-tabs [aria-selected="true"] { color: var(--accent); background: var(--panel); border-color: var(--edge); box-shadow: 0 1px 3px rgb(24 33 62 / 4%); }

@@ -1,4 +1,4 @@
-import { icon, VisualEditor } from "./visual.js?v=20261206.4";
+import { icon, VisualEditor } from "./visual.js?v=20261206.5";
 
 const configURL = "/admin/api/config";
 const schemaURL = "/admin/api/schema";
@@ -90,6 +90,11 @@ const visual = new VisualEditor({
     }));
     return data;
   },
+  onOptimize: async (payload, signal) => (
+    await request("/admin/api/ai/optimize-prompt", {
+      ...jsonOptions("POST", payload), signal,
+    })
+  ).data,
 });
 
 function yamlDirty() {

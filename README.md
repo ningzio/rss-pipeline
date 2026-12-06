@@ -48,6 +48,8 @@ docker build --secret id=pip_ca,src=/etc/ssl/certs/ca-certificates.crt -t rss-pi
 - **AI 配置**管理提供商注册表。内置目录包含 OpenAI、Anthropic、Google Gemini、DeepSeek、Kimi、OpenRouter、xAI、Mistral、Amazon Bedrock；自定义提供商支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 和 Gemini API。可拉取模型后搜索、勾选，或手动填写模型 ID 和显示名称。删除有引用的提供商或模型前，需先修改动作引用。
 - **高级**提供脱敏的 YAML 编辑。保留 URL 原位置的脱敏占位符时，服务端会回填现有值。保存时会重新序列化 YAML。
 
+新建 AI 筛选动作会预填通用中文规则，可编辑或「恢复默认」；「AI 优化」使用已保存的对话模型整理原意与结构，预览后点击「采用」写入草稿，再保存配置生效（专用决策模型不参与优化）。接口 `POST /admin/api/ai/optimize-prompt` 接受 `{provider, model, text}`，返回 `{text}`，需要管理令牌，失败或超时返回明确错误。
+
 可从 AI 配置页填写或替换密钥，密码框只写不回显，留空不修改。密钥通过 `/admin/api/secrets` 写入持久卷的 `secrets.json`，文件权限为 `0600`；配置文件只存连接信息和模型目录。密钥名由提供商 ID 大写并把 `-` 换成 `_` 后加 `_API_KEY`，例如 `cpa-main` 对应 `CPA_MAIN_API_KEY`。运行时依次检查派生名、迁移保留的原引用名、内置目录环境变量名；每个名字先读密钥库，再读环境变量。绿点表示存在可用密钥，红点表示未配置。保存表单时先暂存提供商密钥，配置保存成功后一起热应用，避免新动作先于密钥生效。从管理页保存配置或密钥后立即热应用，无需重启容器；未变更的工作流继续运行并保留缓存输出。热应用失败时保留旧活动配置，页面提示重启后生效，保存响应包含 `applied: false` 和 `apply_error`。
 
 Compose 首次从页面保存后，以 `rss-data` 卷内的 `/app/data/config.yaml` 为准。直接运行 FastAPI 时，编辑器默认写入 `RSS_PIPELINE_CONFIG` 指定的文件，目录需要对服务进程可写。

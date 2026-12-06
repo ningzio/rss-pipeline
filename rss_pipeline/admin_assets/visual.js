@@ -40,6 +40,7 @@ const protocols = [
   ["gemini", "Gemini API"],
 ];
 const secretName = (id) => `${id.toUpperCase().replaceAll("-", "_")}_API_KEY`;
+let fieldId = 0;
 
 function modal(title) {
   const dialog = element("dialog", "provider-dialog");
@@ -133,9 +134,16 @@ function select(value, options, onChange, name) {
   return node;
 }
 
-function field(title, control, { wide = false, hint, path } = {}) {
-  const node = element("label", wide ? "field field-wide" : "field");
-  node.append(element("span", "field-label", title), control);
+function field(title, control, { wide = false, hint, path, tools } = {}) {
+  const node = element(tools ? "div" : "label", wide ? "field field-wide" : "field");
+  if (tools) {
+    const heading = element("div", "prompt-field-head");
+    const label = element("label", "field-label", title);
+    control.id ||= `parameter-${++fieldId}`;
+    label.htmlFor = control.id;
+    heading.append(label, tools);
+    node.append(heading, control);
+  } else node.append(element("span", "field-label", title), control);
   if (hint) node.append(element("span", "field-hint", hint));
   if (path) node.dataset.configPath = path;
   return node;
@@ -240,7 +248,7 @@ function schemaControl(value, property, required, onChange, multiline = false, k
 }
 
 export class VisualEditor {
-  constructor({ onChange, onNavigate, onModels, onRuns }) {
+  constructor({ onChange, onNavigate, onModels, onRuns, onOptimize }) {
     this.list = document.querySelector("#entity-list");
     this.heading = document.querySelector("#list-heading");
     this.form = document.querySelector("#detail");
@@ -249,6 +257,8 @@ export class VisualEditor {
     this.onNavigate = onNavigate;
     this.onModels = onModels;
     this.onRuns = onRuns;
+    this.onOptimize = onOptimize;
+    this.savedProviders = [];
     this.pendingSecrets = new Map();
     this.providerStatus = new Map();
     this.selected = { workflow: 0, ai: 0 };
@@ -267,6 +277,7 @@ export class VisualEditor {
       ai: this.draft.ai.providers[this.selected.ai]?.id,
     };
     this.draft = draft;
+    this.savedProviders = structuredClone(draft.ai.providers);
     this.savedWorkflowIds = new Set(draft.workflows.map((workflow) => workflow.id));
     this.pendingSecrets.clear();
     for (const [domain, choices] of [["workflow", draft.workflows], ["ai", draft.ai.providers]]) {
@@ -689,6 +700,13 @@ export class VisualEditor {
       if (!type) return;
       if (!workflow.actions) workflow.actions = actions;
       const action = { type, params: {} };
+      const schema = declarations[type].schema || {};
+      for (const [key, rawProperty] of Object.entries(schema.properties || {})) {
+        const property = schemaProperty(schema, rawProperty);
+        if (property.format === "multiline" && typeof property.default === "string") {
+          action.params[key] = property.default;
+        }
+      }
       const matching = this.draft.ai.providers.filter((provider) => provider.models.length);
       if (declarations[type].requires && matching.length === 1) {
         action.ai_config = { provider: matching[0].id, model: matching[0].models[0].id };
@@ -773,7 +791,8 @@ export class VisualEditor {
           for (const [key, rawProperty] of properties) {
             const property = schemaProperty(schema, rawProperty);
             const required = schema.required?.includes(key);
-            const multiline = key === "criteria" || ["array", "object"].includes(property.type);
+            const multiline = property.format === "multiline" || ["array", "object"].includes(property.type);
+            const assist = multiline && property.type === "string" && property["x-prompt-assist"];
             const getHint = () => [
               property.description,
               key === "threshold" ? "0–1 之间的小数。" : undefined,
@@ -783,18 +802,23 @@ export class VisualEditor {
                 : undefined,
             ].filter(Boolean).join(" ");
             let parameterField;
-            const control = schemaControl(params[key], property, required, (value) => {
-              updateParam(key, value, !required);
+            const value = params[key] === undefined && property.format === "multiline"
+              ? property.default : params[key];
+            const control = schemaControl(value, property, required, (value) => {
+              updateParam(key, value, !required && !assist);
               const hint = parameterField.querySelector(".field-hint");
               const text = getHint();
               if (text && hint) hint.textContent = text;
               else if (text) parameterField.append(element("span", "field-hint", text));
               else hint?.remove();
             }, multiline, key);
+            if (assist) control.rows = 8;
+            if (property.type === "string" && property.maxLength) control.maxLength = property.maxLength;
             parameterField = field(
               (Object.hasOwn(fieldLabels, key) ? fieldLabels[key] : property.title) || key,
               control,
-              { wide: multiline, hint: getHint() || undefined, path: `${path}.params.${key}` },
+              { wide: multiline, hint: getHint() || undefined, path: `${path}.params.${key}`,
+                tools: assist ? this.promptTools(control, property, action.ai_config) : undefined },
             );
             grid.append(parameterField);
           }
@@ -806,6 +830,114 @@ export class VisualEditor {
       list.append(card);
     });
     return section("处理动作", body, add);
+  }
+
+  promptTools(control, property, preferred) {
+    const tools = element("div", "prompt-tools");
+    const optimize = button("AI 优化", () => this.optimizePrompt(control, preferred), { style: "quiet" });
+    let reset;
+    if (typeof property.default === "string") {
+      reset = button("恢复默认", () => {
+        control.value = property.default;
+        control.dispatchEvent(new Event("input", { bubbles: true }));
+      }, { style: "quiet" });
+      tools.append(reset);
+    }
+    const update = () => {
+      optimize.disabled = !control.value.trim();
+      if (reset) reset.disabled = control.value === property.default;
+    };
+    control.addEventListener("input", update);
+    update();
+    tools.append(optimize);
+    return tools;
+  }
+
+  optimizePrompt(control, preferred) {
+    const original = control.value;
+    const nonChat = new RegExp(this.schemas.non_chat_model_pattern, "i");
+    const providers = this.savedProviders.map((provider) => ({
+      ...provider, models: provider.models.filter((model) => !nonChat.test(model.id)),
+    })).filter((provider) => provider.models.length);
+    let provider = providers.find((entry) => entry.id === preferred?.provider) || providers[0];
+    let model = (provider && provider.id === preferred?.provider
+      && provider.models.find((entry) => entry.id === preferred.model)?.id)
+      || provider?.models[0]?.id || "";
+    const dialog = modal("AI 优化");
+    dialog.classList.add("prompt-assist-dialog");
+    const description = element("p", "field-hint", "保留原意与语言，只整理表达和结构。使用已保存的提供商与模型；采用后仍需保存配置。");
+    const selectors = element("div", "form-grid");
+    const status = element("p", "field-hint");
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+    const preview = input("", null, { multiline: true, rows: 9, readOnly: true, name: "优化结果", placeholder: "优化后的规则将在这里预览" });
+    const output = field("结果预览", preview);
+    const actions = element("div", "dialog-actions");
+    let loading = false;
+    let controller;
+    const clear = () => { preview.value = ""; status.textContent = ""; update(); };
+    const providerSelect = select(provider?.id || "", providers.length
+      ? providers.map((entry) => [entry.id, entry.name]) : [["", "暂无可用提供商"]], (id) => {
+      provider = providers.find((entry) => entry.id === id);
+      model = provider?.models[0]?.id || "";
+      modelSelect.replaceChildren(...(provider?.models || []).map((entry) => {
+        const option = element("option", "", entry.name || entry.id);
+        option.value = entry.id;
+        return option;
+      }));
+      modelSelect.value = model;
+      clear();
+    }, "优化提供商");
+    const modelSelect = select(model, provider?.models.map((entry) => [entry.id, entry.name || entry.id])
+      || [["", "暂无可用模型"]], (id) => { model = id; clear(); }, "优化模型");
+    const adopt = button("采用", () => {
+      if (adopt.disabled || this.busy || !control.isConnected) return;
+      control.value = preview.value;
+      control.dispatchEvent(new Event("input", { bubbles: true }));
+      dialog.close();
+    }, { style: "primary" });
+    const optimize = button("优化", async () => {
+      if (loading || !provider || !model) return;
+      loading = true;
+      preview.value = "";
+      status.className = "field-hint";
+      status.textContent = "正在优化，请稍候…";
+      controller = new AbortController();
+      update();
+      try {
+        const result = await this.onOptimize({ provider: provider.id, model, text: original }, controller.signal);
+        if (!dialog.open) return;
+        if (typeof result.text !== "string" || !result.text.trim()) throw new Error("模型返回空文本，请重试或更换模型。");
+        preview.value = result.text;
+        status.textContent = preview.maxLength > 0 && result.text.length > preview.maxLength
+          ? `优化结果超过此参数的 ${preview.maxLength} 字限制，请重试。`
+          : "优化完成。确认后点击「采用」替换原文。";
+      } catch (error) {
+        if (!dialog.open) return;
+        status.className = "field-error";
+        status.textContent = error.message || "无法连接优化服务，请重试。";
+      } finally {
+        loading = false;
+        if (dialog.open) update();
+      }
+    });
+    const update = () => {
+      providerSelect.disabled = loading || !providers.length;
+      modelSelect.disabled = loading || !provider;
+      optimize.disabled = loading || !model || !original.trim();
+      optimize.textContent = loading ? "优化中…" : "优化";
+      output.setAttribute("aria-busy", String(loading));
+      adopt.disabled = loading || !preview.value.trim()
+        || (preview.maxLength > 0 && preview.value.length > preview.maxLength);
+    };
+    if (control.maxLength > 0) preview.maxLength = control.maxLength;
+    selectors.append(field("提供商", providerSelect), field("模型", modelSelect));
+    actions.append(button("取消", () => dialog.close()), adopt);
+    dialog.append(description, selectors, optimize, status, output, actions);
+    dialog.addEventListener("close", () => controller?.abort());
+    if (!providers.length) status.textContent = "请先在 AI 配置中保存支持对话生成的模型，专用决策等模型不可用于优化。";
+    update();
+    dialog.showModal();
   }
 
   unknownFields(action, params, updateParam) {

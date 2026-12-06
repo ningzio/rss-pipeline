@@ -1,9 +1,22 @@
 """Provider connection defaults shared by configuration, runtime and the admin UI."""
 
+import re
 from dataclasses import asdict, dataclass
 from typing import Literal
 
 Protocol = Literal["openai-chat", "openai-responses", "anthropic", "gemini"]
+
+# Model catalogs store IDs/names, not capability metadata. Exclude known dedicated
+# non-chat families, sharing the same rule with the schema-driven admin picker.
+NON_CHAT_MODEL_PATTERN = (
+    r"(?:^|[/_.:-])(?:decisions?|embeddings?|rerank(?:er)?|imagen|veo|"
+    r"whisper|tts|transcribe|imagegen)(?:$|[/_.:-])|"
+    r"(?:^|/)(?:dall-e|gpt-image|text-moderation|omni-moderation)(?:$|[-.])"
+)
+
+
+def supports_chat(model: str) -> bool:
+    return re.search(NON_CHAT_MODEL_PATTERN, model, re.IGNORECASE) is None
 
 
 @dataclass(frozen=True)

@@ -12,12 +12,13 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import ValidationError
+from pydantic import Field, ValidationError, field_validator
 
 from .actions import registry
-from .ai_catalog import catalog_data
+from .ai import AIClients, ResolvedAI
+from .ai_catalog import NON_CHAT_MODEL_PATTERN, catalog_data, supports_chat
 from .ai_models import ModelCatalogError, fetch_models
-from .config import AIProvider, Config
+from .config import AIProvider, AIReference, Config
 from .config_file import (
     ConfigDocument,
     InvalidConfig,
@@ -31,6 +32,7 @@ from .config_secrets import redact_config, resolve_secret, restore_config
 ASSETS = Path(__file__).with_name("admin_assets")
 NO_STORE = {"Cache-Control": "no-store"}
 MAX_CONFIG_BYTES = 1024 * 1024
+PROMPT_OPTIMIZE_TIMEOUT = 20
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin")
 
@@ -188,6 +190,7 @@ def schema_data() -> dict:
             if action.scope == "item"
         },
         "ai_providers": catalog_data(),
+        "non_chat_model_pattern": NON_CHAT_MODEL_PATTERN,
     }
 
 
@@ -320,6 +323,57 @@ async def available_models(request: Request) -> JSONResponse:
     except ModelCatalogError as exc:
         raise HTTPException(502, str(exc), headers=NO_STORE) from None
     return JSONResponse(models, headers=NO_STORE)
+
+
+class OptimizePromptRequest(AIReference):
+    text: str = Field(min_length=1, max_length=10_000)
+
+    @field_validator("text")
+    @classmethod
+    def nonblank_text(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("text must not be blank")
+        return value
+
+
+@admin_api.post("/ai/optimize-prompt")
+async def optimize_prompt(request: Request) -> JSONResponse:
+    try:
+        draft = OptimizePromptRequest.model_validate(request_json(await request_text(request)))
+    except (InvalidConfig, ValidationError):
+        # Do not echo request bodies or provider errors, which can contain secrets.
+        raise HTTPException(
+            422, "请提供有效的提供商、模型和规则正文（1–10000 字，不能全为空白）", headers=NO_STORE
+        ) from None
+    snapshot = await current_snapshot(request)
+    if snapshot.settings is None:
+        raise HTTPException(503, "当前配置不可用", headers=NO_STORE)
+    provider = next(
+        (p for p in snapshot.settings.ai.providers if p.id == draft.provider), None
+    )
+    if provider is None or draft.model not in {model.id for model in provider.models}:
+        raise HTTPException(422, "提供商或模型未注册，请先保存 AI 配置", headers=NO_STORE)
+    if not supports_chat(draft.model):
+        raise HTTPException(422, "请选择支持对话生成的模型，不能使用专用决策等模型", headers=NO_STORE)
+    credentials = {
+        name: value for name in provider.secret_names
+        if (value := resolve_secret(name, snapshot.stored_keys))
+    }
+    if not credentials:
+        raise HTTPException(422, "提供商密钥未配置，请先保存密钥", headers=NO_STORE)
+    try:
+        async with asyncio.timeout(PROMPT_OPTIMIZE_TIMEOUT):
+            text = await AIClients(credentials).optimize_prompt(
+                ResolvedAI(provider, draft.model), draft.text
+            )
+    except Exception as exc:
+        # SDK timeout subclasses vary by provider; never expose their raw messages.
+        if isinstance(exc, TimeoutError) or "timeout" in type(exc).__name__.lower():
+            raise HTTPException(504, "AI 优化超时（20 秒），请重试或更换模型", headers=NO_STORE) from None
+        raise HTTPException(
+            502, "AI 优化失败，模型未返回有效结果；请重试或更换模型", headers=NO_STORE
+        ) from None
+    return JSONResponse({"text": text}, headers=NO_STORE)
 
 
 async def workflow_store(workflow_id: str, request: Request):
