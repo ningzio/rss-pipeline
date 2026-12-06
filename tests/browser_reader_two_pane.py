@@ -89,7 +89,7 @@ def assert_artifacts(page):
     from playwright.sync_api import expect
 
     content = page.locator("#article-content")
-    expect(content.locator("strong")).to_have_text(["AI 翻译", "AI 摘要"])
+    expect(content.locator("strong")).to_have_text(["AI 翻译", "原文", "AI 摘要"])
     text = content.inner_text()
     assert text.index("AI 翻译") < text.index("正文") < text.index("AI 摘要"), text
 

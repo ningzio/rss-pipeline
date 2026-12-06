@@ -84,7 +84,7 @@ def walk(page, context, base, output, width, theme):
 
     # R01: mobile and desktop have the same ordered article controls.
     rows.first.click()
-    expect(page.locator("#article-content strong")).to_have_text(["AI 摘要", "AI 翻译"])
+    expect(page.locator("#article-content strong")).to_have_text(["AI 摘要", "AI 翻译", "原文"])
     expect(page.locator("#article-body-empty")).to_be_hidden()
     expect(page.locator("#previous-article")).to_be_disabled()
     expect(page.locator("#next-article")).to_be_visible()

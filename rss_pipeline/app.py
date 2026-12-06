@@ -57,18 +57,25 @@ ARTIFACT_LABELS = {
 }
 
 
+def _render_label(label: str) -> str:
+    return f"<p><strong>{escape(label)}</strong></p>"
+
+
 def _render_artifact(artifact: Artifact) -> str:
     body = f"<p>{escape(artifact.body)}</p>" if artifact.format == "text" else artifact.body
     if label := ARTIFACT_LABELS.get(artifact.kind):
-        return f"<p><strong>{escape(label)}</strong></p>{body}"
+        return _render_label(label) + body
     return body
 
 
 def _merge_content(item: Item) -> str:
     # Lists are appended in chain order; partitioning by position is stable.
-    lead = [_render_artifact(a) for a in item.artifacts if a.position == "lead"]
+    lead = [block for a in item.artifacts if a.position == "lead" and (block := _render_artifact(a))]
     trail = [_render_artifact(a) for a in item.artifacts if a.position == "trail"]
-    return "<hr>".join(block for block in [*lead, item.body, *trail] if block)
+    body = item.body
+    if lead and (plain_text(body) or re.search(r"<img\b", body, re.IGNORECASE)):
+        body = _render_label("原文") + body
+    return "<hr>".join(block for block in [*lead, body, *trail] if block)
 
 
 _RELEASE_NOTES_TITLE = re.compile(r"^Release notes from\s+(.+)$")

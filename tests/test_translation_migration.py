@@ -108,7 +108,7 @@ def test_translation_migration_preserves_wal_backup_and_is_idempotent(tmp_path, 
                 "<p><strong>AI 翻译</strong></p><p>First translation</p><hr>"
                 "<p><strong>AI 翻译</strong></p><p>Already lead</p><hr>"
                 "<p><strong>AI 翻译</strong></p><p>Second translation</p><hr>"
-                + article().content + "<hr><p>Unchanged note</p>"
+                "<p><strong>原文</strong></p>" + article().content + "<hr><p>Unchanged note</p>"
             )
             assert output.findtext("description") == expected
             assert output.findtext(f"{{{CONTENT_NS}}}encoded") == expected

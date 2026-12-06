@@ -96,7 +96,8 @@ def check_migration(output, state):
     assert not backup.exists()
     expected = (
         "<p><strong>AI 摘要</strong></p><p>要点：保留 &lt;原文&gt; &amp; 事实。</p><hr>"
-        "<p><strong>AI 翻译</strong></p>" + TRANSLATION + "<hr>" + BODY
+        "<p><strong>AI 翻译</strong></p>" + TRANSLATION
+        + "<hr><p><strong>原文</strong></p>" + BODY
     )
     boots = []
     for boot in range(2):

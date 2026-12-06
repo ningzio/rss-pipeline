@@ -156,6 +156,30 @@ def _as_html(value: str, detail: dict) -> str:
     return escape(value) if detail.get("type") == "text/plain" else value
 
 
+_TITLE_LIMIT = 80
+_SENTENCE_END = re.compile(r"[。！？!?][\"'”’」』）》】]*|\.(?=\s|$)")
+_TITLE_BOUNDARY = re.compile(r"\s+|(?<=[\u3400-\u9fff，、；：])")
+
+
+def normalize_title(title: str, body: str) -> str:
+    """Shorten long body-as-title posts before actions can translate either field."""
+    normalized = " ".join(title.split())
+    if len(normalized) <= _TITLE_LIMIT or not plain_text(body).startswith(normalized):
+        return title
+    end = _TITLE_LIMIT - 1  # Reserve one character for the ellipsis.
+    sentence = _SENTENCE_END.search(normalized)
+    if sentence and sentence.end() <= end:
+        end = sentence.end()
+    else:
+        # Prefer a word boundary for Latin text and a character boundary for CJK.
+        end = max(
+            (match.start() for match in _TITLE_BOUNDARY.finditer(normalized[:end + 1])
+             if match.start() <= end),
+            default=end,
+        )
+    return normalized[:end].rstrip() + "…"
+
+
 def parse_source_feed(body: bytes, source: SourceConfig, url: str) -> ParsedFeed:
     try:
         root = ET.fromstring(body)
@@ -192,13 +216,14 @@ def parse_source_feed(body: bytes, source: SourceConfig, url: str) -> ParsedFeed
         )
         identity = entry.get("id") or link or f"{title}\0{published}\0{summary}"
         guid = hashlib.sha256(f"{source.key}\0{identity}".encode()).hexdigest()
+        content = clean_html(content, link or url)
         items.append(
             Item(
                 guid=f"urn:rss-pipeline:{guid}",
-                title=title,
+                title=normalize_title(title, content or summary),
                 link=link,
                 published=published,
-                content=clean_html(content, link or url),
+                content=content,
                 summary=summary,
                 source=source_name or "RSS",
             )
