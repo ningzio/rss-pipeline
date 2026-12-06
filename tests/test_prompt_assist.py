@@ -85,7 +85,7 @@ def test_optimize_uses_registry_litellm_and_fixed_instructions(
     assert kwargs["model"] == prefix + PAYLOAD["model"]
     assert kwargs["api_key"] == "env-cpa-fixture"
     assert kwargs["api_base"] == "https://cpa.example.net/v1"
-    assert kwargs["timeout"] == 20 and kwargs["num_retries"] == 0
+    assert kwargs["timeout"] == 60 and kwargs["num_retries"] == 0
     if protocol == "openai-responses":
         assert kwargs["input"] == TEXT
         instructions = kwargs["instructions"]

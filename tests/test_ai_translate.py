@@ -194,7 +194,7 @@ def test_litellm_protocols_audit_and_restart_do_not_rebill(tmp_path, sdk, mode, 
     assert kwargs["model"] == "openai/gpt-6.1-sol"
     assert kwargs["api_base"] == "https://cpa.example.net/v1"
     assert kwargs["api_key"] == "fixture-key"
-    assert kwargs["timeout"] == 20 and kwargs["num_retries"] == 0
+    assert kwargs["timeout"] == 60 and kwargs["num_retries"] == 0
     prompt = kwargs.get("instructions") or kwargs["messages"][0]["content"]
     assert "中文" in prompt and "code" in prompt and "only" in prompt
     restarted = Poller(
