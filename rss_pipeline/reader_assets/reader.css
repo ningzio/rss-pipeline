@@ -81,9 +81,10 @@ a { color: inherit; }
 .text-button { min-height: 31px; flex: 0 0 auto; padding: 0 9px; border-color: transparent; background: transparent; color: var(--accent); font-size: 12px; }
 .text-button:hover { background: var(--accent-wash); }
 
+.timeline-scroll, .article-list { min-width: 0; }
 .article-list { border-top: 1px solid var(--line); }
 .entry {
-  position: relative; display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 16px;
+  position: relative; display: grid; width: 100%; min-width: 0; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 16px;
   padding: 17px 10px 17px 16px; border: 0; border-bottom: 1px solid var(--line); background: transparent;
   text-align: left; cursor: pointer;
 }
@@ -98,7 +99,8 @@ a { color: inherit; }
 .source-divider { color: var(--faint); }
 .source-name { overflow: hidden; text-overflow: ellipsis; }
 .entry-time { grid-column: 2; grid-row: 1; color: var(--muted); font-size: 11px; white-space: nowrap; }
-.entry-title { grid-column: 1 / -1; margin: 0; overflow: hidden; overflow-wrap: anywhere; color: var(--ink); font-size: 15px; font-weight: 580; letter-spacing: -.015em; line-height: 1.48; text-overflow: ellipsis; }
+.entry-title, .entry-excerpt { min-width: 0; overflow-wrap: anywhere; }
+.entry-title { grid-column: 1 / -1; margin: 0; overflow: hidden; color: var(--ink); font-size: 15px; font-weight: 580; letter-spacing: -.015em; line-height: 1.48; text-overflow: ellipsis; }
 .entry.unread .entry-title { font-weight: 670; }
 .entry.read .entry-title { color: var(--read); }
 .entry-excerpt { display: -webkit-box; grid-column: 1 / -1; margin: -1px 0 0; overflow: hidden; color: var(--muted); font-size: 12px; line-height: 1.55; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
@@ -135,7 +137,7 @@ a { color: inherit; }
 .prose h2 { font-size: 1.34em; }
 .prose h3 { font-size: 1.15em; }
 .prose h4, .prose h5, .prose h6 { font-size: 1em; }
-.prose a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.prose a[href] { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .prose blockquote { margin: 1.6em 0; padding: .1em 0 .1em 1.1em; border-left: 3px solid color-mix(in srgb, var(--accent) 38%, var(--line)); color: var(--muted); }
 .prose blockquote > :last-child { margin-bottom: 0; }
 .prose ul, .prose ol { margin: 0 0 1.4em; padding-left: 1.5em; }

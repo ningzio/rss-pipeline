@@ -38,10 +38,10 @@ function markRead(entry) {
   catch { /* The timeline remains usable when browser storage is unavailable. */ }
 }
 
-function safeWebURL(value) {
-  if (!value) return "";
+function safeWebURL(value, base = window.location.href) {
+  if (!value?.trim()) return "";
   try {
-    const url = new URL(value, window.location.href);
+    const url = new URL(value, base);
     return ["http:", "https:"].includes(url.protocol) ? url.href : "";
   } catch { return ""; }
 }
@@ -72,8 +72,10 @@ function parseFeed(xmlText, feed) {
     .filter((node) => node.localName.toLowerCase() === "item")
     .map((item) => {
       const sourceNode = directChild(item, "source");
+      const sourceURL = safeWebURL(sourceNode?.getAttribute("url"))
+        || safeWebURL(childText(channel, "link")) || window.location.href;
       const guid = childText(item, "guid");
-      const link = safeWebURL(childText(item, "link"));
+      const link = safeWebURL(childText(item, "link"), sourceURL);
       const published = childText(item, "pubDate");
       const content = firstChildText(item, ["encoded", "description"]);
       const entry = {
@@ -82,6 +84,7 @@ function parseFeed(xmlText, feed) {
         sourceTitle: sourceNode?.textContent?.trim() || "",
         title: childText(item, "title") || "未命名文章",
         link,
+        baseURL: link || sourceURL,
         guid,
         published,
         timestamp: Date.parse(published) || 0,
@@ -94,43 +97,77 @@ function parseFeed(xmlText, feed) {
     });
 }
 
-function allowAttribute(name, value) {
-  if (name === "href" || name === "src") return safeWebURL(value);
+function allowAttribute(name, value, base) {
+  if (name === "href" || name === "src") return safeWebURL(value, base) || null;
   if (["alt", "title", "width", "height", "colspan", "rowspan"].includes(name)) return value;
   return null;
 }
 
-function copySafeNode(node, outputDocument) {
-  if (node.nodeType === Node.TEXT_NODE) return outputDocument.createTextNode(node.nodeValue || "");
+function setExternalLink(anchor) {
+  anchor.setAttribute("target", "_blank");
+  anchor.setAttribute("rel", "noopener noreferrer");
+}
+
+function linkedText(value, outputDocument) {
+  const fragment = outputDocument.createDocumentFragment();
+  // Feeds and text artifacts often contain bare URLs rather than HTML anchors.
+  const pattern = /https?:\/\/[^\s<>"'\u0000-\u001f\u3000-\u303f\uff00-\uff65]+/giu;
+  let offset = 0;
+  for (const match of value.matchAll(pattern)) {
+    let label = match[0].replace(/[.,!?;:]+$/u, "");
+    for (const [open, close] of [["(", ")"], ["[", "]"], ["{", "}"]]) {
+      while (label.endsWith(close) && label.split(close).length > label.split(open).length) {
+        label = label.slice(0, -1);
+      }
+    }
+    const href = safeWebURL(label);
+    if (!href) continue;
+    fragment.append(outputDocument.createTextNode(value.slice(offset, match.index)));
+    const anchor = outputDocument.createElement("a");
+    anchor.setAttribute("href", href);
+    setExternalLink(anchor);
+    anchor.textContent = label;
+    fragment.append(anchor);
+    offset = match.index + label.length;
+  }
+  fragment.append(outputDocument.createTextNode(value.slice(offset)));
+  return fragment;
+}
+
+function copySafeNode(node, outputDocument, base, linkify = true) {
+  if (node.nodeType === Node.TEXT_NODE) {
+    const value = node.nodeValue || "";
+    return linkify ? linkedText(value, outputDocument) : outputDocument.createTextNode(value);
+  }
   if (node.nodeType !== Node.ELEMENT_NODE) return outputDocument.createDocumentFragment();
   const tag = node.localName.toLowerCase();
   if (DROP_CONTENT.has(tag)) return outputDocument.createDocumentFragment();
   if (!ALLOWED_TAGS.has(tag)) {
     const fragment = outputDocument.createDocumentFragment();
-    for (const child of node.childNodes) fragment.append(copySafeNode(child, outputDocument));
+    for (const child of node.childNodes) fragment.append(copySafeNode(child, outputDocument, base, linkify));
     return fragment;
   }
   const safe = outputDocument.createElement(tag);
   for (const attr of node.attributes) {
-    const value = allowAttribute(attr.name.toLowerCase(), attr.value);
+    const value = allowAttribute(attr.name.toLowerCase(), attr.value, base);
     if (value !== null) safe.setAttribute(attr.name.toLowerCase(), value);
   }
   if (tag === "a") {
-    safe.setAttribute("target", "_blank");
-    safe.setAttribute("rel", "noopener noreferrer");
+    setExternalLink(safe);
   }
   if (tag === "img") {
     safe.setAttribute("loading", "lazy");
     safe.setAttribute("decoding", "async");
   }
-  for (const child of node.childNodes) safe.append(copySafeNode(child, outputDocument));
+  const linkifyChildren = linkify && !["a", "pre", "code", "kbd", "samp"].includes(tag);
+  for (const child of node.childNodes) safe.append(copySafeNode(child, outputDocument, base, linkifyChildren));
   return safe;
 }
 
-function safeArticleFragment(markup) {
+function safeArticleFragment(markup, base) {
   const parsed = new DOMParser().parseFromString(markup || "", "text/html");
   const fragment = document.createDocumentFragment();
-  for (const child of parsed.body.childNodes) fragment.append(copySafeNode(child, document));
+  for (const child of parsed.body.childNodes) fragment.append(copySafeNode(child, document, base));
   return fragment;
 }
 
@@ -147,19 +184,27 @@ function relativeTime(value) {
   if (!Number.isFinite(timestamp)) return "时间未知";
   const delta = timestamp - Date.now();
   const abs = Math.abs(delta);
-  const units = [
-    [60, "second", 1], [3600, "minute", 60], [86400, "hour", 3600],
-    [604800, "day", 86400], [2629800, "week", 604800], [31557600, "month", 2629800],
-    [Infinity, "year", 31557600],
-  ];
-  const [, unit, divisor] = units.find(([limit]) => abs < limit);
-  return new Intl.RelativeTimeFormat("zh-CN", { numeric: "auto" }).format(Math.round(delta / (divisor * 1000)), unit);
+  if (abs < 60_000) return "刚刚";
+  const suffix = delta > 0 ? "后" : "前";
+  if (abs < 3_600_000) return Math.floor(abs / 60_000) + "分钟" + suffix;
+  if (abs < 86_400_000) return Math.floor(abs / 3_600_000) + "小时" + suffix;
+  if (abs < 604_800_000) return Math.floor(abs / 86_400_000) + "天" + suffix;
+  const date = new Date(timestamp);
+  const day = (date.getMonth() + 1) + "月" + date.getDate() + "日";
+  return date.getFullYear() === new Date().getFullYear()
+    ? day + " " + clockTime(date) : date.getFullYear() + "年" + day;
+}
+
+function clockTime(date) {
+  return String(date.getHours()).padStart(2, "0") + ":" + String(date.getMinutes()).padStart(2, "0");
 }
 
 function exactTime(value) {
   const timestamp = Date.parse(value);
-  if (!Number.isFinite(timestamp)) return "";
-  return new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" }).format(timestamp);
+  if (!Number.isFinite(timestamp)) return "时间未知";
+  const date = new Date(timestamp);
+  return date.getFullYear() + "年" + (date.getMonth() + 1) + "月" + date.getDate() + "日 "
+    + clockTime(date) + ":" + String(date.getSeconds()).padStart(2, "0");
 }
 
 function unreadCount(entries) {
@@ -337,13 +382,13 @@ function showArticle(entry) {
   markRead(entry);
   $("article-source").textContent = sourceLabel(entry);
   const date = $("article-date");
-  date.textContent = relativeTime(entry.published);
+  date.textContent = exactTime(entry.published);
   date.dateTime = Number.isFinite(Date.parse(entry.published)) ? new Date(entry.published).toISOString() : "";
   date.title = exactTime(entry.published);
   $("article-title").textContent = entry.title;
-  if (contentChanged) $("article-content").replaceChildren(safeArticleFragment(entry.html));
+  if (contentChanged) $("article-content").replaceChildren(safeArticleFragment(entry.html, entry.baseURL));
   const content = $("article-content");
-  $("article-body-empty").hidden = Boolean(content.textContent.trim() || content.querySelector("img[src]:not([src=''])"));
+  $("article-body-empty").hidden = Boolean(content.textContent.trim() || content.querySelector("img[src]:not([src=])"));
   $("article-body-empty").textContent = entry.link
     ? "这篇文章未提供正文。可点击「看原文」继续阅读。" : "这篇文章未提供正文，也未提供原文链接。";
   const original = $("original-link");
@@ -547,7 +592,7 @@ window.addEventListener("storage", (event) => {
 });
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261206.8", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.1", { scope: "/reader" }).catch(() => {}));
 }
 
 syncViews();
