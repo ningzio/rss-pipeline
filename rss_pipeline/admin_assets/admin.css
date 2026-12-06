@@ -90,6 +90,9 @@ body[data-auth="unlocked"] main { margin-left: var(--rail); }
 .button:active:not(:disabled) { box-shadow: inset 0 1px 3px rgb(25 40 70 / 12%); }
 .button-secondary:disabled, .button-quiet:disabled, .button-icon:disabled { opacity: .4; box-shadow: none; }
 .button-icon[aria-label^="移除"]:hover, .button-icon[aria-label^="删除"]:hover, .overview > .button:hover { color: var(--danger); background: var(--danger-bg); border-color: #f3ced4; }
+.button-danger { color: var(--danger); background: var(--panel); border-color: var(--danger); }
+.button-danger:hover:not(:disabled) { background: var(--danger-bg); border-color: var(--danger); }
+.button-danger:disabled { opacity: .4; }
 .form-input { display: block; width: 100%; min-width: 0; min-height: 38px; padding: 8px 11px; border: 1px solid var(--edge); border-radius: 7px; background: var(--panel); color: var(--ink); font-size: 13px; line-height: 1.5; box-shadow: 0 1px 2px rgb(25 40 70 / 3%); transition: border-color 140ms ease, box-shadow 140ms ease; }
 .form-input:hover:not(:disabled):not(:read-only), select.form-input:hover { border-color: #a9b3c8; }
 .form-input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px rgb(81 72 215 / 10%); outline: 0; }
@@ -127,6 +130,9 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--focus); outline-
 
 .banner, .notice { margin: 0 0 20px; padding: 12px 16px; border: 1px solid var(--selected-edge); border-radius: var(--radius); background: var(--selected); color: var(--text); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
 .banner { display: flex; align-items: center; gap: 8px; background: var(--warning-bg); border-color: #eed9af; }
+.unsaved-banner { margin: 12px 0 0; color: var(--warning); font-weight: 600; }
+.unsaved-banner svg { margin-top: 3px; align-self: flex-start; }
+.workspace:has(#unsaved-banner:not([hidden])) { --list-top: 173px; }
 .notice[data-kind="error"] { background: var(--danger-bg); border-color: #efc7ce; color: var(--danger); }
 .notice[data-kind="error"] > p { font-weight: 600; }
 .notice ul { margin: 6px 0 0; padding-left: 18px; }
@@ -134,12 +140,16 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--focus); outline-
 /* Selection is a quiet index; forms have their own stronger hierarchy. */
 .workspace-grid { display: grid; grid-template-columns: 216px minmax(0, 1fr); align-items: start; gap: 28px; }
 .panel { min-width: 0; background: var(--panel); border: 1px solid var(--edge); border-radius: 12px; }
-.workspace-list { position: sticky; top: 113px; max-height: calc(100dvh - 137px); overflow: auto; background: transparent; border: 0; border-radius: 0; }
+.workspace-list { position: sticky; top: var(--list-top, 113px); max-height: calc(100dvh - var(--list-top, 113px) - 24px); overflow: auto; background: transparent; border: 0; border-radius: 0; }
 .list-header { display: flex; align-items: center; justify-content: space-between; min-height: 40px; gap: 8px; padding: 0 4px 12px 10px; }
 .list-header h2 { color: var(--muted); font-size: 12px; font-weight: 600; }
 .list-header .button { background: var(--panel); border-color: var(--edge); }
 .entity-list { list-style: none; margin: 0; padding: 3px; }
 .entity-list li + li { margin-top: 6px; }
+.workflow-list-item { position: relative; }
+.workflow-list-item > .button-list { padding-right: 56px; }
+.workflow-list-item > .workflow-delete { position: absolute; top: 50%; right: 7px; transform: translateY(-50%); width: 40px; min-height: 44px; padding: 8px; }
+.workflow-list-item > .button-list > svg { display: none; }
 .button-list { width: 100%; min-height: 78px; padding: 13px 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; background: transparent; color: var(--text); border-radius: 9px; text-align: left; white-space: normal; box-shadow: none; }
 .button-list:hover:not(:disabled) { background: #eaeef6; }
 .button-list[aria-current="true"] { background: var(--panel); border-color: var(--edge); color: var(--ink); box-shadow: 0 2px 5px rgb(35 47 80 / 4%); }
@@ -206,6 +216,9 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--focus); outline-
 .provider-dialog > .section-head { padding: 0 0 18px; }
 .provider-dialog h2 { font-size: 21px; font-weight: 700; letter-spacing: -.025em; }
 .provider-dialog > .button-primary { display: flex; margin-left: auto; }
+.workflow-delete-dialog { width: min(480px, calc(100vw - 32px)); }
+.workflow-delete-dialog > p { color: var(--text); line-height: 1.8; overflow-wrap: anywhere; }
+.dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .provider-tabs { padding: 4px; gap: 4px; background: var(--inset); border-radius: 9px; }
 .provider-tabs .button { flex: 1; border-color: transparent; background: transparent; box-shadow: none; }
 .provider-tabs [aria-selected="true"] { color: var(--accent); background: var(--panel); border-color: var(--edge); box-shadow: 0 1px 3px rgb(24 33 62 / 4%); }
@@ -330,6 +343,7 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--focus); outline-
   body[data-auth="unlocked"] main { margin-left: 0; }
   .workspace { padding: 0 20px 40px; }
   .workspace-toolbar { display: flex; flex-direction: column; gap: 12px; padding-top: 18px; margin-bottom: 20px; border-bottom: 1px solid var(--edge); }
+  .workspace-toolbar > .unsaved-banner { margin: 0; }
   .page-heading { min-height: 0; padding: 0; border: 0; flex-wrap: wrap; row-gap: 14px; }
   .page-heading h1 { font-size: 22px; }
   .workspace-actions { flex: 1 1 100%; justify-content: space-between; gap: 8px; }
@@ -354,6 +368,8 @@ input[type="checkbox"]:focus-visible { outline: 2px solid var(--focus); outline-
   .overview h2 { font-size: 22px; }
   .overview > .button { padding-inline: 5px; font-size: 11px; }
   .overview > .button svg { width: 13px; height: 13px; }
+  .overview > .button-danger { min-height: 44px; padding-inline: 10px; }
+  .workflow-delete-dialog .button { min-height: 44px; }
   .section-head { padding: 12px 16px; min-height: 56px; }
   .section-body { padding: 16px; }
   .section-head h3 { font-size: 13px; }

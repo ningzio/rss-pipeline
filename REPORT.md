@@ -1,50 +1,45 @@
-# Source labels completion report
+# Workflow delete completion report
 
-Branch: `feature-source-labels`
+Branch: `feature-workflow-delete`
 Date: 2026-12-06
 
 ## What changed
 
-- Added optional source `label` (trimmed; blank means unset) and workflow `source_title_prefix` (default `false`) to the existing configuration models.
-- Output RSS always includes the standard, unnamespaced RSS 2.0 `<source url="…">…</source>` element when the stored source key resolves to a configured source. The URL is the configured feed URL. Display-name priority is `label` → cached upstream feed title → source ID (or the existing generated source key when no ID is configured).
-- Enabling the workflow switch renders titles as `[display name] original title`. Both the prefix and current label are resolved when assembling the feed, so saved changes apply to cached items immediately. The stored item JSON, original title/body, action plan, and AI input are unchanged. XML text is escaped and invalid XML characters are removed through the existing rendering helper; output ETags change with the rendered content.
-- Added the optional 「显示名」 input to each admin source row and 「标题标注来源」 checkbox under 「RSS 输出」 using the existing input/field/config-path and checkbox rendering patterns. Shared the checkbox helper with the existing full-text control, adjusted only source-row grid placement for the extra field, and kept the canvas unchanged.
-- Bumped the CSS, admin module, and imported visual module cache version to `20261206.3`. Added README documentation and a reproducible fixture/browser check.
+- Changed the detail view's 「删除工作流」 control from quiet styling to a danger-colored outlined button with the existing trash icon. It uses the existing `--danger` / `--danger-bg` palette; mobile detail controls have a 44px minimum height.
+- Added an always-visible outlined trash button to every workflow list item, with a descriptive accessible name and tooltip. Its 40×44px target is available without hover, including on touch screens. It is a sibling of the workflow-selection button, so opening or cancelling deletion cannot switch the selected workflow. Selection text reserves space for the delete control.
+- Both entry points share one confirmation handler using the existing page `dialog` component pattern. The message is exactly: `确认删除工作流「X」？保存配置后生效，其订阅地址将失效。` The name is inserted as literal text, falling back to the workflow ID when no title is set.
+- The dialog starts with focus on 「取消」. Cancel, Escape, the close control, and Enter on the initial focus leave the draft intact. Confirmation removes only the intended draft object. Removing an earlier list row preserves the currently selected workflow; removing the current or final row selects a valid remaining workflow or the existing empty state. Focus returns to a usable control.
+- Added a warning banner inside the sticky toolbar: `有未保存的更改，请点击「保存配置」后生效。` It follows the existing dirty-state calculation, survives navigation and validation, remains visible while scrolling, and clears when changes are saved or discarded. The desktop list's sticky offset accommodates it. The existing enabled primary Save button remains the persistence action.
+- Bumped CSS, the admin entry module, and its visual-editor import to cache version `20261206.4`; preserved the existing no-store asset behavior.
+- Added `tests/browser_workflow_delete.py` and updated existing browser walkthroughs to confirm workflow deletion and to distinguish selection buttons from the new accessible delete buttons.
 
-## Where source attribution comes from
+The backend, config-saving contracts, hot application, ETags, secret handling, and scheduling were not changed. Confirming deletion does not send a config write, change the saved file, or revoke the feed. Those effects still occur only after 「保存配置」.
 
-`Poller._ingest` already receives the exact `SourceConfig` being fetched. Its `source.key` is the same stable key used by per-source validators and source-scoped GUID generation. `Store.ingest` now writes that key to `entries.source_key`, outside the item JSON, so action results cannot overwrite attribution. Output reads it with a workflow-scoped join to `source_state.feed_title` and resolves the current source configuration by key; it does not infer attribution from potentially ambiguous human-readable `Item.source` strings.
+## Verification and results
 
-The feed parser now returns normalized feed-title metadata alongside its entries in one parse. Successful normal fetches cache that title in `source_state`, including empty feeds. A missing title preserves a previously cached title; 304 or invalid responses do not replace metadata. There are no extra feed requests for labels or rendering.
-
-Existing SQLite databases receive nullable `entries.source_key` and `source_state.feed_title` columns automatically. Before any schema changes, SQLite's backup API snapshots the original database, including committed WAL pages, to `<database>.pre-source-labels.bak` with mode `0600`. Startup is idempotent and does not overwrite that backup. The previous run-history migration retains its backup behavior.
-
-Legacy entries without a source key are left unchanged until a normal successful refetch encounters their existing source-scoped GUID; only the missing attribution is then filled, with no new-item count, content overwrite, or reprocessing. Until attribution is known (or if its source is no longer configured), the item remains publishable with its original title and no guessed source annotation. No one-off refetch or production-data backfill was performed.
-
-## Verification and test results
-
-- `.venv/bin/pytest -q`: **205 passed, 1 failed**. The sole failure is the documented existing `tests/test_pipeline.py::test_rss_output_carries_workflow_ttl` (its request uses the redacted token and returns 404). It was left unchanged. The local fixture independently verifies the generated channel TTL is `1440` for a one-day workflow.
-- `.venv/bin/pytest -q tests/test_source_labels.py tests/test_admin.py`: **55 passed**.
-- New coverage: 22 source-label cases plus one admin hot-apply integration case. Includes single/multiple sources; prefix on/off; label/feed-title/ID priority; sources without IDs; identical upstream GUIDs across sources; XML escaping; cached-item toggling and ETag changes; unchanged stored titles/content and AI title input; empty/renamed feeds; missing-title/304/error behavior; restart persistence; per-workflow isolation; WAL-inclusive migration backups, mode `0600`, idempotence, queue/validator preservation, and safe legacy GUID attribution.
+- `.venv/bin/pytest -q`: **205 passed, 1 failed**, in 12.29s. The only failure is the documented existing `tests/test_pipeline.py::test_rss_output_carries_workflow_ttl` (its redacted-token request returns 404). It was left unchanged. Log: `/home/ubuntu/agent/ux/delete-shots/pytest.log`.
 - `.venv/bin/ruff check rss_pipeline tests`: **passed**.
 - `git diff --check`: **passed**.
-- `/home/ubuntu/agent/browser-venv/bin/python tests/browser_source_labels.py`: **passed** using real Chromium **159.0.8154.6**, desktop **1440×1100** and mobile **390×844**.
-- Browser checks cover editing source labels, the output checkbox, save/reload persistence, immediate hot application, prefix on/off, clearing a label to restore the cached-title fallback, standard XML source elements/URLs, conditional ETags, and unchanged fixture database entry rows with zero action executions. Both widths had **zero JavaScript/console errors**, **zero external browser requests**, and **no horizontal overflow**. Both screenshots were visually inspected.
-- The browser harness starts an ephemeral local FastAPI instance on `127.0.0.1` with two multi-source workflows, stubbed feed transport, a fixture admin token, and a temporary SQLite/config directory. Subsequent source requests return 304, proving changes work without re-ingesting articles. No real provider key or external feed/model traffic is needed. The fixture process is stopped and its temporary state removed when the check ends.
+- `/home/ubuntu/agent/browser-venv/bin/python tests/browser_workflow_delete.py`: **passed**, real Chromium **159.0.8154.6**, **1440×1100** desktop and **390×844** mobile with touch enabled.
+- New browser coverage verifies both entry points and exact confirmation text; visible danger styling before hover; touch targets; cancel/Escape/close/Enter and focus behavior; non-current-row deletion without selection changes; deletion before the current selection; title escaping and ID fallback; deleting the final draft and a newly added unsaved workflow; persistent unsaved warning across validation, tabs and scrolling; and a valid empty state.
+- Persistence checks compare the saved config bytes, API workflow list and ETag before Save, and verify all original feeds still return 200. Only the existing Save action issues a PUT; afterward the config reflects deletion, deleted feeds return 404, the surviving feed returns 200, the warning clears, and Save is disabled.
+- Both new-check viewports recorded **zero JavaScript/console errors**, **zero native confirmation dialogs**, **zero external browser requests**, and **no horizontal overflow**. Desktop and mobile entry-point, dialog and unsaved-state screenshots were visually reviewed.
+- All four existing fixture/browser regressions also **passed** using the browser virtualenv: `tests/browser_ui_redesign.py`, `tests/browser_action_canvas.py`, `tests/browser_ai_translate.py`, and `tests/browser_source_labels.py`. Their logs and artifacts are under `delete-shots/regression/`, `canvas-regression/`, `translate-regression/`, and `labels-regression/`, with corresponding `.log` files beside those directories.
 
-## Evidence and screenshots
+All browser checks use ephemeral local FastAPI instances bound to `127.0.0.1`, temporary fixture config/SQLite state, stubbed feeds or model boundaries, and fixture credentials. Each fixture process is stopped and temporary state removed at completion. No production configuration or data was accessed. Nothing was deployed, and `main` was not merged or modified.
 
-Artifacts are outside the repository in `/home/ubuntu/agent/ux/labels-shots/`:
+## Screenshot inventory
 
-- `labels-1440.png` — desktop admin, source label filled and output prefix enabled.
-- `labels-390.png` — mobile admin, source label filled and output prefix enabled.
-- `feed-1440.xml`, `feed-390.xml` — parsed/validated two-source RSS with standard source metadata and prefixes enabled.
-- `feed-prefix-off-1440.xml`, `feed-prefix-off-390.xml` — the same stored items with prefixes disabled; source metadata remains present.
-- `config-1440.json`, `config-390.json` — saved fixture workflow configuration.
-- `results.json` — per-viewport checks, Chromium version, zero errors and overflow results.
-- `fetches.json` — stub source-fetch requests and conditional headers.
-- `server.log` — fixture server output (an existing optional SOCKS dependency warning; no application error).
+All paths below are relative to `/home/ubuntu/agent/ux/delete-shots/`.
 
-The initial browser harness run exposed a synchronization issue in the check: matching a hidden old success notice could race a later save. The harness now waits for the actual PUT response, a visible success notice, and save completion. The rerun passed at both widths.
+| Evidence | Desktop 1440px | Mobile 390px |
+| --- | --- | --- |
+| Both always-visible delete entries | `entry-points-1440.png` | `entry-points-390.png` |
+| Detail-entry confirmation | `detail-dialog-1440.png` | `detail-dialog-390.png` |
+| Non-current list-entry confirmation | `list-dialog-1440.png` | `list-dialog-390.png` |
+| List deletion: draft removed, warning visible | `list-deleted-unsaved-1440.png` | `list-deleted-unsaved-390.png` |
+| Detail deletion: draft removed, warning visible | `detail-deleted-unsaved-1440.png` | `detail-deleted-unsaved-390.png` |
+| Saved configuration: warning cleared | `saved-1440.png` | `saved-390.png` |
+| Final workflow removed from draft | `empty-draft-1440.png` | `empty-draft-390.png` |
 
-No production data/configuration was accessed, no deployment was performed, and `main` was not merged or modified.
+`results.json` contains the per-viewport checks, screenshot filenames, browser version and error counts; `browser.log` contains the successful check output, and `server.log` contains the local fixture-server output (only the existing optional SOCKS dependency warning).

@@ -152,7 +152,7 @@ def check_browser(base, artifacts, state):
             page.goto(base + "/admin")
             page.locator("#admin-token").fill("fixture-admin-token")
             page.locator("#login").click()
-            page.get_by_role("button", name=f"翻译验证 {width}", exact=False).click()
+            page.locator("#entity-list .button-list").filter(has_text=f"翻译验证 {width}").click()
             expect(page.locator(".overview h2")).to_have_text(f"翻译验证 {width}")
             picker = page.get_by_role("combobox", name="添加动作", exact=True)
             expect(picker.locator('option[value="ai_translate"]')).to_have_text("AI 翻译")

@@ -334,7 +334,7 @@ def check_browser(base, artifacts):
             expect(history).to_have_attribute("aria-busy", "false")
             history.locator('[data-run-id="canvas-mixed"] summary').click()
             expect(canvas).to_contain_text("读取中")
-            page.get_by_role("button", name="零动作测试", exact=False).click()
+            page.locator("#entity-list .button-list").filter(has_text="零动作测试").click()
             page.evaluate("window.canvasHeld.shift()()")
             expect(canvas.locator(".canvas-node")).to_have_count(2)
             expect(canvas).to_contain_text("结构模式")
@@ -348,7 +348,7 @@ def check_browser(base, artifacts):
             expect(canvas.locator(".canvas-node").nth(1)).to_contain_text("发布 0")
             expect(details).to_contain_text("本轮此节点没有记录")
 
-            page.get_by_role("button", name="大量明细测试", exact=False).click()
+            page.locator("#entity-list .button-list").filter(has_text="大量明细测试").click()
             history.locator('[data-run-id="canvas-large"] summary').click()
             expect(canvas.locator(".canvas-node").nth(1)).to_contain_text("执行 55")
             canvas.locator(".canvas-node").nth(1).click()
@@ -364,7 +364,7 @@ def check_browser(base, artifacts):
             details.get_by_role("button", name="显示更多", exact=True).click()
             expect(details.locator(".run-item")).to_have_count(55)
 
-            page.get_by_role("button", name="长链多来源测试", exact=False).click()
+            page.locator("#entity-list .button-list").filter(has_text="长链多来源测试").click()
             expect(canvas.locator(".canvas-node")).to_have_count(14)
             expect(canvas.locator(".canvas-node").first).to_contain_text("60 个来源")
             canvas.locator(".canvas-node").first.click()

@@ -155,9 +155,10 @@ def check_browser(base, artifacts):
             expect(page.get_by_role("textbox", name="完整订阅地址")).not_to_have_value("")
             expect(page.locator(".run-records")).to_have_attribute("aria-busy", "false")
             page.get_by_role("button", name="删除工作流", exact=True).click()
+            page.get_by_role("dialog").get_by_role("button", name="确认删除", exact=True).click()
             page.locator("#save").click()
             expect(page.locator("#notice")).to_contain_text("配置已保存并已生效")
-            page.get_by_role("button", name="工作流走查", exact=False).click()
+            page.locator("#entity-list .button-list").filter(has_text="工作流走查").click()
 
             page.locator("#tab-ai").click()
             expect(page.locator("#workspace-title")).to_have_text("AI 配置")
@@ -216,6 +217,7 @@ def check_browser(base, artifacts):
             # Empty state and workflow CRUD, without changing the archived seed view.
             for _ in range(4):
                 page.get_by_role("button", name="删除工作流", exact=True).click()
+                page.get_by_role("dialog").get_by_role("button", name="确认删除", exact=True).click()
             expect(page.locator(".empty-panel")).to_contain_text("还没有工作流")
             shot("empty-workflows")
             latest = page.request.get(base + "/admin/api/config", headers=auth)

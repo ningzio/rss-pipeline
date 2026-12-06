@@ -115,7 +115,7 @@ def check_browser(base, artifacts, state):
             page.goto(base + "/admin")
             page.locator("#admin-token").fill("fixture-labels-admin")
             page.locator("#login").click()
-            page.get_by_role("button", name=f"来源标注验证 {width}", exact=False).click()
+            page.locator("#entity-list .button-list").filter(has_text=f"来源标注验证 {width}").click()
             expect(page.locator(".overview h2")).to_have_text(f"来源标注验证 {width}")
             workflow_id = f"labels-{width}"
             feed_url = f"{base}/feeds/{workflow_id}.xml"

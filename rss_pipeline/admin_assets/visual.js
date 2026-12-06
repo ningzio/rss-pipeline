@@ -317,6 +317,31 @@ export class VisualEditor {
     this.form.querySelector('[aria-label="工作流 ID"]')?.select();
   }
 
+  removeWorkflow(workflow) {
+    if (this.busy || !this.draft.workflows.includes(workflow)) return;
+    const dialog = modal("删除工作流");
+    dialog.classList.add("workflow-delete-dialog");
+    const description = element("p", "", `确认删除工作流「${workflow.title || workflow.id}」？保存配置后生效，其订阅地址将失效。`);
+    description.id = "workflow-delete-description";
+    dialog.setAttribute("aria-describedby", description.id);
+    const actions = element("div", "dialog-actions");
+    const cancel = button("取消", () => dialog.close());
+    cancel.autofocus = true;
+    actions.append(cancel, button("确认删除", () => {
+      const index = this.draft.workflows.indexOf(workflow);
+      if (this.busy || index < 0) return;
+      dialog.close();
+      this.draft.workflows.splice(index, 1);
+      if (index < this.selected.workflow) this.selected.workflow--;
+      this.selected.workflow = Math.max(0, Math.min(this.selected.workflow, this.draft.workflows.length - 1));
+      this.changed({ render: true });
+      (this.list.querySelector('[aria-current="true"]') || this.form.querySelector("button"))?.focus();
+    }, { style: "danger", glyph: "trash" }));
+    dialog.append(description, actions);
+    dialog.showModal();
+    cancel.focus();
+  }
+
   catalog(provider) {
     return this.schemas.ai_providers.find((entry) => entry.id === provider.builtin_id);
   }
@@ -462,6 +487,13 @@ export class VisualEditor {
         remove.dataset.locked = String(this.references(entry.id).length > 0);
         remove.disabled = this.busy || remove.dataset.locked === "true";
         listItem.append(remove);
+      } else {
+        listItem.classList.add("workflow-list-item");
+        const remove = button(`删除工作流 ${title}`, () => this.removeWorkflow(entry),
+          { style: "danger", glyph: "trash", compact: true });
+        remove.classList.add("workflow-delete");
+        remove.disabled = this.busy;
+        listItem.append(remove);
       }
       this.list.append(listItem);
     });
@@ -484,11 +516,8 @@ export class VisualEditor {
     if (!workflow) {
       this.form.append(this.empty("还没有工作流", "创建工作流后即可配置来源和处理动作。", "新建工作流", () => this.addWorkflow()));
     } else {
-      const remove = button("删除工作流", () => {
-        this.draft.workflows.splice(this.selected.workflow, 1);
-        this.selected.workflow = Math.max(0, Math.min(this.selected.workflow, this.draft.workflows.length - 1));
-        this.changed({ render: true });
-      }, { style: "quiet", glyph: "trash" });
+      const remove = button("删除工作流", () => this.removeWorkflow(workflow),
+        { style: "danger", glyph: "trash" });
       const overview = this.overview(workflow.title || workflow.id, `/feeds/${workflow.id}.xml`, remove, true);
       const canvas = actionCanvas(workflow, {
         declarations: this.schemas.actions || {}, providers: this.draft.ai.providers,

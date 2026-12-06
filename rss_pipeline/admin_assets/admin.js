@@ -1,4 +1,4 @@
-import { icon, VisualEditor } from "./visual.js?v=20261206.3";
+import { icon, VisualEditor } from "./visual.js?v=20261206.4";
 
 const configURL = "/admin/api/config";
 const schemaURL = "/admin/api/schema";
@@ -22,6 +22,7 @@ const structuredPanel = byId("structured-panel");
 const yamlPanel = byId("yaml-panel");
 const tabs = [...workspace.querySelectorAll("[role=tab]")];
 const configStatus = byId("config-status");
+const unsavedBanner = byId("unsaved-banner");
 const restartBanner = byId("restart-banner");
 const reload = byId("reload");
 const validate = byId("validate");
@@ -103,6 +104,7 @@ function updateControls() {
   const restartRequired = configRestart || secretsRestart;
   configStatus.textContent = hasChanges() ? "有未保存更改" : restartRequired ? "待重启生效" : "当前配置";
   configStatus.dataset.state = hasChanges() ? "dirty" : restartRequired ? "restart" : "active";
+  unsavedBanner.hidden = !hasChanges();
   restartBanner.hidden = !restartRequired;
   const isYaml = activeTab === "yaml";
   save.disabled = busy || !(isYaml ? yamlDirty() : structuredDirty && structuredRevision !== null);

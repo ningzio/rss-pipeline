@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>配置管理 · RSS Pipeline</title>
-  <link rel="stylesheet" href="/admin/assets/admin.css?v=20261206.3">
-  <script type="module" src="/admin/assets/admin.js?v=20261206.3"></script>
+  <link rel="stylesheet" href="/admin/assets/admin.css?v=20261206.4">
+  <script type="module" src="/admin/assets/admin.js?v=20261206.4"></script>
 </head>
 <body>
   <header class="topbar">
@@ -64,6 +64,9 @@
             </div>
           </div>
         </div>
+        <p id="unsaved-banner" class="banner unsaved-banner" role="status" hidden>
+          <span data-icon="info" aria-hidden="true"></span>有未保存的更改，请点击「保存配置」后生效。
+        </p>
       </div>
       <p id="restart-banner" class="banner" role="status" hidden>
         <span data-icon="info" aria-hidden="true"></span>已保存的更改会在重启容器后生效。
