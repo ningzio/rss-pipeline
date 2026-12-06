@@ -141,8 +141,14 @@ def test_modes_preserve_html_links_images_and_code(mode):
     )
     result = asyncio.run(run(item, Params(mode=mode), context(ai)))
     assert result.item.title == "标题"
-    assert result.item.content == (body + "<hr>" + expected if mode == "bilingual" else expected)
-    assert result.item.summary == result.item.content
+    assert result.item.content == (body if mode == "bilingual" else expected)
+    assert result.item.summary == (item.summary if mode == "bilingual" else expected)
+    if mode == "bilingual":
+        assert [artifact.model_dump() for artifact in result.artifacts] == [
+            {"kind": "translation", "position": "trail", "format": "html", "body": expected}
+        ]
+    else:
+        assert result.artifacts == []
     assert result.item.guid == item.guid
     assert result.item.link == item.link
     assert item.title == "A title" and item.content == body
@@ -170,11 +176,17 @@ def test_litellm_protocols_audit_and_restart_do_not_rebill(tmp_path, sdk, mode, 
     asyncio.run(poller.run_once())
     (result,) = poller.store.latest(10)
     assert result.title == "标题"
-    assert result.content == (
-        item.content + "<hr>" + translated(item.content)
-        if mode == "bilingual"
-        else translated(item.content)
-    )
+    assert result.content == (item.content if mode == "bilingual" else translated(item.content))
+    assert result.summary == (item.summary if mode == "bilingual" else translated(item.content))
+    if mode == "bilingual":
+        assert [artifact.model_dump() for artifact in result.artifacts] == [
+            {
+                "kind": "translation", "position": "trail", "format": "html",
+                "body": translated(item.content), "action": "ai_translate", "action_index": 0,
+            }
+        ]
+    else:
+        assert result.artifacts == []
     assert action_records(poller.store) == [
         (
             "completed",
@@ -447,4 +459,6 @@ def test_translation_uses_current_chain_content_and_summary_uses_translation(tmp
     assert "in full" in ai.translate.call_args.args[1]
     assert ai.summarize.call_args.args[1] == "阅读指南 in full."
     (item,) = store.latest(10)
-    assert item.title == "标题" and "译文的摘要" in item.content and "阅读指南" in item.content
+    assert item.title == "标题" and "阅读指南" in item.content
+    assert item.artifacts[0].body == "译文的摘要"
+    assert "译文的摘要" not in item.content

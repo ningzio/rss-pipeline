@@ -61,6 +61,9 @@ gradients, glassmorphism or decorative AI styling.
 
 ## Invariants
 
+- Actions append supplemental output through `ActionResult.artifacts`; never
+  splice presentation headings or separators into `content`. Only body-rewriting
+  actions write `content`. Artifact consumers must declare `consumes_artifacts`.
 - An action failure never silently drops an item: filter errors pass the
   item through, and per-action outcomes are recorded in `action_runs`.
 - The first successful fetch of a source publishes its existing items as-is;

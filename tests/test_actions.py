@@ -108,9 +108,12 @@ def test_filter_timeout_allows_full_text_then_summary_and_repoll_does_not_rebill
             workflow, Store(Database(database), workflow.id), fetch, ai, providers
         ).run_once()
         (item,) = store.latest(5)
-        assert "索引缩短了查询时间。" in item.content
+        assert item.artifacts[0].body == "索引缩短了查询时间。"
+        assert item.artifacts[0].kind == "summary"
+        assert item.artifacts[0].action_index == 2
         assert "https://example.org/method" in item.content
-        assert item.content.index("AI 摘要") < item.content.index("composite index")
+        assert "composite index" in item.content
+        assert "AI 摘要" not in item.content
         kwargs = sdk.acompletion.call_args.kwargs
         assert kwargs["api_key"] == "cpa-key"
         assert kwargs["model"] == "openai/gpt-6.1-sol"
@@ -164,8 +167,10 @@ def test_responses_summary_writes_text_and_preserves_article(tmp_path, sdk):
         poller = Poller(workflow, store, fetch, ai, {provider.id: provider})
         await poller.run_once()
         await poller.run_once()
-        assert "Response &lt;summary&gt;" in store.latest(1)[0].content
-        assert "Feed body" in store.latest(1)[0].content
+        (item,) = store.latest(1)
+        assert item.artifacts[0].body == "Response <summary>"
+        assert item.artifacts[0].format == "text"
+        assert item.content == "Feed body"
         assert sdk.aresponses.call_args.kwargs["model"] == "openai/gpt-6.1-sol"
         assert sdk.aresponses.call_args.kwargs["input"] == "Feed body"
         sdk.acompletion.assert_not_called()

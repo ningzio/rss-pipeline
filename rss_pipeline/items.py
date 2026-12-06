@@ -5,12 +5,13 @@ from datetime import UTC, datetime
 from html import escape
 from html.parser import HTMLParser
 from io import BytesIO
+from typing import Literal
 from urllib.parse import urljoin, urlsplit
 from xml.etree import ElementTree as ET
 
 import feedparser
 import nh3
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 from .config import SourceConfig
 
@@ -74,6 +75,22 @@ BLOCKS = TAGS - {
 }
 
 
+class ArtifactOutput(BaseModel):
+    """Append-only action output, without feed presentation or runner provenance."""
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: str = Field(min_length=1)
+    position: Literal["lead", "trail"]
+    format: Literal["text", "html"]
+    body: str
+
+
+class Artifact(ArtifactOutput):
+    action: str = Field(min_length=1)
+    action_index: int = Field(ge=0)
+
+
 class Item(BaseModel):
     guid: str
     title: str
@@ -82,6 +99,12 @@ class Item(BaseModel):
     content: str
     summary: str
     source: str
+    artifacts: list[Artifact] = Field(default_factory=list)
+
+    @property
+    def body(self) -> str:
+        """Current body, falling back to the source excerpt when content is absent."""
+        return self.content or self.summary
 
 
 @dataclass(frozen=True)

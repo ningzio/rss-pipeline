@@ -218,6 +218,7 @@ def test_legacy_migration_is_idempotent_preserves_data_and_secures_backup(tmp_pa
         assert row["run_id"] is None
         assert row["created_at"] > 0
         assert json.loads(row["metadata"]) == {"probability": 0.1}
+        assert json.loads(row["artifacts"]) == []
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
     assert store.latest(1)[0].title == "Old article"
     assert store.validators(source.key) == {"If-None-Match": "legacy-v2"}

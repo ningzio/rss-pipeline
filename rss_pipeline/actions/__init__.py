@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from ..ai import AIClients, ResolvedAI
 from ..config import AIKind
-from ..items import Item
+from ..items import ArtifactOutput, Item
 from ..network import Fetcher
 
 
@@ -26,6 +26,8 @@ class ActionResult:
     item: Item
     dropped: bool = False
     metadata: dict[str, Any] = field(default_factory=dict)
+    # A delta to append; the runner supplies action identity and persists it.
+    artifacts: list[ArtifactOutput] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -37,6 +39,8 @@ class Action:
     requires: AIKind | None = None
     timeout: float | None = 30
     audit_params: tuple[str, ...] = ()
+    # Artifact input is opt-in by kind. Undeclared outputs stay hidden from actions.
+    consumes_artifacts: tuple[str, ...] = ()
 
 
 @cache

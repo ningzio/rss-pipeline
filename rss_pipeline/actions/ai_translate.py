@@ -4,7 +4,7 @@ from typing import Literal
 from pydantic import ConfigDict, Field, field_validator
 
 from ..config import StrictModel
-from ..items import Item, plain_text
+from ..items import ArtifactOutput, Item, plain_text
 from . import Action, ActionContext, ActionResult
 from ._translation import translate_html
 
@@ -33,13 +33,23 @@ async def run(item: Item, params: Params, context: ActionContext) -> ActionResul
     if context.ai_config is None:
         raise ValueError("AI provider and model are required")
     title = plain_text(await translate_html(escape(item.title), params.target_language, context))
-    original = item.content or item.summary
+    original = item.body
     translated = await translate_html(original, params.target_language, context)
-    content = f"{original}<hr>{translated}" if params.mode == "bilingual" else translated
-    # Publish atomically only after every chunk succeeded. RSS descriptions must
-    # also reflect the resulting body rather than a stale source-language summary.
+    # Publish atomically only after every chunk succeeded. Bilingual output never
+    # rewrites the body or source excerpt; presentation belongs to feed rendering.
+    if params.mode == "bilingual":
+        return ActionResult(
+            item.model_copy(update={"title": title}),
+            artifacts=[
+                ArtifactOutput(
+                    kind="translation", position="trail", format="html", body=translated
+                )
+            ],
+        )
+    # Keep the legacy description fallback in the body's language for replacement
+    # translations without artifacts. This contains only the body, never a merge.
     return ActionResult(
-        item.model_copy(update={"title": title, "content": content, "summary": content})
+        item.model_copy(update={"title": title, "content": translated, "summary": translated})
     )
 
 

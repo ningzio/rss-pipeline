@@ -34,7 +34,9 @@ class Params(StrictModel):
 async def run(item: Item, params: Params, context: ActionContext) -> ActionResult:
     if context.ai_config is None:
         raise ValueError("AI provider and model are required")
-    excerpt = plain_text(item.content or item.summary)[: params.max_input_chars]
+    # Deliberately judge only the current body (or source excerpt fallback), not
+    # summaries/translations in artifacts, regardless of action-chain order.
+    excerpt = plain_text(item.body)[: params.max_input_chars]
     probability = await context.ai.decide(
         context.ai_config,
         {"title": item.title, "source": item.source, "excerpt": excerpt},

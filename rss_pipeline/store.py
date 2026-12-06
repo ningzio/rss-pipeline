@@ -13,9 +13,10 @@ from typing import Any
 from pydantic import TypeAdapter
 
 from .config import ActionStep
-from .items import Item
+from .items import Artifact, Item
 
 PLAN = TypeAdapter(list[ActionStep])
+ARTIFACTS = TypeAdapter(list[Artifact])
 RUN_RETENTION = 200
 
 
@@ -43,6 +44,7 @@ class Database:
         with closing(self.connect()) as db, db:
             columns = {row["name"] for row in db.execute("PRAGMA table_info(action_runs)")}
             migrate = bool(columns) and "run_id" not in columns
+            add_artifacts = bool(columns) and "artifacts" not in columns
             entry_columns = {row["name"] for row in db.execute("PRAGMA table_info(entries)")}
             source_columns = {row["name"] for row in db.execute("PRAGMA table_info(source_state)")}
             add_source_key = bool(entry_columns) and "source_key" not in entry_columns
@@ -51,6 +53,8 @@ class Database:
                 self._backup(db, path, ".pre-runs.bak")
             if add_source_key or add_feed_title:
                 self._backup(db, path, ".pre-source-labels.bak")
+            if add_artifacts:
+                self._backup(db, path, ".pre-artifacts.bak")
             db.executescript(
                 """
                 PRAGMA journal_mode=WAL;
@@ -109,6 +113,7 @@ class Database:
                     action TEXT NOT NULL,
                     outcome TEXT NOT NULL,
                     metadata TEXT NOT NULL,
+                    artifacts TEXT NOT NULL DEFAULT '[]',
                     run_id TEXT REFERENCES runs(run_id) ON DELETE CASCADE,
                     created_at REAL NOT NULL
                 );
@@ -125,6 +130,7 @@ class Database:
                         action TEXT NOT NULL,
                         outcome TEXT NOT NULL,
                         metadata TEXT NOT NULL,
+                        artifacts TEXT NOT NULL DEFAULT '[]',
                         run_id TEXT REFERENCES runs(run_id) ON DELETE CASCADE,
                         created_at REAL NOT NULL
                     );
@@ -135,6 +141,8 @@ class Database:
                     DROP TABLE action_runs_legacy;
                     COMMIT;
                 """)
+            elif add_artifacts:
+                db.execute("ALTER TABLE action_runs ADD COLUMN artifacts TEXT NOT NULL DEFAULT '[]'")
             db.execute("CREATE INDEX IF NOT EXISTS action_runs_run ON action_runs(run_id, id)")
             if add_source_key or add_feed_title:
                 db.execute("BEGIN IMMEDIATE")
@@ -313,6 +321,7 @@ class Store:
         *,
         dropped: bool = False,
         run_id: str | None = None,
+        artifacts: list[Artifact] | None = None,
     ) -> None:
         with closing(self.database.connect()) as db, db:
             entry = db.execute(
@@ -331,9 +340,12 @@ class Store:
             if entry.rowcount:
                 db.execute(
                     "INSERT INTO action_runs "
-                    "(entry_id, action_index, action, outcome, metadata, run_id, created_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (row_id, index, name, outcome, json.dumps(metadata), run_id, time.time()),
+                    "(entry_id, action_index, action, outcome, metadata, artifacts, run_id, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        row_id, index, name, outcome, json.dumps(metadata),
+                        ARTIFACTS.dump_json(artifacts or []).decode(), run_id, time.time(),
+                    ),
                 )
 
                 if run_id:
@@ -459,7 +471,7 @@ class Store:
                 (run_id,),
             ).fetchall()
             actions = db.execute(
-                "SELECT entry_id,action_index,action,outcome,metadata,created_at "
+                "SELECT entry_id,action_index,action,outcome,metadata,artifacts,created_at "
                 "FROM action_runs WHERE run_id=? ORDER BY entry_id,action_index,id",
                 (run_id,),
             ).fetchall()
@@ -467,5 +479,6 @@ class Store:
         for action in actions:
             data = dict(action)
             data["metadata"] = json.loads(data["metadata"])
+            data["artifacts"] = json.loads(data["artifacts"])
             by_entry[data["entry_id"]]["actions"].append(data)
         return {**self._run_data(row), "items": list(by_entry.values())}

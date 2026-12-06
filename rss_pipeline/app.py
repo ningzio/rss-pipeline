@@ -7,6 +7,7 @@ import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from email.utils import format_datetime
+from html import escape
 from pathlib import Path
 from uuid import uuid4
 from xml.etree import ElementTree as ET
@@ -22,7 +23,7 @@ from .ai import AIClients
 from .config import AIProvider, Config, WorkflowConfig
 from .config_file import ConfigFile
 from .config_secrets import SecretStore, resolve_secret
-from .items import plain_text, xml_text
+from .items import Artifact, Item, plain_text, xml_text
 from .network import Fetcher, PublicFetcher, public_connector
 from .poller import Poller
 from .scheduler import TimingWheel
@@ -40,6 +41,20 @@ class _AdminAssets(StaticFiles):
 
 CONTENT_NS = "http://purl.org/rss/1.0/modules/content/"
 ET.register_namespace("content", CONTENT_NS)
+
+
+def _render_artifact(artifact: Artifact) -> str:
+    body = f"<p>{escape(artifact.body)}</p>" if artifact.format == "text" else artifact.body
+    if artifact.kind == "summary":
+        return f"<p><strong>AI 摘要</strong></p>{body}"
+    return body
+
+
+def _merge_content(item: Item) -> str:
+    # Lists are appended in chain order; partitioning by position is stable.
+    lead = [_render_artifact(a) for a in item.artifacts if a.position == "lead"]
+    trail = [_render_artifact(a) for a in item.artifacts if a.position == "trail"]
+    return "<hr>".join(block for block in [*lead, item.body, *trail] if block)
 
 
 def _render_feed(workflow: WorkflowConfig, url: str, entries: list[FeedEntry]) -> bytes:
@@ -70,10 +85,17 @@ def _render_feed(workflow: WorkflowConfig, url: str, entries: list[FeedEntry]) -
             ET.SubElement(element, "link").text = xml_text(item.link)
         if item.published:
             ET.SubElement(element, "pubDate").text = format_datetime(item.published, usegmt=True)
-        ET.SubElement(element, "description").text = xml_text(
-            plain_text(item.summary or item.content)
-        )
-        ET.SubElement(element, f"{{{CONTENT_NS}}}encoded").text = xml_text(item.content)
+        if item.artifacts:
+            # Both RSS reader paths get the same final presentation; downstream
+            # actions never see this merged string in either body field.
+            description = content = _merge_content(item)
+        else:
+            # Historical items may already contain inline AI blocks. Preserve
+            # their exact output semantics without parsing or rewriting them.
+            description = plain_text(item.summary or item.content)
+            content = item.content
+        ET.SubElement(element, "description").text = xml_text(description)
+        ET.SubElement(element, f"{{{CONTENT_NS}}}encoded").text = xml_text(content)
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 

@@ -7,7 +7,7 @@ from uuid import uuid4
 from .actions import ActionContext, registry
 from .ai import AIClients, ResolvedAI
 from .config import AIProvider, AIReference, SourceConfig, WorkflowConfig
-from .items import parse_source_feed
+from .items import Artifact, parse_source_feed
 from .network import Fetcher, FetchResponse
 from .store import Pending, Store
 
@@ -102,6 +102,7 @@ class Poller:
             step = entry.plan[index]
             dropped = False
             metadata = {}
+            artifacts = []
             action = actions.get(step.type)
             if action:
                 if action.requires and isinstance(step.ai_config, AIReference):
@@ -148,10 +149,28 @@ class Poller:
                     resolved = ResolvedAI(provider, model) if provider and model else None
                     params = action.schema.model_validate(values)
                     context = ActionContext(self.fetcher, self.ai, entry.full_text, resolved)
+                    # A consumer must explicitly name the artifact kinds it reads.
+                    # The runner retains the full channel, even if an action returns
+                    # a fresh Item or the filtered input object.
+                    action_item = item.model_copy(update={
+                        "artifacts": [
+                            artifact for artifact in item.artifacts
+                            if artifact.kind in action.consumes_artifacts
+                        ]
+                    })
                     if action.requires:
                         await asyncio.to_thread(self.store.begin_action, entry.row_id)
                     async with asyncio.timeout(action.timeout):
-                        result = await action.run(item, params, context)
+                        result = await action.run(action_item, params, context)
+                    produced = [
+                        Artifact.model_validate({
+                            **artifact.model_dump(), "action": step.type, "action_index": index
+                        })
+                        for artifact in result.artifacts
+                    ]
+                    updated = result.item.model_copy(update={
+                        "artifacts": [*item.artifacts, *produced]
+                    })
                 except sqlite3.Error:
                     raise
                 except Exception as exc:
@@ -163,7 +182,8 @@ class Poller:
                         else f"Action failed ({type(exc).__name__})",
                     })
                 else:
-                    item = result.item
+                    item = updated
+                    artifacts = produced
                     dropped = result.dropped
                     metadata.update(result.metadata)
                     outcome = "dropped" if dropped else "completed"
@@ -186,6 +206,7 @@ class Poller:
                 metadata,
                 dropped=dropped,
                 run_id=self._run_id,
+                artifacts=artifacts,
             )
             if dropped:
                 return

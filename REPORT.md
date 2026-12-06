@@ -1,112 +1,128 @@
-# 筛选默认规则与 AI 优化完成报告
+# Artifacts 实现报告
 
-日期：2026-12-06
+任务分支：`feature-artifacts`，起点 `f404144`。实现 action 附加产物通道及输出统一 merge，未合并 `main`，未部署，未访问或修改生产配置、数据或密钥。所有运行验证使用临时目录、夹具订阅源和 AI 桩。
 
-分支：`feature-prompt-assist`
+## 数据模型与动作契约
 
-## 实现内容
+- `Item.artifacts: list[Artifact]` 是有序列表，默认独立空列表。旧条目 JSON 缺失该字段时正常读取，不要求改写条目。
+- `ArtifactOutput` 包含 `kind`、`position`（`lead` / `trail`）、`format`（`text` / `html`）、`body`；`body` 只存产物数据。文本存原文，不提前 HTML 转义，也不加入标题或分隔线。
+- runner 将输出转换为 `Artifact`，统一填写 `action` 和从 0 开始的 `action_index`。这些字段用于来源审计；同一动作出现在不同链位置时各追加一份，不按 kind 覆盖或去重。单个动作也可一次追加多份。
+- `ActionResult.artifacts` 表示本次追加的增量。runner 保留完整的既有通道，再按执行顺序追加增量，动作返回的 item 不会覆盖或丢掉此前产物。
+- 动作默认收到 `artifacts=[]` 的输入副本。需要消费产物时，必须在 `Action` 上显式声明 `consumes_artifacts=("summary", ...)`，只会收到声明的 kind。产物模型不可变，防止消费者原地改写已有数据。
+- `Item.body` 表示当前正文，即 `content`，为空时回退到源条目 `summary`；不包含 artifacts。
+- `AGENTS.md` 已补充动作开发规则；`README.md` 已说明行为、扩展契约、恢复与迁移。
 
-- `ai_filter.Params.criteria` 随代码提供中文通用默认值，经现有 `GET /admin/api/schema` 的参数 `default` 暴露。新建动作时将默认值写入真实草稿参数，文本框可直接编辑；已有规则不会被覆盖。
-- 筛选规则旁增加「恢复默认」与「AI 优化」。恢复按钮仅在当前正文不同于默认值时启用；优化按钮在空白正文时禁用。恢复和采用均触发现有 input / draft change 流程，保留未保存提示，只有显式保存配置才持久化。
-- AI 优化对话框沿用现有提供商/模型弹窗、按钮与表单样式，包含联动下拉、加载状态、只读预览、采用、取消与明确错误。切换模型会清除旧结果；关闭、Escape、取消及请求中取消均不写回。超出目标参数长度限制的结果不能采用。
-- 对话框只使用已保存的 AI 注册表，排除明确的专用决策等非对话模型；没有可用模型时提示先配置。筛选动作使用的决策模型与优化正文使用的对话模型分别选择。
-- 新接口与 UI 控件不依赖 `ai_filter` 动作名或 `criteria` 参数名。长文本参数可通过 `json_schema_extra={"format": "multiline", "x-prompt-assist": True}` 挂接同一套功能；字符串 `default` 同时支持预填与恢复。浏览器夹具另注册 `fixture_rules.notes` 验证复用。
-- 文本生成复用现有 `AIClients._generate`：Chat / Anthropic / Gemini 经 LiteLLM `acompletion`，Responses 经 `aresponses`。未新增代理服务，也不调用 Decisions 来生成正文。
-- `admin_page.html` 的 CSS/JS 引用和 `admin.js` 对 `visual.js` 的导入统一升级到 `?v=20261206.5`；保留现有 no-store。README 已补使用说明与接口摘要。
+## 各动作迁移与消费方复核
 
-现有模型目录只有 ID 和显示名，没有远端能力元数据；前后端通过 schema 共享同一模型 ID 排除规则，识别 Decisions、embedding、rerank、图片、语音等明确的专用模型族，仅包含被排除模型的提供商不显示。不透明的自定义模型别名仍须由配置者保证支持文本对话；上游不支持或失败会返回明确错误。
+| 动作 / 消费方 | 结果 |
+| --- | --- |
+| `ai_summary` | 只把当前正文转成纯文本作为输入；返回 `summary / lead / text` artifact，不改 `content` 或 `summary`。无正文时保留条目并记录 `empty_article`。 |
+| `ai_translate` replace | 仍原子替换标题与当前正文，不产出 translation artifact；既有 artifacts 原样保留。标题翻译、分块、HTML/链接/图片/代码保护和失败处理均保持原语义。 |
+| `ai_translate` bilingual | 仍翻译标题；`content` 和 `summary` 均保留原值，全文译文返回为 `translation / trail / html` artifact，不拼接字符串。正文为空时翻译源条目摘要，但不把回退内容写入 `content`。 |
+| `ai_filter` | 标题、来源和当前正文摘录作为判定输入。**有意只按正文判断**，不读取 AI 摘要或双语译文；代码注释明确了这一决定。筛选失败继续放行。 |
+| `full_text` | 保持既有正文长度判断、提取和替换语义，只改 `content`。runner 保留之前的 artifacts，正文改写不会抹掉附加产物。 |
+| RSS/Atom 解析 | 源摘要仍按原规则清理，`content` 缺失时回退源摘要，GUID 生成规则不变；外部 feed 不会注入内部 artifacts。 |
+| 摘要 / 翻译的后续输入 | 均读取 `Item.body`。replace 后读取译文，bilingual 后继续读取原文，先前的摘要不会再被翻译或被下一次摘要吸收。 |
+| store 的 plan / 缓存 / 恢复 | 入队 plan 仍单独固化；产物随完整 Item JSON 写入检查点，恢复后按原 plan 和 `next_action` 继续，不改用后来保存的动作链。 |
+| feed 渲染 | 只在输出时读取完整 artifacts 并组装展示；组装结果不回写任何正文或摘要字段。 |
+| 运行记录 API | `run_detail` 对每个 action 返回解码后的 `artifacts` 增量列表；metadata 原语义不变。 |
 
-## 默认词全文
+### `ai_translate` 写入 `summary` 的处理
 
-```text
-保留
-- 科技领域的重大新闻，包括重要技术突破、行业变化及有实质影响的事件。
-- 产品、服务或开源项目的正式发布和重要更新，且包含具体功能、变化或使用信息。
-- 有事实、数据、技术细节或清晰论证支撑的实质分析、评测与经验分享。
+这里的 `Item.summary` 是源条目摘要 / 正文回退字段，并非 AI summary artifact。旧实现对两种模式都执行 `summary=content`，bilingual 因而把「原文 + 分隔线 + 译文」再次写进摘要字段，继续污染后续输入。
 
-丢弃
-- 与科技资讯无关的日常闲聊、情绪表达或缺乏实质内容的观点。
-- 以广告、促销、引流为主，缺少具体技术或产品信息的营销内容。
-- 仅转发标题、链接或重复已有说法，没有新增事实、背景或分析的内容。
+现在 bilingual 完全不改此字段。replace 仍把**单独的替换后正文**同步给 `summary`，以保留既有语义：无 artifacts 的翻译条目仍走旧 RSS description 分支，不能退回旧语言的源摘要。这个同步值不包含任何 artifacts、标题或分隔标记。存在 artifacts 时，渲染以当前正文为主，不让旧源摘要抢占正文，也不使用 `summary` 来保存最终 merge。`full_text` 对源摘要的处理保持原状。
 
-判定要点
-- 结合标题、来源和正文片段，判断内容是否提供具体、可理解的新信息。
-- 依据实际内容判断，不因标题夸张、来源知名或提到热门话题就直接保留或丢弃。
-- 只有明确符合丢弃条件时才丢弃；信息不足或无法确定时保留。
+## 落盘、恢复和迁移
+
+- `action_runs` 新增 `artifacts TEXT NOT NULL DEFAULT '[]'`，存本动作输出的完整数据及来源。
+- `finish_action` 在同一 SQLite 事务中保存 Item（含全部 artifacts）、推进 `next_action`、清除 `inflight` 并写 action audit。审计插入失败时，产物和游标一起回滚，避免内存成功而持久化不完整。
+- 已保存的摘要在后续翻译成功、失败或标记 `interrupted` 后都保留。翻译任一分块失败不会提交部分标题或部分 artifact。失败和中断的动作没有虚构的输出增量。
+- 已完成全链但尚未 publish 时中断，恢复只发布现有检查点，不重新调用任何 AI；正常重轮询及重启同样不重复计费或追加。
+- 旧库启动前使用 SQLite backup API 保存 `.pre-artifacts.bak`（包含已提交 WAL 页，权限 `0600`），再增加审计字段。原有更早期 action_runs 迁移路径也会创建该字段。迁移自动、幂等，不覆盖首次备份。
+- 旧条目 Item JSON 和保存的 plan 不改写；旧审计默认 `[]`。测试确认备份仍是原 schema，原条目字节、plan、validators、审计和外键关系均保留。
+
+## 输出 merge 与存量兼容
+
+含 artifacts 的条目统一按以下顺序组装 HTML，并同时写到 RSS `description` 和 `content:encoded`，使不同阅读器使用一致的完整展示：
+
+1. 所有 lead artifacts，保持链顺序及同一动作内部输出顺序。
+2. 当前正文，`content` 为空时回退源摘要。
+3. 所有 trail artifacts，保持链顺序及同一动作内部输出顺序。
+
+块之间统一用 `<hr>` 分隔；缺失正文不会产生空白分隔块。summary 的呈现规则集中在渲染层：
+
+```html
+<p><strong>AI 摘要</strong></p><p>{HTML 转义后的 body 文本}</p>
 ```
 
-## 接口契约
+text 格式转义一次并包裹段落，translation 的 html 格式保留译文 HTML。模型中不存展示标题和分隔线。两个连续摘要按先后顺序输出两块。
 
-`POST /admin/api/ai/optimize-prompt`
+**没有 artifacts 的条目保持原有输出路径**：description 仍是 `plain_text(summary or content)`，`content:encoded` 仍为原始 `content`。因此旧正文内已拼死的摘要块、旧双语内容都原样保留，不识别、拆分、迁移或重新处理它们。新来源的首次成功抓取仍直接发布现有条目。
 
-- 鉴权：现有独立管理令牌，`Authorization: Bearer <管理令牌>`。
-- 请求：JSON 对象 `{ "provider": "已保存的提供商 ID", "model": "该提供商中已注册的模型 ID", "text": "筛选规则正文" }`。拒绝额外字段；正文为 1–10000 字且不能全为空白。沿用 1 MiB 请求体上限。
-- 成功：HTTP 200，JSON `{ "text": "改写后的规则正文" }`，`Cache-Control: no-store`。不修改配置，不保存密钥，不回传密钥。
-- 固定元提示词要求保留原意、原语言、所有判定标准、例外与不确定性处理，只整理表达和结构；明确禁止擅自增删、扩大或缩小标准，要求只输出规则正文，不带解释、代码围栏或前后缀。输入作为待编辑规则传入，和 system instructions 分离。
-- 提供商、协议、端点和模型来自服务器已保存注册表。密钥走现有服务端密钥库/环境变量解析优先级，不从浏览器提交或回显。
-- SDK 每次请求设置 20 秒超时、零重试，接口另有 20 秒 asyncio 截止时间。空白输出、被截断/拒绝/失败的响应不被当成成功。
+## 测试与验证结果
 
-| 状态码 | 情况 |
+最终检查：
+
+| 检查 | 结果 |
 | --- | --- |
-| 401 | 未携带管理令牌或令牌错误 |
-| 413 | 请求体超过现有 1 MiB 上限 |
-| 422 | 请求格式/正文无效，提供商或模型未注册，专用非对话模型，或密钥未配置 |
-| 502 | 上游失败、返回空白/无效正文或不完整响应；返回明确中文错误，不透传原始异常或密钥 |
-| 503 | 管理功能未启用或当前配置/密钥状态不可用 |
-| 504 | SDK 或接口截止时间超时，返回明确的 20 秒超时提示 |
+| `.venv/bin/pytest -q` | **267 passed, 1 failed**，16.16 秒；唯一失败为已知的 `tests/test_pipeline.py::test_rss_output_carries_workflow_ttl`，未修改或追查。 |
+| `.venv/bin/ruff check rss_pipeline tests` | **All checks passed**。 |
+| `git diff --check` | 通过。 |
+| `.venv/bin/python tests/fixture_artifacts.py --output /tmp/rss-artifacts-evidence` | **passed**，真实本地 uvicorn HTTP 实例，stub AI；feed HTTP 200，弱 ETag 条件请求 304。 |
 
-## 自动测试结果
+pytest 的 3 个 warning 来自现有环境：FastAPI telemetry 弃用提示、可选 PySocks 缺失提示、root 所有的 pytest cache 不可写。无额外测试失败。
 
-新增 `tests/test_prompt_assist.py`，44 项通过，覆盖默认值/schema 标记、请求与响应形状、四种协议的 LiteLLM 参数、固定元提示词、鉴权、输入校验、注册表引用、非对话模型拒绝、密钥优先级、空白/不完整输出、上游失败及 SDK/接口两层超时。
+新增 `tests/test_artifacts.py`，共 18 个参数展开后的测试，覆盖：
 
-| 命令 | 结果 |
-| --- | --- |
-| `.venv/bin/pytest -q tests/test_prompt_assist.py` | **44 passed** |
-| `.venv/bin/pytest -q` | **249 passed, 1 failed**，15.84 秒 |
-| `.venv/bin/ruff check rss_pipeline tests` | **All checks passed!** |
-| `git diff --check` | 通过 |
+- summary → translate 的 replace 与 bilingual 两种链路：摘要只渲染一次，且不出现在翻译输入中。
+- 两个连续摘要各保留一份，顺序正确，第二个输入不含第一个摘要。
+- 通用多产物追加、同一动作重复出现、正文改写后保留产物，以及默认隐藏 / 显式按 kind 消费。
+- 保存摘要后重建 Store / Poller，从原计划恢复成功翻译；也覆盖翻译失败、中断和不重复调用。
+- 全链已保存但发布前中断的恢复；以及审计写入失败时事务整体回滚。
+- filter 与后续摘要只读当前正文，正文为空时使用源摘要，绝不使用 artifact 充当正文。
+- lead / 正文 / trail 完整结构、跨位置稳定排序、文本转义、空正文，以及正文优先于旧源摘要。
+- 无 artifacts 的旧形态输出不变；数据库迁移、0600 备份、幂等、原 JSON / plan 保留。
 
-唯一失败为 AGENTS.md 已注明的 `tests/test_pipeline.py::test_rss_output_carries_workflow_ttl`；未修改、跳过或追修该测试，其余全部通过。运行另有现有依赖告警和 pytest cache 写权限告警，不影响上述结果。
+按新落点更新的已有测试：
 
-## 浏览器与隔离验证
+- `tests/test_actions.py::test_filter_timeout_allows_full_text_then_summary_and_repoll_does_not_rebill`：摘要断言移到 artifact，正文继续验证全文与链接。
+- `tests/test_actions.py::test_responses_summary_writes_text_and_preserves_article`：检查未转义的纯文本产物和未改动正文；转义改由 merge 测试验证。
+- `tests/test_ai_translate.py::test_modes_preserve_html_links_images_and_code`：bilingual 改为验证产物增量及正文 / 源摘要保留；replace 行为不变。
+- `tests/test_ai_translate.py::test_litellm_protocols_audit_and_restart_do_not_rebill`：两种协议均验证持久化 translation artifact、来源及不重复调用。
+- `tests/test_ai_translate.py::test_translation_uses_current_chain_content_and_summary_uses_translation`：仍验证全文 → replace 翻译 → 译文摘要的输入关系，摘要输出断言移到 artifact。
+- `tests/test_ai_providers.py::test_profile_migration_backs_up_resolves_old_keys_and_processes_queued_actions`：旧计划恢复后的摘要断言移到 artifact，并确认正文保持。
+- `tests/test_runs.py::test_legacy_migration_is_idempotent_preserves_data_and_secures_backup`：补充旧审计的 artifacts 默认空列表断言。
 
-使用 `~/agent/browser-venv` 的 Playwright 与真实 Chromium **159.0.8154.6**，分别验证桌面 **1440 × 1100** 与手机 **390 × 844**。服务仅监听回环随机端口，配置/SQLite/密钥状态放在临时夹具目录，feed 抓取和 LiteLLM 的 SDK transport 均打桩；没有真实模型请求、真实密钥或生产数据访问。
+管理页 HTML、JS、CSS 和交互均未修改，因此无需变更静态资源版本。
 
-```sh
-~/agent/browser-venv/bin/python tests/browser_prompt_assist.py
-~/agent/browser-venv/bin/python tests/browser_ai_translate.py \
-  --artifacts ~/agent/ux/prompt-assist-shots/translation-regression
+## 本地端到端证据
+
+可复现脚本 `tests/fixture_artifacts.py` 启动只监听 loopback 的 uvicorn，状态位于临时目录；AIClients 正常经过 Chat 调用分支，但 LiteLLM transport 被桩替换，没有上游请求。首次抓取发布旧条目且没有 AI 调用，第二次抓取发现新条目并完整执行 `ai_summary → ai_translate(bilingual)`，通过 HTTP 读取最终 feed。脚本结束后关闭实例并清理状态。
+
+最终新条目：
+
+- 标题：`标题`。
+- 保存的 `content`：`<p>Read the guide.</p>`，仍是原文。
+- 保存的 `summary`：`Source excerpt.`，仍是源摘要。
+- `artifacts[0]`：`summary / lead / text`，body 为 `要点：保留 <原文> & 事实。`，来源 `ai_summary`、index 0。
+- `artifacts[1]`：`translation / trail / html`，body 为 `<p>阅读指南。</p>`，来源 `ai_translate`、index 1。
+- run 状态 `ok`，新条目 1，过滤 0，动作失败 0；两条 action audit 各包含对应产物。
+
+实际 feed 中解析出来的 description（与 `content:encoded` 完全相同）：
+
+```html
+<p><strong>AI 摘要</strong></p><p>要点：保留 &lt;原文&gt; &amp; 事实。</p><hr><p>Read the guide.</p><hr><p>阅读指南。</p>
 ```
 
-两种宽度均通过：
+AI 桩仅收到 3 次调用：
 
-- 新建动作的真实文本框预填，且验证请求中的草稿 `params.criteria` 已包含完整默认词；重渲染、页签切换后仍保留。
-- 空白正文禁用优化；修改正文后恢复可用，恢复后禁用；恢复与采用均只改草稿，保存请求之前磁盘配置保持不变。
-- 只列可用于文本生成的模型，混合提供商隐藏其决策/embedding 模型，专用决策与空模型提供商不显示，提供商切换联动模型。
-- 加载时禁用生成、模型选择及采用；结果先预览，模型切换清空旧结果，采用后写回正文，显式保存后从接口读回与采用内容一致。
-- 取消、关闭、Escape、请求中的取消不覆盖正文；上游失败显示错误且不能采用，超过字段 10000 字上限也不能采用。
-- 无可用对话模型的空状态；另一动作/参数通过 schema metadata 直接复用预填、优化、采用和恢复，包括没有 AI 引用且没有可用模型的情况。
-- 页面无横向溢出；已人工查看桌面与手机预览图及手机编辑图，无裁切或按钮遮挡。
-- `javascript_errors: []`，`external_requests: []`。每个宽度故意触发一次 502 错误夹具，Chromium 对应的预期网络错误单独记录在 `expected_network_errors_from_502_fixture`，未混入 JavaScript 错误统计。
+```json
+[
+  {"operation": "summary", "input": "Read the guide."},
+  {"operation": "translation", "input": "A title"},
+  {"operation": "translation", "input": "<p>Read the guide.</p>"}
+]
+```
 
-额外运行既有翻译浏览器回归：桌面 replace / 手机 bilingual、联动模型选择、长文完整 HTML 与代码、热应用、运行记录及重复轮询不重复翻译全部通过；无 console 错误或外部请求。
-
-## 验证证据与截图清单
-
-根目录：`~/agent/ux/prompt-assist-shots/`
-
-| 桌面截图 | 手机截图 | 证据 |
-| --- | --- | --- |
-| `default-1440.png` | `default-390.png` | 新建筛选预填默认词与恢复按钮禁用 |
-| `loading-1440.png` | `loading-390.png` | 优化加载及禁用状态 |
-| `preview-1440.png` | `preview-390.png` | 优化完成、结果预览、采用/取消 |
-| `error-1440.png` | `error-390.png` | 上游失败的可见错误 |
-| `adopted-1440.png` | `adopted-390.png` | 采用结果写回草稿 |
-| `restored-default-1440.png` | `restored-default-390.png` | 恢复默认及待保存状态 |
-
-- `results.json`：两个宽度的断言结果、Chromium 版本、SDK 调用形状、错误和截图列表。
-- `server.log`：本地提示词夹具服务日志。
-- `translation-regression/results.json`、`config-{1440,390}.json`、`feed-{1440,390}.xml`、`run-{1440,390}.json`、`server.log`：既有翻译回归证据。
-- 翻译回归截图：`translation-regression/editor-1440.png`、`editor-390.png`、`canvas-run-1440.png`、`canvas-run-390.png`（均位于该子目录）。
-
-未合并 main，未执行部署。所有保存/热应用验证均针对一次性本地夹具实例。
+证据保存在 `/tmp/rss-artifacts-evidence/feed.xml`、`description.html` 和 `evidence.json`，后者包含 item、完整运行审计、AI 输入以及 HTTP 状态。报告已内嵌核心证据，重新执行脚本可再生成这些文件。

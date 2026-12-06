@@ -229,7 +229,8 @@ def test_profile_migration_backs_up_resolves_old_keys_and_processes_queued_actio
         {p.id: p for p in settings.ai.providers},
     )
     asyncio.run(poller.run_once())
-    assert "迁移后摘要" in store.latest(1)[0].content
+    assert store.latest(1)[0].artifacts[0].body == "迁移后摘要"
+    assert store.latest(1)[0].content == "Feed body"
     assert sdk.adecisions.call_args.kwargs["model"] == "gemini/gemini-decision-1"
     assert sdk.adecisions.call_args.kwargs["api_key"] == "env-google-key"
     assert sdk.acompletion.call_args.kwargs["api_key"] == "saved-cpa-key"

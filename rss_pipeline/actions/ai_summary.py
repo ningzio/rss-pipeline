@@ -1,9 +1,7 @@
-from html import escape
-
 from pydantic import Field
 
 from ..config import StrictModel
-from ..items import Item, plain_text
+from ..items import ArtifactOutput, Item, plain_text
 from . import Action, ActionContext, ActionResult
 
 
@@ -15,14 +13,16 @@ class Params(StrictModel):
 async def run(item: Item, params: Params, context: ActionContext) -> ActionResult:
     if context.ai_config is None:
         raise ValueError("AI provider and model are required")
-    article = plain_text(item.content or item.summary)
+    article = plain_text(item.body)
     if not article:
         return ActionResult(item, metadata={"reason": "empty_article"})
     summary = await context.ai.summarize(
         context.ai_config, article[: params.max_input_chars], params.lang
     )
-    content = f"<p><strong>AI 摘要</strong></p><p>{escape(summary)}</p><hr>{item.content}"
-    return ActionResult(item.model_copy(update={"content": content}))
+    return ActionResult(
+        item,
+        artifacts=[ArtifactOutput(kind="summary", position="lead", format="text", body=summary)],
+    )
 
 
 ACTION = Action("ai_summary", Params, run, requires="chat")
