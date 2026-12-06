@@ -73,6 +73,21 @@ BLOCKS = TAGS - {
     "sub",
     "sup",
 }
+# Bound layout hints while allowing large photos and panoramas. CSS units,
+# percentages, signs and non-ASCII digits are not intrinsic pixel dimensions.
+MAX_IMAGE_DIMENSION = 32768
+
+
+def _html_attribute(tag: str, attribute: str, value: str) -> str | None:
+    if tag == "img" and attribute in {"width", "height"}:
+        if not re.fullmatch(r"[0-9]+", value):
+            return None
+        digits = value.lstrip("0")
+        if not digits or len(digits) > 5:
+            return None
+        dimension = int(digits)
+        return str(dimension) if 0 < dimension <= MAX_IMAGE_DIMENSION else None
+    return value
 
 
 class ArtifactOutput(BaseModel):
@@ -118,7 +133,11 @@ def clean_html(value: str, base: str) -> str:
         value,
         tags=TAGS,
         clean_content_tags={"script", "style"},
-        attributes={"a": {"href", "title"}, "img": {"src", "alt", "title"}},
+        attributes={
+            "a": {"href", "title"},
+            "img": {"src", "alt", "title", "width", "height"},
+        },
+        attribute_filter=_html_attribute,
         url_schemes={"http", "https", "mailto"},
         url_relative=lambda value: urljoin(base, value),
     )
