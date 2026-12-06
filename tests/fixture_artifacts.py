@@ -136,7 +136,8 @@ def check(output: Path, state: Path):
                 description = new.findtext("description")
                 expected = (
                     "<p><strong>AI 摘要</strong></p><p>要点：保留 &lt;原文&gt; &amp; 事实。</p><hr>"
-                    "<p><strong>AI 翻译</strong></p>" + TRANSLATION + "<hr>" + BODY
+                    "<p><strong>AI 翻译</strong></p>" + TRANSLATION
+                    + "<hr><p><strong>原文</strong></p>" + BODY
                 )
                 assert description == new.findtext(f"{{{CONTENT_NS}}}encoded") == expected
                 assert evidence["item"]["content"] == BODY

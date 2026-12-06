@@ -81,7 +81,7 @@ def test_summary_then_translation_isolated_and_merged_once(tmp_path, mode):
         "<p><strong>AI 摘要</strong></p><p>A &lt;summary&gt; &amp; &quot;fact&quot;</p><hr>"
         + ("<p><strong>AI 翻译</strong></p>" + translated(original.content) + "<hr>"
            if mode == "bilingual" else "")
-        + item.content
+        + "<p><strong>原文</strong></p>" + item.content
     )
     output = rendered_item(item)
     assert output.findtext("description") == expected
@@ -107,7 +107,7 @@ def test_translation_then_summary_preserves_lead_production_order(tmp_path):
     assert rendered_item(item).findtext("description") == (
         "<p><strong>AI 翻译</strong></p>" + translated(original.content) + "<hr>"
         "<p><strong>AI 摘要</strong></p><p>A &lt;summary&gt; &amp; &quot;fact&quot;</p><hr>"
-        + original.content
+        + "<p><strong>原文</strong></p>" + original.content
     )
 
 
@@ -127,7 +127,8 @@ def test_two_summaries_append_in_chain_order_without_summarizing_each_other(tmp_
     ]
     assert rendered_item(item).findtext("description") == (
         "<p><strong>AI 摘要</strong></p><p>First summary.</p><hr>"
-        "<p><strong>AI 摘要</strong></p><p>Second summary.</p><hr>" + original.content
+        "<p><strong>AI 摘要</strong></p><p>Second summary.</p><hr>"
+        "<p><strong>原文</strong></p>" + original.content
     )
 
 
@@ -302,7 +303,7 @@ def test_empty_body_uses_source_excerpt_without_putting_artifacts_into_body_fiel
     assert item.artifacts[1].body == translated(original.summary)
     assert rendered_item(item).findtext("description").endswith(
         "<hr><p><strong>AI 翻译</strong></p>" + translated(original.summary)
-        + "<hr>" + original.summary
+        + "<hr><p><strong>原文</strong></p>" + original.summary
     )
 
 
@@ -340,7 +341,7 @@ def test_feed_merge_partitions_stably_and_escapes_text_once(content):
     expected = (
         "<p><strong>AI 摘要</strong></p><p>&lt;tag&gt; &amp; data</p><hr>"
         "<p>Second lead &lt;text&gt;</p><hr>"
-        + (content or "<p>Source excerpt.</p>")
+        "<p><strong>原文</strong></p>" + (content or "<p>Source excerpt.</p>")
         + "<hr><p><strong>AI 翻译</strong></p><p>First tail</p>"
         "<hr><p><strong>AI 翻译</strong></p><p>Second tail</p>"
     )
@@ -363,7 +364,10 @@ def test_artifact_labels_follow_kind_for_each_format_and_position(kind, label, f
     body = ("<p>&lt;p&gt;Data &amp;amp; text&lt;/p&gt;</p>" if format == "text"
             else "<p>Data &amp; text</p>")
     block = (f"<p><strong>{label}</strong></p>" if label else "") + body
-    expected = f"{block}<hr>{item.content}" if position == "lead" else f"{item.content}<hr>{block}"
+    expected = (
+        f"{block}<hr><p><strong>原文</strong></p>{item.content}" if position == "lead"
+        else f"{item.content}<hr>{block}"
+    )
     output = rendered_item(item)
     assert output.findtext("description") == output.findtext(f"{{{CONTENT_NS}}}encoded") == expected
 
@@ -376,6 +380,43 @@ def test_artifacts_without_a_body_do_not_add_empty_separators():
                  action="fixture_note", action_index=1),
     ]})
     assert rendered_item(item).findtext("description") == "<p>Only lead</p><hr><p>Only tail</p>"
+
+
+@pytest.mark.parametrize("content", ["", " \n\t ", "<p><br></p>"])
+def test_lead_artifacts_with_an_empty_body_do_not_add_original_label(content):
+    item = article(content).model_copy(update={"summary": "", "artifacts": [
+        Artifact(kind="summary", position="lead", format="text", body="Summary only",
+                 action="ai_summary", action_index=0),
+    ]})
+    output = rendered_item(item)
+    for tag in ("description", f"{{{CONTENT_NS}}}encoded"):
+        assert "<strong>AI 摘要</strong>" in output.findtext(tag)
+        assert "<strong>原文</strong>" not in output.findtext(tag)
+    assert item.content == content and item.summary == ""
+    assert len(item.artifacts) == 1
+
+
+def test_image_only_body_receives_original_label_and_is_preserved():
+    body = '<p><img src="https://example.org/photo.jpg" alt="Photo"></p>'
+    item = article(body).model_copy(update={"artifacts": [
+        Artifact(kind="summary", position="lead", format="text", body="A photo",
+                 action="ai_summary", action_index=0),
+    ]})
+    output = rendered_item(item)
+    expected = "<p><strong>AI 摘要</strong></p><p>A photo</p><hr>"
+    expected += "<p><strong>原文</strong></p>" + body
+    assert output.findtext("description") == output.findtext(f"{{{CONTENT_NS}}}encoded") == expected
+    assert item.content == body
+
+
+def test_empty_lead_that_renders_nothing_does_not_add_original_label():
+    item = article().model_copy(update={"artifacts": [
+        Artifact(kind="note", position="lead", format="html", body="",
+                 action="fixture_note", action_index=0),
+    ]})
+    output = rendered_item(item)
+    assert output.findtext("description") == item.content
+    assert output.findtext(f"{{{CONTENT_NS}}}encoded") == item.content
 
 
 @pytest.mark.parametrize("summary,description", [
