@@ -36,7 +36,7 @@ class AIClients:
         arguments = {
             "model": provider.litellm_model(config.model),
             "api_key": key,
-            "timeout": 20,
+            "timeout": 60,
             "num_retries": 0,
         }
         if provider.effective_api_base:
