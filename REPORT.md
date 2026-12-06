@@ -1,68 +1,105 @@
-# Reader「返回列表」箭头修复报告
+# T-13 生产配置执行报告
 
-日期：2026-12-06。分支：`feature-reader-back-arrow`，基于任务开始时的 `2e1a686`。
+日期：2026-12-06（UTC）。分支：`agent/T-13`。本任务只经管理 API 修改生产配置；仓库仅修改本报告，无应用代码或真实配置入库。
 
-## 修改文件与原因
+**执行结果：** 四条新工作流已生效。按“验不过跳过”的规则，中文文章最终 11/12 源，英文文章 2/3 源，社区 3/3 源，摄影 6/6 源；另新增 DeepSeek 更新日志。未写入极客公园、OpenAI Cookbook。全部 6 条工作流 RSS 返回 200，四条新流均已出条目。
 
-| 文件 | 改动说明 |
-| --- | --- |
-| `rss_pipeline/reader_assets/reader.css` | 删除 `.back-button svg { transform: rotate(180deg); }`。按钮原有 SVG 本来就向左，是这条旋转规则使其显示成向右；删除后恢复 ←。保留 SVG 路径、描边、颜色、按钮样式、尺寸及间距。 |
-| `rss_pipeline/reader_page.html` | Reader 的 CSS、JS 和图标 URL 统一从 `?v=20261206.5` 升到 `?v=20261206.6`，沿用现有版本格式。 |
-| `rss_pipeline/reader_assets/sw.js` | 应用壳缓存名升级到 `rss-reader-shell-20261206.6`，预缓存资源 URL 同步升级。保留现有激活时删除旧 reader 缓存的逻辑，防止旧 PWA 应用壳继续引用旧 CSS。 |
-| `rss_pipeline/reader_assets/manifest.webmanifest` | 图标 URL 同步到 `20261206.6`，与页面和预缓存清单保持一致；图标内容没有修改。 |
-| `tests/test_pipeline.py` | 扩展现有 reader 路由测试：验证页面资源、manifest 图标和 service worker 缓存版本一致，全部资源可访问并保留 `Cache-Control: no-store`。 |
-| `tests/browser_reader_back_arrow.py` | 新增可重复执行的 Chromium 回归检查和临时夹具服务器。按 SVG 最终屏幕坐标判断箭头方向，覆盖桌面/手机、浅色/深色、应用内返回和直接访问文章 URL 后返回。 |
-| `REPORT.md` | 覆盖为本次改动、逐项方向核查及验证结果。 |
+**备份与权限**
 
-没有改动 reader JavaScript、导航事件处理、文章内容处理、服务端业务逻辑、管理界面或生产配置/数据。
+- 修改前完整配置：`/home/ubuntu/rss-pipeline-config-backups/config-20261206T160316167555Z.json`（0600）。
+- 修改前密钥存储：`/home/ubuntu/rss-pipeline-config-backups/secrets-20261206T160316167555Z.json`（0600）。
+- 上述备份在 16:03:16 UTC 完成；目录权限 0700，内容留在本机，不进入任何 git 仓库。
+- 早先 API 脱敏快照：`/home/ubuntu/rss-pipeline-config-backups/config-20261206T155728520260Z.json`（0600）；它不是可独立恢复凭据的完整备份。
+- 依据任务澄清答复，例外只读生产容器当前 config/secrets，补全备份并在本机复用现有 RSSHub key。API 配置与实际配置经同一 ETag 核对一致。
+- 管理令牌仅在本机从 `.env` 读取；RSSHub URL 按现有 `https://rss.ningzio.com/<路由>` 形式复用现用 key。报告仅列路由，省略查询参数；未输出令牌、key、密钥存储或实际配置全文。
 
-## Reader 方向核查清单
+**应用与字段保留验证**
 
-核查范围：完整阅读 `reader_page.html`、`reader_assets/reader.js`、`reader.css`、`sw.js`、`manifest.webmanifest`、`icon.svg`；检索箭头字符、SVG、伪元素、transform 与方向相关文案；目视核查 PNG 图标和 Chromium 渲染。
+- 先 GET `/admin/api/config` 取得配置和 ETag；基于该快照生成 `{ai, workflows}`，提交前再次 GET 确认版本未变。
+- 本地配置验证与 POST `/admin/api/config/validate` 均通过，API 验证返回 HTTP 200、`issues=[]`。
+- 16:06:51 UTC，PUT `/admin/api/config` 带读取的 `If-Match`，返回 HTTP 200、`applied=true`、`issues=[]`、`restart_required=false`，无需重启容器。
+- 应用后 GET API 并只读实际配置，完整结构逐字段与预期比对一致；`ai`、`x-subscriptions` 整体以及 secrets 存储完全未变。
+- `software-updates` 仅在原 OpenAI News 位置移除该源并新增 DeepSeek 更新日志；源集合 diff 恰好 1 删 + 1 增。其余 8 个源的字段与相对顺序、工作流其他字段、动作与参数逐项保持不变。
+- 新流所有源均配置指定显示名 `label`，并设置 `source_title_prefix=true`，与原两条流一致。
+- 中文动作完整复制 X 流的 `ai_filter`、`ai_summary`，仅替换 filter criteria 为任务给定中文文章口径；provider/model、threshold=0.8、max_input_chars=2200 和其他参数原样复制。
+- 英文动作完整复制 X 流的 `ai_filter → ai_summary → ai_translate`，filter criteria 沿用现有内容口径，translate 保留 `mode=bilingual`。社区与摄影 `actions=[]`。
 
-| 元素 | 原方向或表现 | 结论 |
-| --- | --- | --- |
-| 文章页「返回列表」 | SVG 路径向左，但 CSS 旋转 180° 后实际向右 → | **已修复为 ←**。符合返回列表语义，保留原 SVG 实现。 |
-| 顶部「刷新」SVG | 双弧循环箭头 | 符合刷新语义，无需改动。 |
-| 刷新中的旋转动画 | `rotate(360deg)`，循环顺时针旋转 | 表示正在刷新，与文案一致，无需改动。 |
-| 左上角「RSS 阅读」首页链接 | RSS 品牌图形，无导航箭头 | 链接回 `/reader`，不存在反向图标。 |
-| CSS 品牌图形、SVG favicon、PNG 主屏幕图标 | RSS 圆点及向外扩散弧线 | 是订阅标识，无返回/前进语义，无需改动。 |
-| 文章页「看原文」 | 纯文字，没有外链箭头 | 原文链接、新窗口打开行为正确，不存在反向图标。 |
-| 文章正文内链接 | 保留文本；安全链接在新窗口打开，没有 reader 自动添加的方向图标 | 不存在 reader 提供的反向图标。 |
-| 时间线文章条目（前往文章） | 整行可点击，无箭头 | 文案、点击进入文章的行为一致。 |
-| 工作流筛选、全部文章筛选 | 标签及未读数字，无方向图标 | 无反向问题。 |
-| 「将此工作流全部标为已读」 | 纯文字 | 无方向图标。 |
-| 上一篇 / 下一篇、分页、前进控件 | 当前 reader 没有这些控件 | 已核查模板、脚本及样式，没有遗漏的左右箭头。 |
-| 展开 / 收起 | Reader 界面没有自定义折叠控件；正文净化器允许原生 `details` / `summary` | 没有 reader 自定义箭头或旋转规则覆盖浏览器原生折叠标记，无反向实现。 |
-| 空状态 ✓、来源及日期分隔符 `/`、未读竖线 | 非方向符号 | 无返回/前进/展开语义，无需改动。 |
+| 新工作流 | 标题 | interval | keep_latest | 最终源数 | 动作 |
+| --- | --- | --- | ---: | ---: | --- |
+| `articles-zh` | 中文文章 | `30m` | 100 | 11 | ai_filter → ai_summary |
+| `articles-en` | 英文文章 | `30m` | 100 | 2 | ai_filter → ai_summary → ai_translate |
+| `community` | 社区直通 | `30m` | 50 | 3 | 无 |
+| `photography` | 摄影直通 | `60m` | 50 | 6 | 无 |
 
-除「返回列表」外，未发现其他需要修正的反向图标。
+**写入前验活与最终新增源清单**
 
-## 测试结果
+25 个候选源均实际抓取，使用生产同款 PublicFetcher（15 秒超时、4 MiB 上限、相同 User-Agent）与 parse_source_feed 验证 HTTP 200 且可解析 RSS/Atom。首轮 20 个通过，5 个异常低并发重试，最终 23 个通过；下表的条目数为验活时上游条目数。原有未变源没有重写。
 
-- `.venv/bin/pytest -q`：**290 passed，1 failed**，17.28 秒。唯一失败是简报指定的既有问题 `tests/test_pipeline.py::test_rss_output_carries_workflow_ttl`；未修改、跳过或规避该测试。
-- `.venv/bin/ruff check rss_pipeline tests`：**通过**。
-- `git diff --check`：**通过**。
-- Chromium `159.0.8154.6` 本地回归：**4/4 通过**（1440×1000、390×844，各浅色/深色）。
-- 同一 Chromium 对 staging 容器内隔离夹具回归：**4/4 通过**。
+| 工作流 | 最终 label | 地址或 RSSHub 路由（省略认证参数） | HTTP / 解析 | 上游条目数 |
+| --- | --- | --- | --- | ---: |
+| `articles-zh` | AIHOT 精选 | `https://aihot.news/feed.xml` | 200 / 通过 | 50 |
+| `articles-zh` | InfoQ 中文 | `https://www.infoq.cn/feed` | 200 / 通过 | 20 |
+| `articles-zh` | 美团技术团队 | RSSHub `meituan/tech` | 200 / 通过 | 10 |
+| `articles-zh` | 逛逛GitHub | `https://wechat2rss.bestblogs.dev/feed/38be32e5376d852c13d3383e4d7a757fd9a55ff6.xml` | 200 / 通过 | 10 |
+| `articles-zh` | 阮一峰的网络日志 | `https://www.ruanyifeng.com/blog/atom.xml` | 200 / 通过 | 3 |
+| `articles-zh` | Solidot 奇客 | `https://www.solidot.org/index.rss` | 200 / 通过 | 17 |
+| `articles-zh` | HelloGithub | RSSHub `hellogithub/home` | 200 / 通过 | 20 |
+| `articles-zh` | 小众软件 | `https://feed.appinn.com/` | 200 / 通过 | 10 |
+| `articles-zh` | 少数派 | `https://sspai.com/feed` | 200 / 通过 | 10 |
+| `articles-zh` | 异次元软件世界 | `https://feed.iplaysoft.com/` | 200 / 通过 | 30 |
+| `articles-zh` | 玩樂達人 | RSSHub `playno1/av` | 200 / 通过 | 30 |
+| `articles-en` | Anthropic Engineering | RSSHub `anthropic/engineering` | 200 / 通过 | 20 |
+| `articles-en` | OpenAI News | `https://openai.com/news/rss.xml` | 200 / 通过 | 1447 |
+| `community` | LINUX DO 热门话题 | `https://linuxdorss.longpink.com/top.xml` | 200 / 通过 | 65 |
+| `community` | V2EX 最热主题 | RSSHub `v2ex/topics/hot` | 200 / 通过 | 10 |
+| `community` | B站每周必看 | RSSHub `bilibili/weekly` | 200 / 通过 | 50 |
+| `photography` | BOOOOOOOM | `https://www.booooooom.com/feed/` | 200 / 通过 | 7 |
+| `photography` | Feature Shoot | `http://feeds.feedburner.com/FeatureShoot` | 200 / 通过 | 10 |
+| `photography` | IGNANT | `https://www.ignant.com/feed/` | 200 / 通过 | 15 |
+| `photography` | Bing 每日壁纸 | RSSHub `bing` | 200 / 通过 | 7 |
+| `photography` | NASA 每日一图 | `https://www.nasa.gov/feeds/iotd-feed/` | 200 / 通过 | 60 |
+| `photography` | Nat Geo 每日照片 | RSSHub `natgeo/dailyphoto` | 200 / 通过 | 10 |
+| `software-updates` | DeepSeek 更新日志 | RSSHub `deepseek/changelog` | 200 / 通过 | 23 |
 
-先在未删除旋转规则时运行新增浏览器回归，断言正确失败：最终 transform 为 `matrix(-1, 0, 0, -1, 0, 0)`，箭头尖端的屏幕 x 坐标位于尾部右侧。修复后上述 8 组检查均确认尖端位于左侧、箭杆水平；SVG 仍为 16×16 px，图标与文字间距仍为 7 px，按钮 padding 仍为 `0px 10px`。
+**跳过清单**
 
-每组同时检查：列表打开文章、应用内历史返回、直接文章链接的返回兜底、已读状态、原文链接目标与新窗口属性、无横向溢出、无 JavaScript/console 错误。已目视核查桌面深色和手机浅色截图，布局正常。
+| 工作流 | 未写入源 | 地址 / 路由 | 证据与原因 |
+| --- | --- | --- | --- |
+| `articles-zh` | 极客公园 | `https://www.geekpark.net/rss` | 两次抓取均在 15 秒超时，没有取得可验证 feed。 |
+| `articles-en` | OpenAI Cookbook | RSSHub `openai/cookbook` | 首次超时；重试与单独诊断均被生产抓取器以“响应超过 4 MiB”拒绝，无法在生产限制内取得并解析 feed。 |
 
-全量 pytest 还报告已有依赖弃用/可选依赖警告，以及 `.pytest_cache` 写入权限警告；没有因此修改环境或相关代码。
+其他候选源无跳过。已提出后续草稿任务 `T-14` 排查这两个源；本任务未增加替代源、改变 URL 参数或放宽抓取限制。
 
-## Staging 隔离方式与证据
+**两条现有工作流的最终源清单**
 
-在现有 `staging-rss-pipeline-1` 容器的 `/tmp/reader-back-arrow-6vgyLD/` 放置候选代码，通过该目录的 `PYTHONPATH` 在独立端口 18091 启动夹具实例。使用 `Config` 夹具、临时 SQLite、固定条目和返回 304 的假 fetcher；配置路径显式指向临时目录，不读取现有 staging 配置，没有真实抓取或模型调用，也没有重启或替换现有 staging 服务。验证后已停止额外夹具实例。
+- `software-updates`（9 源）：Karakeep、CPA、Folo、RSSHub、Claude Code、Obsidian、Antigravity、DeepSeek 更新日志、Stash。
+- `x-subscriptions`（22 源）：OpenAI、Anthropic、Google DeepMind、Hugging Face、Mistral AI、Sam Altman、Varun Mohan、Antigravity、Tibo、Karpathy、Simon Willison、Ethan Mollick、宝玉、歸藏、Mark Gurman、郭明錤、Jane Wong、吴说区块链、ZachXBT、Lookonchain、Magnum Photos、National Geographic。
 
-通过 HTTP 验证 staging 返回的 CSS 与工作区候选 CSS 字节完全一致，SHA-256 为 `6b0308b47fd59f32b08e8b890f77a03c19e160c5b86e6153022cd3edd0af0ff6`。
+`software-updates` 移出的原源为 OpenAI News（旧 label 为 OpenAI），该源已通过验证并加入 `articles-en`。`software-updates`、`x-subscriptions` 无因验活失败而删除的原有源。
 
-证据目录：`/home/ubuntu/agent/ux/reader-back-arrow/`。
+**生产复验**
 
-- `pytest.txt`：全量测试输出。
-- `local-browser.txt`、`local/results.json`：本地 Chromium 结果。
-- `staging-browser.txt`、`staging/results.json`、`staging.json`、`staging-server.log`：staging Chromium 结果、隔离实例位置与服务器日志。
-- `local/`、`staging/` 各包含四张截图：`reader-back-1440-light.png`、`reader-back-1440-dark.png`、`reader-back-390-light.png`、`reader-back-390-dark.png`。
+复验时间：`2026-12-06T16:08:21.690926+00:00`。GET `/reader/api/feeds` 返回 HTTP 200，完整列出下表 6 条工作流；GET `/healthz` 返回 HTTP 200、`status=ok`。逐条使用 curl 请求本机 feed，全部 exit=0、HTTP 200，并解析 XML 验证标题、TTL 和条目数。
 
-分支交由维护者审查、合并和部署；本次没有合并到 `main` 或部署生产。
+| 工作流 | 本机路径 | HTTP | 条目数 | TTL（分钟） | 发布状态 |
+| --- | --- | ---: | ---: | ---: | --- |
+| `software-updates` | `/feeds/software-updates.xml` | 200 | 50 | 60 | 已出条目 |
+| `x-subscriptions` | `/feeds/x-subscriptions.xml` | 200 | 100 | 5 | 已出条目 |
+| `articles-zh` | `/feeds/articles-zh.xml` | 200 | 100 | 30 | 已出条目 |
+| `articles-en` | `/feeds/articles-en.xml` | 200 | 100 | 30 | 已出条目 |
+| `community` | `/feeds/community.xml` | 200 | 50 | 30 | 已出条目 |
+| `photography` | `/feeds/photography.xml` | 200 | 50 | 60 | 已出条目 |
+
+四条新流的首轮运行记录均已结束，`status=ok`，所配置的 22 个源在生产首轮均 HTTP 200，source error 和 action_failed_count 均为 0。新流 RSS 的全部 300 条输出均通过来源标题前缀核查。本次没有“待首个周期”的新流。
+
+首个成功抓取按既有规则直接发布存量条目；上述已出条目证明首轮抓取/发布和配置生效，不代表存量条目执行过 AI 动作。新条目后续按已核对的动作链处理，本任务未改这项行为。
+
+**仓库验证与交付**
+
+- `.venv/bin/pytest -q`：290 passed、1 failed、2 warnings，18.05 秒；唯一失败为任务已注明的 `tests/test_pipeline.py::test_rss_output_carries_workflow_ttl`（404 vs 200），未追改或规避。
+- `.venv/bin/ruff check rss_pipeline tests`：通过。
+- `git diff --check`：通过。
+- 对待提交报告执行本机凭据匹配检查：管理令牌、现用 RSSHub key、密钥存储值及其 URL 编码均未出现。
+- 仓库仅提交 `REPORT.md`；未改应用代码、测试、生产数据文件或真实配置文件，未合并 main。生产配置由上述管理 API 变更完成。
+
+本机证据目录：`/home/ubuntu/rss-pipeline-config-backups/T-13/`（0700）。`probes.json`、`cookbook-diagnostic.json`、`proposal.json`、`apply-result.json`、`verification.json`、`initial-runs.json` 保存脱敏检查结果，`pytest.txt` 保存测试输出；含配置或 feed 内容的本机辅助文件均为 0600，不入库。
