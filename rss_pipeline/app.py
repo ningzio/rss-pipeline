@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import logging
 import os
+import re
 import secrets
 import sqlite3
 from collections.abc import AsyncIterator
@@ -66,6 +67,19 @@ def _merge_content(item: Item) -> str:
     return "<hr>".join(block for block in [*lead, item.body, *trail] if block)
 
 
+_RELEASE_NOTES_TITLE = re.compile(r"^Release notes from\s+(.+)$")
+
+
+def _source_display_name(source, entry) -> str:
+    if source.label:
+        return source.label
+    title = (entry.feed_title or "").strip()
+    if title:
+        match = _RELEASE_NOTES_TITLE.match(title)
+        return match.group(1).strip() if match else title
+    return source.key
+
+
 def _render_feed(workflow: WorkflowConfig, url: str, entries: list[FeedEntry]) -> bytes:
     title = workflow.title or workflow.id
     sources = {source.key: source for source in workflow.sources}
@@ -78,7 +92,7 @@ def _render_feed(workflow: WorkflowConfig, url: str, entries: list[FeedEntry]) -
     for entry in entries:
         item = entry.item
         source = sources.get(entry.source_key)
-        source_name = (source.label or entry.feed_title or source.key) if source else None
+        source_name = _source_display_name(source, entry) if source else None
         element = ET.SubElement(channel, "item")
         ET.SubElement(element, "guid", isPermaLink="false").text = item.guid
         item_title = (

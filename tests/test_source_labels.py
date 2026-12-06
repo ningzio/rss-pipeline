@@ -246,3 +246,24 @@ def test_legacy_migration_backs_up_wal_and_backfills_only_attribution(tmp_path):
         assert [tuple(row)[:-1] for row in db.execute("SELECT * FROM entries")] == before
         assert store.pending()[0].item.title == "Queued original"
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
+
+
+def test_release_notes_feed_title_is_trimmed(tmp_path):
+    workflow = WorkflowConfig(
+        id="releases",
+        sources=[{"id": "cpa", "url": "https://example.org/cpa.xml"}],
+        interval="1d",
+        source_title_prefix=True,
+    )
+    responses = {
+        "https://example.org/cpa.xml": [
+            (200, {}, source_feed("Release notes from CLIProxyAPI", ("release", "v1 released")))
+        ],
+    }
+    fetcher = SourceResponses(**responses)
+    store = Store(Database(tmp_path / "fixture.sqlite3"), workflow.id)
+    asyncio.run(Poller(workflow, store, fetcher, UnusedAI()).run_once())
+    items, _ = output(workflow, store)
+    assert len(items) == 1
+    assert items[0].find("source").text == "CLIProxyAPI"
+    assert items[0].find("title").text == "[CLIProxyAPI] v1 released"
