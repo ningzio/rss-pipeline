@@ -170,6 +170,46 @@ def test_rss_endpoint_is_public_when_workflow_has_no_token(tmp_path):
         assert "Public feed" in reply.text
 
 
+def test_reader_page_and_shell_routes_are_public(tmp_path, monkeypatch):
+    monkeypatch.delenv("RSS_PIPELINE_ADMIN_TOKEN", raising=False)
+    settings = Config(workflows=[config(TECH).workflows[0].model_copy(update={"token_env": None})])
+    app = create_app(settings, tmp_path, fetcher=SourceResponses(**{TECH: []}), ai=UnusedAI())
+    with TestClient(app) as client:
+        page = client.get("/reader")
+        slash_page = client.get("/reader/")
+        assert page.status_code == 200
+        assert slash_page.status_code == 200
+        assert page.headers["cache-control"] == "no-store"
+        assert "管理令牌" not in page.text
+        assert "/reader/assets/reader.css?v=" in page.text
+        assert client.get("/reader/manifest.webmanifest").status_code == 200
+        worker = client.get("/reader/sw.js")
+        assert worker.status_code == 200
+        assert worker.headers["service-worker-allowed"] == "/reader"
+        assert client.get("/reader/assets/reader.js?v=20261206.5").status_code == 200
+
+
+def test_reader_feed_directory_exposes_only_workflow_ids_and_titles(tmp_path):
+    public = config(TECH).workflows[0].model_copy(
+        update={"title": "公开阅读", "token_env": None}
+    )
+    protected = config(BLOG).workflows[0].model_copy(
+        update={"id": "private", "title": "私有工作流", "token_env": "PRIVATE_FEED_TOKEN"}
+    )
+    settings = Config(workflows=[public, protected])
+    app = create_app(settings, tmp_path, fetcher=SourceResponses(**{TECH: [], BLOG: []}), ai=UnusedAI())
+    with TestClient(app) as client:
+        reply = client.get("/reader/api/feeds")
+        assert reply.status_code == 200
+        assert reply.headers["cache-control"] == "no-store"
+        assert reply.json() == [
+            {"id": "tech", "title": "公开阅读"},
+            {"id": "private", "title": "私有工作流"},
+        ]
+        assert "PRIVATE_FEED_TOKEN" not in reply.text
+        assert "https://example" not in reply.text
+
+
 @pytest.mark.parametrize("token_env", [None, ""])
 def test_workflow_token_env_may_be_unset(token_env):
     settings = validate_config(

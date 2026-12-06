@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f7fb">
+  <meta name="theme-color" content="#151821" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="RSS 阅读">
+  <meta name="description" content="阅读 RSS Pipeline 发布的文章。">
+  <title>阅读 · RSS Pipeline</title>
+  <link rel="manifest" href="/reader/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/reader/assets/icon-180.png?v=20261206.5">
+  <link rel="icon" href="/reader/assets/icon.svg?v=20261206.5" type="image/svg+xml">
+  <link rel="stylesheet" href="/reader/assets/reader.css?v=20261206.5">
+  <script type="module" src="/reader/assets/reader.js?v=20261206.5"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="site-header">
+      <a class="brand" href="/reader" aria-label="RSS 阅读首页">
+        <span class="brand-icon" aria-hidden="true"><i></i><b></b></span>
+        <span class="brand-name">RSS 阅读</span>
+      </a>
+      <div class="header-tools">
+        <span id="sync-status" class="sync-status" role="status" aria-live="polite"></span>
+        <button id="refresh" class="icon-button refresh-button" type="button" aria-label="刷新订阅">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.1 7.2A6.5 6.5 0 0 0 4.8 5.3L3 7.1M3 7.1V3.8M3 7.1h3.3M3.9 12.8a6.5 6.5 0 0 0 11.3 1.9l1.8-1.8m0 0v3.3m0-3.3h-3.3"/></svg>
+          <span>刷新</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="reader-main">
+      <section id="timeline-view" aria-labelledby="timeline-heading">
+        <div class="intro-row">
+          <div>
+            <h1 id="timeline-heading">今天读什么</h1>
+            <p class="intro-copy">来自你的工作流，按发布时间排列</p>
+          </div>
+        </div>
+
+        <nav id="feed-filters" class="feed-filters" aria-label="按工作流筛选"></nav>
+
+        <div class="timeline-toolbar">
+          <div class="timeline-heading-group">
+            <h2 id="list-title">全部文章</h2>
+            <span id="unread-summary" class="unread-summary"></span>
+          </div>
+          <button id="mark-workflow-read" class="text-button" type="button" hidden>将此工作流全部标为已读</button>
+        </div>
+
+        <div id="article-list" class="article-list" aria-live="polite" aria-busy="true"></div>
+        <div id="empty-state" class="empty-state" hidden>
+          <span class="empty-mark" aria-hidden="true">✓</span>
+          <h2 id="empty-title">暂时没有文章</h2>
+          <p id="empty-copy">刷新订阅后，新文章会显示在这里。</p>
+        </div>
+      </section>
+
+      <section id="article-view" class="article-view" aria-labelledby="article-title" hidden>
+        <div class="article-navigation">
+          <button id="back-to-list" class="back-button" type="button">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12.5 4.5-5.5 5.5 5.5 5.5M7.2 10h9"/></svg>
+            <span>返回列表</span>
+          </button>
+          <a id="original-link" class="original-link" href="#" target="_blank" rel="noopener noreferrer" hidden>看原文</a>
+        </div>
+        <article class="reading-paper">
+          <div class="reading-meta">
+            <span id="article-source" class="reading-source"></span>
+            <time id="article-date"></time>
+          </div>
+          <h1 id="article-title"></h1>
+          <div id="article-content" class="prose"></div>
+        </article>
+      </section>
+    </main>
+    <footer class="site-footer"><span>文章只从已发布的订阅读取</span></footer>
+  </div>
+</body>
+</html>

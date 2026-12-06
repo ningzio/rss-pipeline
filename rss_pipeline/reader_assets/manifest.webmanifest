@@ -1,0 +1,17 @@
+{
+  "id": "/reader",
+  "name": "RSS 阅读",
+  "short_name": "RSS 阅读",
+  "description": "阅读 RSS Pipeline 发布的文章。",
+  "start_url": "/reader",
+  "scope": "/reader",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "background_color": "#f6f7fb",
+  "theme_color": "#f6f7fb",
+  "lang": "zh-CN",
+  "icons": [
+    { "src": "/reader/assets/icon-180.png?v=20261206.5", "sizes": "180x180", "type": "image/png", "purpose": "any" },
+    { "src": "/reader/assets/icon.svg?v=20261206.5", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

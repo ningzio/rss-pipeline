@@ -15,6 +15,7 @@ from xml.etree import ElementTree as ET
 import aiohttp
 import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .admin import ASSETS
@@ -30,9 +31,17 @@ from .scheduler import TimingWheel
 from .store import Database, FeedEntry, Store
 
 logger = logging.getLogger(__name__)
+READER_ASSETS = Path(__file__).with_name("reader_assets")
 
 
 class _AdminAssets(StaticFiles):
+    async def get_response(self, path: str, scope) -> Response:
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+
+class _ReaderAssets(StaticFiles):
     async def get_response(self, path: str, scope) -> Response:
         response = await super().get_response(path, scope)
         response.headers["Cache-Control"] = "no-store"
@@ -295,10 +304,57 @@ def create_app(
     application = FastAPI(title="RSS Pipeline", lifespan=lifespan)
     application.include_router(admin_router)
     application.mount("/admin/assets", _AdminAssets(directory=ASSETS), name="admin-assets")
+    application.mount("/reader/assets", _ReaderAssets(directory=READER_ASSETS), name="reader-assets")
+
+    @application.get("/reader", include_in_schema=False)
+    @application.get("/reader/", include_in_schema=False)
+    async def reader_page() -> FileResponse:
+        return FileResponse(
+            READER_ASSETS.with_name("reader_page.html"),
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Security-Policy": (
+                    "default-src 'none'; script-src 'self'; style-src 'self'; "
+                    "connect-src 'self'; img-src 'self' https: http:; font-src 'self'; "
+                    "manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+                ),
+                "Referrer-Policy": "no-referrer",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+    @application.get("/reader/manifest.webmanifest", include_in_schema=False)
+    async def reader_manifest() -> FileResponse:
+        return FileResponse(
+            READER_ASSETS / "manifest.webmanifest",
+            media_type="application/manifest+json",
+            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+        )
+
+    @application.get("/reader/sw.js", include_in_schema=False)
+    async def reader_service_worker() -> FileResponse:
+        return FileResponse(
+            READER_ASSETS / "sw.js",
+            media_type="application/javascript",
+            headers={
+                "Cache-Control": "no-store",
+                "Service-Worker-Allowed": "/reader",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
 
     @application.get("/healthz")
     async def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @application.get("/reader/api/feeds")
+    async def reader_feeds(request: Request) -> JSONResponse:
+        async with request.app.state.state_lock:
+            feeds = [
+                {"id": workflow.id, "title": workflow.title or workflow.id}
+                for workflow in request.app.state.workflows.values()
+            ]
+        return JSONResponse(feeds, headers={"Cache-Control": "no-store"})
 
     @application.get("/feeds/{workflow_id}.xml", response_class=Response, name="feed")
     async def feed(workflow_id: str, request: Request, token: str = "") -> Response:

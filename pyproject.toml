@@ -26,7 +26,17 @@ dev = ["pytest>=8,<10", "ruff>=0.12,<1"]
 include = ["rss_pipeline*"]
 
 [tool.setuptools.package-data]
-rss_pipeline = ["admin_page.html", "admin_assets/*.css", "admin_assets/*.js"]
+rss_pipeline = [
+    "admin_page.html",
+    "admin_assets/*.css",
+    "admin_assets/*.js",
+    "reader_page.html",
+    "reader_assets/*.css",
+    "reader_assets/*.js",
+    "reader_assets/*.svg",
+    "reader_assets/*.png",
+    "reader_assets/*.webmanifest",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
