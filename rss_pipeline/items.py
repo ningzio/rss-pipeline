@@ -14,6 +14,7 @@ import nh3
 from pydantic import BaseModel, ConfigDict, Field
 
 from .config import SourceConfig
+from .github_images import github_image_url
 
 TAGS = {
     "a",
@@ -47,6 +48,7 @@ TAGS = {
     "s",
     "section",
     "small",
+    "source",
     "span",
     "strong",
     "sub",
@@ -58,6 +60,7 @@ TAGS = {
     "thead",
     "tr",
     "ul",
+    "video",
 }
 BLOCKS = TAGS - {
     "a",
@@ -79,7 +82,9 @@ MAX_IMAGE_DIMENSION = 32768
 
 
 def _html_attribute(tag: str, attribute: str, value: str) -> str | None:
-    if tag == "img" and attribute in {"width", "height"}:
+    if (tag, attribute) in {("img", "src"), ("a", "href")}:
+        return github_image_url(value)
+    if tag in {"img", "video"} and attribute in {"width", "height"}:
         if not re.fullmatch(r"[0-9]+", value):
             return None
         digits = value.lstrip("0")
@@ -136,7 +141,10 @@ def clean_html(value: str, base: str) -> str:
         attributes={
             "a": {"href", "title"},
             "img": {"src", "alt", "title", "width", "height"},
+            "video": {"src", "poster", "width", "height"},
+            "source": {"src", "type"},
         },
+        set_tag_attribute_values={"video": {"controls": "", "preload": "none"}},
         attribute_filter=_html_attribute,
         url_schemes={"http", "https", "mailto"},
         url_relative=lambda value: urljoin(base, value),
@@ -173,6 +181,35 @@ def xml_text(value: str) -> str:
 
 def _as_html(value: str, detail: dict) -> str:
     return escape(value) if detail.get("type") == "text/plain" else value
+
+
+def _with_image_enclosures(content: str, entry: dict, base: str) -> str:
+    # Image feeds (notably NASA IOTD) often put the photograph only in an
+    # enclosure. Keep it in the body so every downstream action/reader sees it.
+    images = _ImageSources()
+    images.feed(content)
+    seen = {urljoin(base, src) for src in images.sources}
+    additions = []
+    for enclosure in entry.get("enclosures", []):
+        if not enclosure.get("type", "").lower().startswith("image/"):
+            continue
+        url = urljoin(base, enclosure.get("href", ""))
+        if not enclosure.get("href") or urlsplit(url).scheme not in {"http", "https"}:
+            continue
+        if url not in seen:
+            additions.append(f'<p><img src="{escape(url, quote=True)}" alt=""></p>')
+            seen.add(url)
+    return content + "".join(additions)
+
+
+class _ImageSources(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.sources: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list) -> None:
+        if tag == "img" and (src := dict(attrs).get("src")):
+            self.sources.append(src)
 
 
 def parse_source_feed(body: bytes, source: SourceConfig, url: str) -> ParsedFeed:
@@ -217,7 +254,7 @@ def parse_source_feed(body: bytes, source: SourceConfig, url: str) -> ParsedFeed
                 title=title,
                 link=link,
                 published=published,
-                content=clean_html(content, link or url),
+                content=_with_image_enclosures(clean_html(content, link or url), entry, link or url),
                 summary=summary,
                 source=source_name or "RSS",
             )

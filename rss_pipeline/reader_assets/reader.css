@@ -146,7 +146,7 @@ a { color: inherit; }
 .prose code { padding: .14em .34em; border-radius: 4px; background: color-mix(in srgb, var(--page) 82%, var(--line)); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .84em; }
 .prose pre { max-width: 100%; overflow: auto; margin: 1.6em 0; padding: 16px 18px; border: 1px solid var(--line); border-radius: 8px; background: var(--page); font-size: 13px; line-height: 1.65; }
 .prose pre code { padding: 0; background: transparent; font-size: inherit; }
-.prose img { display: block; max-width: 100%; height: auto; margin: 1.7em auto; border-radius: 7px; }
+.prose img, .prose video { display: block; max-width: 100%; height: auto; margin: 1.7em auto; border-radius: 7px; }
 .prose figure { margin: 1.8em 0; }
 .prose figure img { margin: 0 auto; }
 .prose figcaption { margin-top: 9px; color: var(--muted); font-size: 13px; line-height: 1.55; text-align: center; }

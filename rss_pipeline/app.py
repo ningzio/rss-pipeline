@@ -84,6 +84,25 @@ def _source_display_name(source, entry) -> str:
     return source.key
 
 
+def _entry_source(sources, entry):
+    if entry.source_key is not None:
+        return sources.get(entry.source_key)
+    # Old entries can predate source_key while conditional fetches keep returning
+    # 304. Recover only an exact, unique configured repository or RSSHub X user.
+    match = re.fullmatch(r"https://github\.com/([^/]+/[^/]+)/releases/tag/.+", entry.item.link)
+    if match:
+        feed_url = f"https://github.com/{match[1]}/releases.atom".casefold()
+        candidates = [s for s in sources.values() if str(s.url).split("?", 1)[0].casefold() == feed_url]
+    elif match := re.fullmatch(
+        r"https://(?:x\.com|twitter\.com)/([^/]+)/status/[0-9]+(?:[?#].*)?", entry.item.link,
+    ):
+        feed = re.compile(r"https?://[^/]+/twitter/user/" + re.escape(match[1]), re.I)
+        candidates = [s for s in sources.values() if feed.fullmatch(str(s.url).split("?", 1)[0])]
+    else:
+        return None
+    return candidates[0] if len(candidates) == 1 else None
+
+
 def _render_feed(workflow: WorkflowConfig, url: str, entries: list[FeedEntry]) -> bytes:
     title = workflow.title or workflow.id
     sources = {source.key: source for source in workflow.sources}
@@ -95,7 +114,7 @@ def _render_feed(workflow: WorkflowConfig, url: str, entries: list[FeedEntry]) -
     ET.SubElement(channel, "ttl").text = str(workflow.ttl_minutes)
     for entry in entries:
         item = entry.item
-        source = sources.get(entry.source_key)
+        source = _entry_source(sources, entry)
         source_name = _source_display_name(source, entry) if source else None
         element = ET.SubElement(channel, "item")
         ET.SubElement(element, "guid", isPermaLink="false").text = item.guid
@@ -333,7 +352,8 @@ def create_app(
                 "Cache-Control": "no-store",
                 "Content-Security-Policy": (
                     "default-src 'none'; script-src 'self'; style-src 'self'; "
-                    "connect-src 'self'; img-src 'self' https: http:; font-src 'self'; "
+                    "connect-src 'self'; img-src 'self' https: http:; media-src https: http:; "
+                    "font-src 'self'; "
                     "manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
                 ),
                 "Referrer-Policy": "no-referrer",

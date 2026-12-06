@@ -3,8 +3,8 @@ const ALLOWED_TAGS = new Set([
   "a", "abbr", "b", "blockquote", "br", "caption", "code", "dd", "del", "details",
   "div", "dl", "dt", "em", "figcaption", "figure", "h1", "h2", "h3", "h4", "h5",
   "h6", "hr", "i", "img", "kbd", "li", "mark", "ol", "p", "pre", "s", "samp",
-  "small", "span", "strong", "sub", "summary", "sup", "table", "tbody", "td", "th",
-  "thead", "tr", "u", "ul", "var",
+  "small", "source", "span", "strong", "sub", "summary", "sup", "table", "tbody", "td", "th",
+  "thead", "tr", "u", "ul", "var", "video",
 ]);
 const DROP_CONTENT = new Set(["iframe", "object", "script", "style", "svg", "template"]);
 
@@ -98,14 +98,21 @@ function parseFeed(xmlText, feed) {
 }
 
 function allowAttribute(name, value, base) {
-  if (name === "href" || name === "src") return safeWebURL(value, base) || null;
-  if (["alt", "title", "width", "height", "colspan", "rowspan"].includes(name)) return value;
+  if (["href", "src", "poster"].includes(name)) return safeWebURL(value, base) || null;
+  if (["alt", "title", "type", "width", "height", "colspan", "rowspan"].includes(name)) return value;
   return null;
 }
 
 function setExternalLink(anchor) {
   anchor.setAttribute("target", "_blank");
   anchor.setAttribute("rel", "noopener noreferrer");
+}
+
+function readableURLLabel(label, href) {
+  const url = new URL(href);
+  // Long signed/tracking queries can fill a phone screen with opaque text.
+  // Only the visible label changes; opening or copying the link keeps it all.
+  return url.search.length > 80 ? label.split("?")[0] + "?…" + url.hash : label;
 }
 
 function linkedText(value, outputDocument) {
@@ -126,7 +133,8 @@ function linkedText(value, outputDocument) {
     const anchor = outputDocument.createElement("a");
     anchor.setAttribute("href", href);
     setExternalLink(anchor);
-    anchor.textContent = label;
+    anchor.textContent = readableURLLabel(label, href);
+    if (anchor.textContent !== label) anchor.setAttribute("title", label);
     fragment.append(anchor);
     offset = match.index + label.length;
   }
@@ -159,8 +167,19 @@ function copySafeNode(node, outputDocument, base, linkify = true) {
     safe.setAttribute("loading", "lazy");
     safe.setAttribute("decoding", "async");
   }
+  if (tag === "video") {
+    safe.setAttribute("controls", "");
+    safe.setAttribute("preload", "none");
+  }
   const linkifyChildren = linkify && !["a", "pre", "code", "kbd", "samp"].includes(tag);
   for (const child of node.childNodes) safe.append(copySafeNode(child, outputDocument, base, linkifyChildren));
+  if (tag === "a" && linkify && safe.href && node.childNodes.length === 1
+      && node.firstChild.nodeType === Node.TEXT_NODE
+      && safe.textContent.trim() === node.getAttribute("href")) {
+    const label = safe.textContent.trim();
+    safe.textContent = readableURLLabel(label, safe.href);
+    if (safe.textContent !== label && !safe.hasAttribute("title")) safe.setAttribute("title", label);
+  }
   return safe;
 }
 
@@ -389,7 +408,8 @@ function showArticle(entry) {
   $("article-title").textContent = entry.title;
   if (contentChanged) $("article-content").replaceChildren(safeArticleFragment(entry.html, entry.baseURL));
   const content = $("article-content");
-  $("article-body-empty").hidden = Boolean(content.textContent.trim() || content.querySelector("img[src]:not([src=''])"));
+  $("article-body-empty").hidden = Boolean(content.textContent.trim()
+    || content.querySelector("img[src]:not([src='']), video[src]:not([src='']), video source[src]:not([src=''])"));
   $("article-body-empty").textContent = entry.link
     ? "这篇文章未提供正文。可点击「看原文」继续阅读。" : "这篇文章未提供正文，也未提供原文链接。";
   const original = $("original-link");
@@ -593,7 +613,7 @@ window.addEventListener("storage", (event) => {
 });
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.2", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.3", { scope: "/reader" }).catch(() => {}));
 }
 
 syncViews();
