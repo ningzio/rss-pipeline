@@ -388,7 +388,7 @@ function showArticle(entry) {
   $("article-title").textContent = entry.title;
   if (contentChanged) $("article-content").replaceChildren(safeArticleFragment(entry.html, entry.baseURL));
   const content = $("article-content");
-  $("article-body-empty").hidden = Boolean(content.textContent.trim() || content.querySelector("img[src]:not([src=])"));
+  $("article-body-empty").hidden = Boolean(content.textContent.trim() || content.querySelector("img[src]:not([src=''])"));
   $("article-body-empty").textContent = entry.link
     ? "这篇文章未提供正文。可点击「看原文」继续阅读。" : "这篇文章未提供正文，也未提供原文链接。";
   const original = $("original-link");
