@@ -101,9 +101,17 @@ class Poller:
             step = entry.plan[index]
             dropped = False
             metadata = {}
+            action = actions.get(step.type)
+            if action:
+                if action.requires and isinstance(step.ai_config, AIReference):
+                    metadata.update(
+                        provider=step.ai_config.provider, model=step.ai_config.model
+                    )
+                for key in action.audit_params:
+                    metadata[key] = step.params.get(key, action.schema.model_fields[key].default)
             if index == entry.next_action and entry.inflight:
                 outcome = "interrupted"
-                metadata = {"error": "Interrupted", "reason": "Previous attempt interrupted"}
+                metadata.update(error="Interrupted", reason="Previous attempt interrupted")
             else:
                 try:
                     action = actions[step.type]
@@ -141,22 +149,22 @@ class Poller:
                     context = ActionContext(self.fetcher, self.ai, entry.full_text, resolved)
                     if action.requires:
                         await asyncio.to_thread(self.store.begin_action, entry.row_id)
-                    async with asyncio.timeout(30):
+                    async with asyncio.timeout(action.timeout):
                         result = await action.run(item, params, context)
                 except sqlite3.Error:
                     raise
                 except Exception as exc:
                     outcome = "failed"
-                    metadata = {
+                    metadata.update({
                         "error": type(exc).__name__,
                         "reason": "Action or provider timed out"
                         if isinstance(exc, TimeoutError)
                         else f"Action failed ({type(exc).__name__})",
-                    }
+                    })
                 else:
                     item = result.item
                     dropped = result.dropped
-                    metadata = result.metadata
+                    metadata.update(result.metadata)
                     outcome = "dropped" if dropped else "completed"
             if outcome in {"failed", "interrupted"}:
                 logger.warning(

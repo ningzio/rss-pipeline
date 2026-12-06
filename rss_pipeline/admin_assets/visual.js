@@ -1,5 +1,5 @@
-import { runRecords } from "./runs.js?v=20261205.11";
-import { actionCanvas } from "./canvas.js?v=20261205.11";
+import { runRecords } from "./runs.js?v=20261206.1";
+import { actionCanvas } from "./canvas.js?v=20261206.1";
 
 const svgNamespace = "http://www.w3.org/2000/svg";
 const paths = {
@@ -154,8 +154,10 @@ function section(title, body, action) {
   return panel;
 }
 
-function actionDescription(type) {
-  return Object.hasOwn(actionLabels, type) ? actionLabels[type] : [type, ""];
+function actionDescription(type, declarations = {}) {
+  if (Object.hasOwn(actionLabels, type)) return actionLabels[type];
+  const schema = declarations[type]?.schema;
+  return [schema?.title || type, schema?.description || ""];
 }
 
 
@@ -479,7 +481,7 @@ export class VisualEditor {
       const overview = this.overview(workflow.title || workflow.id, `/feeds/${workflow.id}.xml`, remove, true);
       const canvas = actionCanvas(workflow, {
         declarations: this.schemas.actions || {}, providers: this.draft.ai.providers,
-        describeAction: actionDescription, labels: fieldLabels,
+        describeAction: (type) => actionDescription(type, this.schemas.actions), labels: fieldLabels,
         onEditAction: (index) => {
           const cards = this.form.querySelectorAll(".action-card");
           cards.forEach((card) => card.classList.remove("canvas-target"));
@@ -637,7 +639,7 @@ export class VisualEditor {
     const declarations = this.schemas.actions || {};
     body.append(element("p", "field-hint", "动作按从上到下的顺序执行。"), list);
     const add = select("", [["", "添加动作"], ...Object.keys(declarations).map(
-      (type) => [type, actionDescription(type)[0]],
+      (type) => [type, actionDescription(type, declarations)[0]],
     )], (type) => {
       if (!type) return;
       if (!workflow.actions) workflow.actions = actions;
@@ -655,7 +657,7 @@ export class VisualEditor {
     }
     actions.forEach((action, index) => {
       const declaration = Object.hasOwn(declarations, action.type) ? declarations[action.type] : null;
-      const [title, description] = actionDescription(action.type);
+      const [title, description] = actionDescription(action.type, declarations);
       const card = element("li", "panel action-card");
       card.tabIndex = -1;
       const heading = element("div", "action-head");

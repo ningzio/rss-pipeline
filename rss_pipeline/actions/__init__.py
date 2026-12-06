@@ -35,6 +35,8 @@ class Action:
     run: Callable[[Item, Any, ActionContext], Awaitable[ActionResult]]
     scope: Literal["item", "feed"] = "item"
     requires: AIKind | None = None
+    timeout: float | None = 30
+    audit_params: tuple[str, ...] = ()
 
 
 @cache

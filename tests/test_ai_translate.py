@@ -1,0 +1,450 @@
+import asyncio
+import json
+import time
+from contextlib import closing
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from pydantic import ValidationError
+from test_pipeline import TECH, SourceResponses, config, rss
+
+from rss_pipeline.actions import Action, ActionContext, ActionResult, registry
+from rss_pipeline.actions._translation import MAX_CHUNK_CHARS
+from rss_pipeline.actions.ai_translate import Params, run
+from rss_pipeline.ai import AIClients, ResolvedAI
+from rss_pipeline.config import StrictModel
+from rss_pipeline.items import Item
+from rss_pipeline.poller import Poller
+from rss_pipeline.store import Database, Store
+
+
+def step(**params):
+    return {
+        "type": "ai_translate",
+        "ai_config": {"provider": "chat", "model": "gpt-6.1-sol"},
+        "params": params,
+    }
+
+
+def article(content="<p>Read the guide.</p>", title="A title"):
+    return Item(
+        guid="fixture",
+        title=title,
+        content=content,
+        summary="Old summary",
+        link="https://example.net/article",
+        published=None,
+        source="Fixture",
+    )
+
+
+def translated(source):
+    return source.replace("A title", "标题").replace("Read ", "阅读").replace("the guide", "指南")
+
+
+def context(ai=None):
+    provider = config(TECH).ai.providers[1]
+    return ActionContext(
+        None,
+        ai
+        or SimpleNamespace(
+            translate=AsyncMock(side_effect=lambda _, source, language: translated(source))
+        ),
+        False,
+        ResolvedAI(provider, provider.models[0].id),
+    )
+
+
+@pytest.fixture
+def sdk(monkeypatch):
+    sdk = SimpleNamespace(acompletion=AsyncMock(), aresponses=AsyncMock())
+    monkeypatch.setattr("rss_pipeline.ai.import_module", lambda name: sdk)
+    return sdk
+
+
+def chat_response(text, finish_reason="stop"):
+    return {"choices": [{"message": {"content": text}, "finish_reason": finish_reason}]}
+
+
+def queued(tmp_path, sdk, *, content=None, params=None, protocol="openai-chat"):
+    settings = config(TECH, actions=[step(**(params or {}))])
+    provider = settings.ai.providers[1]
+    provider.protocol = protocol
+    workflow = settings.workflows[0]
+    store = Store(Database(tmp_path / "pipeline.sqlite3"), workflow.id)
+    store.ingest(workflow.sources[0].key, [], {}, workflow.actions)
+    item = article() if content is None else article(content)
+    store.ingest(workflow.sources[0].key, [item], {}, workflow.actions)
+    fetch = SourceResponses(**{TECH: [(304, {}, b""), (304, {}, b"")]})
+    ai = AIClients({"CHAT_API_KEY": "fixture-key"})
+    poller = Poller(workflow, store, fetch, ai, {provider.id: provider})
+    return poller, item
+
+
+def action_records(store):
+    with closing(store.database.connect()) as db:
+        return [
+            (row["outcome"], json.loads(row["metadata"]))
+            for row in db.execute("SELECT outcome,metadata FROM action_runs")
+        ]
+
+
+def test_translate_schema_defaults_and_provider_references():
+    action = registry()["ai_translate"]
+    assert action.requires == "chat"
+    assert action.schema().model_dump() == {"target_language": "简体中文", "mode": "replace"}
+    schema = action.schema.model_json_schema()
+    assert schema["title"] == "AI 翻译"
+    assert schema["properties"]["mode"]["enum"] == ["replace", "bilingual"]
+    assert config(TECH, actions=[step()]).workflows[0].actions[0].ai_config.provider == "chat"
+    for params in (
+        {"target_language": ""},
+        {"target_language": "  "},
+        {"mode": "other"},
+        {"unexpected": True},
+    ):
+        with pytest.raises(ValidationError):
+            Params(**params)
+    for reference in (
+        None,
+        {"provider": "missing", "model": "x"},
+        {"provider": "chat", "model": "missing"},
+    ):
+        with pytest.raises(ValidationError):
+            config(TECH, actions=[{**step(), "ai_config": reference}])
+
+
+@pytest.mark.parametrize("mode", ["replace", "bilingual"])
+def test_modes_preserve_html_links_images_and_code(mode):
+    body = (
+        '<section>\n<p>Read <a href="https://example.net/?a=1&amp;b=2" title="Guide">'
+        'the guide</a>.<br><img src="https://example.net/a.png" alt="chart"></p>\n'
+        '<pre><code>print("keep &lt;code&gt;")\n# Read the guide</code></pre></section>'
+    )
+    item = article(body)
+    expected = body.replace("Read <", "阅读 <").replace(
+        'title="Guide">the guide', 'title="Guide">指南'
+    )
+    ai = SimpleNamespace(
+        translate=AsyncMock(
+            side_effect=lambda _, source, lang: (
+                source.replace("A title", "标题")
+                .replace("Read <", "阅读<")
+                .replace('title="Guide">the guide', 'title="Guide">指南')
+                .replace(
+                    'href="https://example.net/?a=1&amp;b=2"',
+                    "href='https://example.net/?a=1&amp;b=2'",
+                )
+            )
+        )
+    )
+    result = asyncio.run(run(item, Params(mode=mode), context(ai)))
+    assert result.item.title == "标题"
+    assert result.item.content == (body + "<hr>" + expected if mode == "bilingual" else expected)
+    assert result.item.summary == result.item.content
+    assert result.item.guid == item.guid
+    assert result.item.link == item.link
+    assert item.title == "A title" and item.content == body
+    assert not result.dropped
+
+
+@pytest.mark.parametrize("mode", ["replace", "bilingual"])
+@pytest.mark.parametrize("protocol", ["openai-chat", "openai-responses"])
+def test_litellm_protocols_audit_and_restart_do_not_rebill(tmp_path, sdk, mode, protocol):
+    poller, item = queued(
+        tmp_path, sdk, params={"mode": mode, "target_language": "中文"}, protocol=protocol
+    )
+    sdk.acompletion.side_effect = lambda **kw: chat_response(
+        translated(kw["messages"][-1]["content"])
+    )
+    sdk.aresponses.side_effect = lambda **kw: {
+        "status": "completed",
+        "output": [
+            {
+                "type": "message",
+                "content": [{"type": "output_text", "text": translated(kw["input"])}],
+            }
+        ],
+    }
+    asyncio.run(poller.run_once())
+    (result,) = poller.store.latest(10)
+    assert result.title == "标题"
+    assert result.content == (
+        item.content + "<hr>" + translated(item.content)
+        if mode == "bilingual"
+        else translated(item.content)
+    )
+    assert action_records(poller.store) == [
+        (
+            "completed",
+            {
+                "provider": "chat",
+                "model": "gpt-6.1-sol",
+                "target_language": "中文",
+                "mode": mode,
+            },
+        )
+    ]
+    method = sdk.aresponses if protocol == "openai-responses" else sdk.acompletion
+    other = sdk.acompletion if protocol == "openai-responses" else sdk.aresponses
+    assert method.await_count == 2
+    other.assert_not_called()
+    kwargs = method.call_args.kwargs
+    assert kwargs["model"] == "openai/gpt-6.1-sol"
+    assert kwargs["api_base"] == "https://cpa.example.net/v1"
+    assert kwargs["api_key"] == "fixture-key"
+    assert kwargs["timeout"] == 20 and kwargs["num_retries"] == 0
+    prompt = kwargs.get("instructions") or kwargs["messages"][0]["content"]
+    assert "中文" in prompt and "code" in prompt and "only" in prompt
+    restarted = Poller(
+        poller.workflow,
+        Store(Database(poller.store.database.path), "tech"),
+        poller.fetcher,
+        poller.ai,
+        poller.providers,
+    )
+    asyncio.run(restarted.run_once())
+    assert restarted.store.latest(10) == [result]
+    assert method.await_count == 2
+    assert len(action_records(restarted.store)) == 1
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "<section>\r<p>Read\u2028the guide.\nRead the guide. R&D &#65 &amp;</p></section>",
+        "<section>" + "".join(f"<p>Read the guide {i}.</p>" for i in range(900)) + "</section>",
+        "<div><p>" + "Read the guide. " * 1700 + "</p></div>",
+        "<p>" + "a" * 17000 + "&amp;" + "a" * 10000 + "</p>",
+        "<p>" + "a" * 3998 + "&amp;" * 1500 + "a" * 5000 + "</p>",
+        "<section><pre><code>"
+        + 'const x = "unchanged";\n' * 800
+        + "</code></pre><p>Read the guide.</p></section>",
+    ],
+)
+def test_long_articles_reassemble_every_character_with_bounded_inputs(content):
+    calls = []
+
+    async def translate(_, source, language):
+        calls.append(source)
+        return source.replace("A title", "标题").replace("Read", "阅读").replace("guide", "指南")
+
+    result = asyncio.run(
+        run(article(content), Params(), context(SimpleNamespace(translate=translate)))
+    )
+    assert result.item.content == content.replace("Read", "阅读").replace("guide", "指南")
+    assert all(len(source) <= MAX_CHUNK_CHARS for source in calls)
+    assert not any("const x" in source for source in calls)
+    if len(content) > MAX_CHUNK_CHARS and "<pre>" not in content:
+        assert len(calls) > 2
+
+
+@pytest.mark.parametrize("failure", [TimeoutError("fixture-private-value"), ValueError("private")])
+def test_any_chunk_failure_is_atomic_passes_through_and_records_failed(tmp_path, sdk, failure):
+    body = "<section>" + "<p>Read the guide.</p>" * 700 + "</section>"
+    poller, original = queued(tmp_path, sdk, content=body)
+    calls = 0
+
+    async def generate(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 3:
+            raise failure
+        return chat_response(translated(kwargs["messages"][-1]["content"]))
+
+    sdk.acompletion.side_effect = generate
+    asyncio.run(poller.run_once(run_id="translation-failure"))
+    assert poller.store.latest(10) == [original]
+    assert calls == 3
+    outcome, metadata = action_records(poller.store)[0]
+    assert outcome == "failed"
+    assert metadata == {
+        "provider": "chat",
+        "model": "gpt-6.1-sol",
+        "target_language": "简体中文",
+        "mode": "replace",
+        "error": type(failure).__name__,
+        "reason": "Action or provider timed out"
+        if isinstance(failure, TimeoutError)
+        else "Action failed (ValueError)",
+    }
+    assert "private" not in json.dumps(metadata)
+    detail = poller.store.run_detail("translation-failure")
+    assert detail["status"] == "partial" and detail["action_failed_count"] == 1
+    asyncio.run(poller.run_once())
+    assert calls == 3
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        chat_response("<p>译文</p>", "length"),
+        chat_response("<p>译文</p>", "content_filter"),
+        chat_response(""),
+        chat_response("<div>译文</div>"),
+        chat_response("<p>译文"),
+        chat_response("<p></p>"),
+        chat_response("```html\n<p>译文</p>\n```"),
+    ],
+)
+def test_incomplete_or_changed_html_fails_without_partial_changes(tmp_path, sdk, reply):
+    poller, original = queued(tmp_path, sdk)
+    sdk.acompletion.side_effect = [chat_response("标题"), reply]
+    asyncio.run(poller.run_once())
+    assert poller.store.latest(10) == [original]
+    assert action_records(poller.store)[0][0] == "failed"
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        {"status": "incomplete"},
+        {"status": "failed"},
+        {"incomplete_details": {"reason": "max_output_tokens"}},
+    ],
+)
+def test_responses_incomplete_translation_fails(tmp_path, sdk, field):
+    poller, original = queued(tmp_path, sdk, protocol="openai-responses")
+    sdk.aresponses.return_value = {
+        **field,
+        "output": [{"type": "message", "content": [{"type": "output_text", "text": "截断"}]}],
+    }
+    asyncio.run(poller.run_once())
+    assert poller.store.latest(10) == [original]
+    assert action_records(poller.store)[0][0] == "failed"
+
+
+@pytest.mark.parametrize(
+    "body,response",
+    [
+        (
+            '<p>Read <a href="https://example.net/">the guide</a>.</p>',
+            '<p>阅读<a href="https://changed.net/">指南</a>。</p>',
+        ),
+        (
+            "<p>Read the guide.</p><pre><code>let x = 1</code></pre>",
+            "<p>阅读指南。</p><pre><code>let x = 2</code></pre>",
+        ),
+    ],
+)
+def test_changed_links_and_code_reject_entire_action(tmp_path, sdk, body, response):
+    poller, original = queued(tmp_path, sdk, content=body)
+    sdk.acompletion.side_effect = [chat_response("标题"), chat_response(response)]
+    asyncio.run(poller.run_once())
+    assert poller.store.latest(10) == [original]
+    assert action_records(poller.store)[0][0] == "failed"
+
+
+def test_empty_body_summary_fallback_and_same_language_still_calls_ai():
+    ai = SimpleNamespace(translate=AsyncMock(side_effect=lambda _, source, lang: source))
+    for item in [
+        article("<p>简体中文正文</p>", "中文标题"),
+        article("").model_copy(update={"summary": "<p>Read the guide.</p>"}),
+    ]:
+        result = asyncio.run(run(item, Params(), context(ai)))
+        assert result.item.content == (item.content or item.summary)
+    assert ai.translate.await_count == 4
+    ai.translate.reset_mock()
+    result = asyncio.run(run(article("").model_copy(update={"summary": ""}), Params(), context(ai)))
+    assert result.item.content == ""
+    ai.translate.assert_awaited_once()
+
+
+def test_first_fetch_bypasses_translation(tmp_path, sdk):
+    settings = config(TECH, actions=[step()])
+    workflow = settings.workflows[0]
+    fetch = SourceResponses(**{TECH: [(200, {}, rss(("known", "Existing title")))]})
+    store = Store(Database(tmp_path / "pipeline.sqlite3"), workflow.id)
+    poller = Poller(workflow, store, fetch, AIClients({}), {})
+    asyncio.run(poller.run_once())
+    assert store.latest(10)[0].title == "Existing title"
+    assert action_records(store) == []
+    sdk.acompletion.assert_not_called()
+
+
+def test_interrupted_translation_is_not_billed_again_and_keeps_audit_metadata(tmp_path, sdk):
+    poller, original = queued(tmp_path, sdk, params={"mode": "bilingual"})
+    poller.store.begin_action(poller.store.pending()[0].row_id)
+    asyncio.run(poller.run_once())
+    sdk.acompletion.assert_not_called()
+    assert poller.store.latest(10) == [original]
+    assert action_records(poller.store) == [
+        (
+            "interrupted",
+            {
+                "provider": "chat",
+                "model": "gpt-6.1-sol",
+                "target_language": "简体中文",
+                "mode": "bilingual",
+                "error": "Interrupted",
+                "reason": "Previous attempt interrupted",
+            },
+        )
+    ]
+
+
+def test_many_successful_requests_can_exceed_the_normal_action_deadline(tmp_path, sdk):
+    poller, original = queued(tmp_path, sdk, content="<p>Read the guide.</p>" * 800)
+
+    async def scenario():
+        loop = asyncio.get_running_loop()
+        original_clock = loop.time
+        elapsed = 0
+
+        async def generate(**kwargs):
+            nonlocal elapsed
+            elapsed += 12
+            await asyncio.sleep(0)
+            return chat_response(translated(kwargs["messages"][-1]["content"]))
+
+        # Advance virtual time between requests, exercising actual asyncio
+        # deadlines without slowing the suite by over half a minute.
+        sdk.acompletion.side_effect = generate
+        loop.time = lambda: time.monotonic() + elapsed
+        try:
+            await poller.run_once()
+        finally:
+            loop.time = original_clock
+        assert elapsed > 30
+
+    asyncio.run(scenario())
+    assert poller.store.latest(10)[0].content == translated(original.content)
+    assert action_records(poller.store)[0][0] == "completed"
+
+
+def test_translation_uses_current_chain_content_and_summary_uses_translation(tmp_path, monkeypatch):
+    async def full_text(item, params, context):
+        return ActionResult(item.model_copy(update={"content": "<p>Read the guide in full.</p>"}))
+
+    monkeypatch.setitem(registry(), "full_text", Action("full_text", StrictModel, full_text))
+    settings = config(
+        TECH,
+        actions=[
+            {"type": "full_text"},
+            step(),
+            {
+                "type": "ai_summary",
+                "ai_config": step()["ai_config"],
+                "params": {"lang": "zh"},
+            },
+        ],
+    )
+    workflow = settings.workflows[0]
+    store = Store(Database(tmp_path / "pipeline.sqlite3"), workflow.id)
+    store.ingest(workflow.sources[0].key, [], {}, workflow.actions)
+    store.ingest(workflow.sources[0].key, [article()], {}, workflow.actions)
+    ai = context().ai
+    ai.summarize = AsyncMock(return_value="译文的摘要")
+    poller = Poller(
+        workflow,
+        store,
+        SourceResponses(**{TECH: [(304, {}, b"")]}),
+        ai,
+        {p.id: p for p in settings.ai.providers},
+    )
+    asyncio.run(poller.run_once())
+    assert "in full" in ai.translate.call_args.args[1]
+    assert ai.summarize.call_args.args[1] == "阅读指南 in full."
+    (item,) = store.latest(10)
+    assert item.title == "标题" and "译文的摘要" in item.content and "阅读指南" in item.content

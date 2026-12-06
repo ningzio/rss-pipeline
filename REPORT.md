@@ -1,164 +1,72 @@
-# Admin UI redesign
+# ai_translate completion report
 
-Implemented on `feature-ui-redesign`, based on `1b65f64`, on December 5, 2026.
-Read the repository `AGENTS.md`, the complete task brief, and the installed
-`frontend-design/SKILL.md` before designing. The brief's design direction takes
-precedence over the old gray-only style guidance. No merge or deployment was
-performed; production and shared staging configuration/data were not accessed.
+Date: 2026-12-06. Branch: `feature-ai-translate`.
 
-## Design direction
+Implemented the task brief on the existing UI redesign branch. Verification used only ephemeral local fixture instances, temporary databases/configuration, example feed URLs, and stubbed AI transport with fixture credentials. Production configuration/data were not accessed. Nothing was merged into main or deployed.
 
-**Feed operations workspace:** make the source → action chain → RSS output the
-visual center of the product, with a quiet index for switching workflows and a
-persistent rail for switching configuration domains. This replaces the old
-centered form and horizontal top tabs with an application shell that gives
-navigation, editing, and execution evidence distinct levels of hierarchy.
+## Implementation and parameters
 
-The compact design plan used these core tokens:
+- Added registry-discovered `rss_pipeline/actions/ai_translate.py`. Its Pydantic schema declares its display title, description, `target_language`, and `mode`; `requires="chat"` provides the same registry-backed `{provider, model}` selection as `ai_summary`.
+- `target_language` defaults to `简体中文`; it is a nonblank text parameter, at most 80 characters. No source-language detection or same-language bypass is performed.
+- `mode: replace` is the default: translated title and translated body replace their originals. `mode: bilingual` also replaces the title, but emits the complete original body followed by `<hr>` and the complete translation. RSS descriptions follow the resulting body so an untranslated source summary does not leak into replace-mode output. Empty content falls back to the item's summary.
+- Translation consumes the item at its current position in the chain. README documents `full_text → ai_translate` and `ai_translate → ai_summary`, the parameters, both modes, and an example configuration.
+- Added `AIClients.translate` and shared text-generation plumbing with summaries. Requests use in-process LiteLLM `acompletion` or `aresponses`, depending on the configured provider protocol. The prompt requires faithful, complete translation, consistent proper names/technical terminology, unchanged HTML/links/images/code, and translation-only output.
+- The UI uses schema titles/descriptions as its generic fallback for action labels, including canvas labels. No `ai_translate` branch or dedicated translation controls were added to JavaScript. Existing action layouts and provider/model dropdowns are reused.
 
-| Role | Value |
+## Long bodies, failure handling, caching, and audit
+
+`rss_pipeline/actions/_translation.py` parses the HTML fragment while retaining original tags and attributes. Complete sibling elements are grouped into model inputs of at most **4000 characters**. Oversized containers keep their opening/closing tags locally while their children are translated in order. Oversized text is split at sentence/whitespace boundaries, with a hard split only when necessary; HTML entities remain intact. Large protected code blocks are retained locally without model calls. There is no article prefix slice or discarded tail.
+
+Each translated fragment is checked against its source for element structure, attributes, text-node presence, and unchanged protected code. Original tag spelling and whitespace are restored during assembly. Changed links, code, malformed markup, missing text, empty output, and provider-reported truncated/incomplete output fail the action. Tests also cover entity boundaries and Unicode/newline offsets.
+
+All translated title/body pieces remain local until every piece succeeds. If any piece fails, the existing poller records `failed`, preserves the complete item as it entered this action, and continues processing/publishing. Exception messages are not persisted. Generic `Action.audit_params` retains `target_language`/`mode`, including defaults, alongside the provider/model reference on completed, failed, and interrupted records.
+
+The existing SQLite item/action checkpoints provide result caching and billing idempotency. Repolling or reopening the database does not call the model again or append a second bilingual body. An uncertain in-flight attempt follows the existing interrupted-action policy: skip the uncertain call on restart, keep the original item, and record `interrupted`.
+
+Generic `Action.timeout` retains the existing 30-second default for other actions. Translation opts out of the whole-action deadline so many successful chunks can finish; each real LiteLLM request retains the existing 20-second timeout and zero retries. A virtual-clock test verifies a multi-request translation can succeed after more than 30 seconds in total. First successful source fetches still publish existing items without running the action chain.
+
+## Tests
+
+| Command | Result |
 | --- | --- |
-| Workspace canvas | `#F5F7FB` |
-| Surface | `#FFFFFF` |
-| Primary ink | `#20293C` |
-| Secondary text | `#69758C` |
-| Navigation/action accent | `#5148D7` |
-| Structural edge | `#DCE2ED` |
+| `.venv/bin/pytest -q tests/test_ai_translate.py` | **32 passed** |
+| `.venv/bin/pytest -q` | **182 passed, 1 failed** |
+| `.venv/bin/ruff check rss_pipeline tests` | **All checks passed** |
+| `git diff --check` | Passed |
+| `/home/ubuntu/agent/browser-venv/bin/python tests/browser_ai_translate.py` | Passed at both viewport sizes |
 
-Aptos / Segoe UI Variable / Segoe UI form the Latin UI stack; PingFang SC,
-Microsoft YaHei and Noto Sans CJK SC provide local Chinese fallbacks. Headings
-use a deliberate 23–26 px scale, section labels 14 px, controls 13 px on desktop,
-and readable 16 px text inputs on mobile. Numbers use tabular alignment; IDs,
-URLs, numeric inputs and YAML use the local monospace stack. No remote fonts,
-assets or font downloads are required.
+The sole full-suite failure is the documented, pre-existing `tests/test_pipeline.py::test_rss_output_carries_workflow_ttl`. It was left unchanged. The suite also reports existing dependency warnings and a warning that the pre-existing pytest cache directory is not writable; these do not affect the test results. Full pytest output is saved locally at `.venv/ai-translate-check/pytest.txt`.
 
-Layout alternatives were a denser version of the previous top-tab form and a
-persistent product rail. The rail was selected to separate global navigation
-from the source/action/feed sequence:
+New unit coverage includes both modes; HTML, links, images, and code; both LiteLLM protocols; defaults/reference validation; long blocks and long unbroken text; complete reconstruction and bounded requests; atomic failure/pass-through and failed run metadata; invalid/truncated output; same-language calls; empty-content fallback; first-fetch bypass; cached results after restart; interrupted billing behavior; and chain ordering.
 
-```text
-Desktop: [product rail] [workflow/provider index] [overview + canvas + forms]
-Mobile:  [brand + lock]
-         [heading + save tools + horizontal navigation]
-         [two-column index]
-         [overview + vertical canvas + single-column forms]
-```
+## End-to-end evidence
 
-The review against the brief removed decorative metrics, promotional labels,
-and uniform shadows on every panel. The canvas is the one emphasized surface:
-a subtle drafting grid, connected nodes, and a clear run-mode selection state.
-Controls have 7–8 px corners, panels 12 px, and dialogs 16 px; elevation is
-reserved chiefly for dialogs and sign-in. Indigo denotes interaction/selection;
-green, amber and red distinguish recorded outcomes, always alongside text.
-Spacing follows a 4 px rhythm with 16–20 px form padding and 20–28 px section
-separation. One complete light theme is used even under an OS dark preference.
+The committed, repeatable harness is [tests/browser_ai_translate.py](tests/browser_ai_translate.py). It launches the real FastAPI application on a temporary loopback port with temporary state, uses the actual `AIClients` request/response path with a stub at the LiteLLM SDK boundary, drives real Chromium, and removes the temporary application state/process afterward.
 
-## Changed files
+Chromium **159.0.8154.6**, desktop **1440×1100** (`replace`) and mobile **390×844** (`bilingual`), both passed:
 
-| File | Change |
-| --- | --- |
-| `rss_pipeline/admin_page.html` | Application header/navigation/save-tool structure, active-domain heading, sign-in emblem, asset version bump. Existing functional Chinese copy is retained. |
-| `rss_pipeline/admin_assets/admin.css` | Complete light-theme component system: shell, index, forms, sources, ordered actions, output, history rows, canvas/run overlay/node details, provider/model dialogs, YAML, sign-in, responsive layout, focus/hover/disabled/invalid states and reduced-motion support. |
-| `rss_pipeline/admin_assets/admin.js` | Active heading and authenticated shell state; vertical/horizontal tab orientation and keyboard arrows; guard feed-URL lookups for unsaved workflows. Existing save/auth/ETag/secrets flows remain in place. |
-| `rss_pipeline/admin_assets/visual.js` | Reuse existing SVG icons in section headings; remember saved workflow IDs for draft handling; forward saved state to feed/history views; versioned module references. |
-| `rss_pipeline/admin_assets/runs.js` | For an unsaved workflow, show the existing save-first message and disabled history controls instead of sending a request that must return 404. After save, normal history loading resumes. |
-| `tests/browser_ui_redesign.py` | Reproducible real-Chromium walkthrough and full-page screenshot archive using a temporary local fixture app. |
-| `REPORT.md` | This completion report replaces the previous task's report. |
+1. Discovered `AI 翻译` from the registry schema and added it to an initially empty action chain.
+2. Edited target language and mode, switched providers, and verified the model dropdown changed with the provider.
+3. Verified the canvas node label, language/mode summary, and navigation to the action editor.
+4. Saved through the real admin API and confirmed hot application plus persisted `{provider, model}` and translation parameters.
+5. Read the generated RSS: title `夹具译文标题`, all **350** translated paragraphs, intact image/link/code, and translated description. Bilingual output additionally retained all **350** original paragraphs before `<hr>`.
+6. Opened the successful run and canvas overlay; verified `completed` plus the four required metadata fields.
+7. Saved another workflow edit to trigger a second real poll of the same GUID: the feed body remained identical and the AI call count did not increase.
+8. Recorded **zero JavaScript/console errors**, **zero external browser requests**, and no horizontal page overflow.
 
-All HTML and module asset references now use **`?v=20261205.11`**. The stack is
-still native HTML/CSS/JS: no framework, runtime dependency, build step or backend
-code/API/schema change. `canvas.js` was not rewritten; its existing interaction
-and audit-count behavior receives the shared CSS treatment.
+The two translations used **six** stubbed SDK calls total: one title call and two body calls per workflow. Request sizes were **13, 3982, 3891** characters for each workflow, demonstrating actual body chunking below the 4000-character budget.
 
-The only incidental behavior adjustment is the frontend draft guard. The broader
-walkthrough discovered that creating an unsaved workflow generated two handled
-404s in the console (feed URL and history). Using the last loaded/saved IDs avoids
-those requests, keeps the existing save-first copy, and re-enables the original
-endpoints immediately after saving. This is covered by the new browser test.
+Generated evidence is in the ignored local directory `.venv/ai-translate-check/` and can be recreated with the harness command above:
 
-## Verification
+- [Browser results and request sizes](.venv/ai-translate-check/results.json)
+- [Desktop action editor](.venv/ai-translate-check/editor-1440.png), [mobile action editor](.venv/ai-translate-check/editor-390.png)
+- [Desktop canvas/run](.venv/ai-translate-check/canvas-run-1440.png), [mobile canvas/run](.venv/ai-translate-check/canvas-run-390.png)
+- [Replace-mode RSS](.venv/ai-translate-check/feed-1440.xml), [bilingual RSS](.venv/ai-translate-check/feed-390.xml)
+- [Replace-mode run metadata](.venv/ai-translate-check/run-1440.json), [bilingual run metadata](.venv/ai-translate-check/run-390.json)
+- Saved fixture workflow drafts: `config-1440.json`, `config-390.json`; fixture server log: `server.log`.
 
-- `.venv/bin/pytest -q`: **150 passed, 1 failed**, in 10.62 seconds. The only
-  failure is the documented, pre-existing
-  `tests/test_pipeline.py::test_rss_output_carries_workflow_ttl`. It was not
-  modified or investigated. Full log:
-  `/home/ubuntu/agent/ux/redesign-pytest.log`.
-- `.venv/bin/ruff check rss_pipeline tests`: **passed**.
-- `git diff --check`: **passed**.
-- `~/agent/browser-venv/bin/python tests/browser_ui_redesign.py`: **passed** in
-  real **Chromium 159.0.8154.6**, at **1440×1100** and **390×844**. At both widths:
-  **zero JavaScript/page-console errors, zero external requests, no page or
-  visible form/panel overflow**. Screenshots were visually inspected for layout,
-  hierarchy, clipping and mobile dialog fit.
-- Additional responsive checks at **760, 820, 1024 and 1280 px** passed without
-  page overflow, including navigation orientation changes.
-- Walkthrough exercises remembered-token restoration after reload, lock clearing
-  remembered credentials, keyboard arrows/Home and visible focus, light theme
-  under dark OS preference, and reduced-motion settings.
-- Workflow coverage: create/save/delete; source add/remove; action add/reorder/
-  remove; draft preservation across tabs; validate; structured hot-save notice;
-  output URL availability and the browser's select-for-copy fallback; draft
-  save-first states followed by live URL/history after save; empty draft state.
-- Provider coverage: builtin/custom add dialog; custom provider creation; actual
-  admin model-catalog endpoint with a stubbed upstream; search/select/confirm;
-  manual model add/remove; provider save/delete; referenced-provider protection.
-  Saving a fixture key clears its input, reports configured status and does not
-  expose the key through config, YAML or secret-status API responses.
-- Advanced coverage: YAML rendering/line numbers, edit/save/hot apply, reload,
-  and structured view reflecting YAML changes. Secret management remains in the
-  existing AI-provider forms; the advanced page retains the existing redacted
-  YAML editor and environment-reference behavior.
-- `~/agent/browser-venv/bin/python tests/browser_action_canvas.py --artifacts
-  /home/ubuntu/agent/ux/redesign-shots/canvas-regression`: **passed again after
-  the final CSS/JS changes**, at both widths, with zero JavaScript errors and
-  no page overflow. Covers structure/run modes, node details, recorded counts,
-  historical steps, zero actions, long-chain horizontal/vertical layout,
-  50-item pagination, safe untrusted text/links, cached reselection, out-of-order
-  requests, exit/switch races, history pagination/refresh and failure/retry.
+These are fixture verification results; no live provider translation quality or staging/production deployment was exercised.
 
-Both browser harnesses launch an ephemeral loopback port with a temporary
-config/SQLite directory, stub RSS/AI calls, and terminate the local subprocess
-and remove temporary state when finished. The new harness additionally stubs
-model discovery and uses explicitly fake environment/stored keys. No live
-provider/source calls, production files, deployment commands or real keys were
-used. Browser tooling comes from the existing server browser venv and was not
-added as a project dependency.
+## Resource version
 
-Machine-readable evidence:
-
-- `/home/ubuntu/agent/ux/redesign-shots/ui-results.json`
-- `/home/ubuntu/agent/ux/redesign-shots/canvas-regression/browser-results.json`
-- `/home/ubuntu/agent/ux/redesign-ui.log`
-- `/home/ubuntu/agent/ux/redesign-canvas.log`
-
-## Full-page PNG archive
-
-All requested review screens are archived outside the repo, with English names.
-The workflow list is the existing index/detail split view; no new list-only
-route was introduced.
-
-| Screen | Desktop path | Mobile path |
-| --- | --- | --- |
-| Sign-in | `/home/ubuntu/agent/ux/redesign-shots/sign-in-1440.png` | `/home/ubuntu/agent/ux/redesign-shots/sign-in-390.png` |
-| Workflow list/index | `/home/ubuntu/agent/ux/redesign-shots/workflows-1440.png` | `/home/ubuntu/agent/ux/redesign-shots/workflows-390.png` |
-| Workflow structure canvas + source details | `/home/ubuntu/agent/ux/redesign-shots/workflow-structure-1440.png` | `/home/ubuntu/agent/ux/redesign-shots/workflow-structure-390.png` |
-| Run overlay + selected summary-node details | `/home/ubuntu/agent/ux/redesign-shots/workflow-run-1440.png` | `/home/ubuntu/agent/ux/redesign-shots/workflow-run-390.png` |
-| AI configuration / write-only key form | `/home/ubuntu/agent/ux/redesign-shots/ai-1440.png` | `/home/ubuntu/agent/ux/redesign-shots/ai-390.png` |
-| Add-provider dialog | `/home/ubuntu/agent/ux/redesign-shots/provider-dialog-1440.png` | `/home/ubuntu/agent/ux/redesign-shots/provider-dialog-390.png` |
-| Model chooser | `/home/ubuntu/agent/ux/redesign-shots/model-dialog-1440.png` | `/home/ubuntu/agent/ux/redesign-shots/model-dialog-390.png` |
-| Advanced / YAML | `/home/ubuntu/agent/ux/redesign-shots/advanced-1440.png` | `/home/ubuntu/agent/ux/redesign-shots/advanced-390.png` |
-| Empty workflow draft | `/home/ubuntu/agent/ux/redesign-shots/empty-workflows-1440.png` | `/home/ubuntu/agent/ux/redesign-shots/empty-workflows-390.png` |
-
-Additional canvas regression screenshots are in
-`/home/ubuntu/agent/ux/redesign-shots/canvas-regression/`.
-
-## Known remaining issues / limits
-
-- The single known TTL unit-test failure remains, as instructed.
-- Existing optional PySocks, telemetry deprecation and root-owned pytest-cache
-  warnings remain unchanged.
-- No new UI defects were found in the required Chromium walkthrough. Browser
-  validation was local fixture validation, not a production deployment or a
-  cross-browser certification. Long action chains intentionally scroll within
-  the desktop canvas and stack vertically on narrow screens; YAML and URL
-  inputs retain their native internal scrolling.
+Admin asset references and module imports were bumped consistently from **`20261205.11` to `20261206.1`** in `admin_page.html`, `admin.js`, and `visual.js`. Existing `Cache-Control: no-store` behavior remains covered by the full test suite.
