@@ -194,7 +194,7 @@ def test_reader_page_and_shell_routes_are_public(tmp_path, monkeypatch):
         versions = {asset.rsplit("?v=", 1)[1] for asset in assets}
         assert len(versions) == 1
         version = versions.pop()
-        assert version == "20261206.7"
+        assert version == "20261206.8"
         assert f'"rss-reader-shell-{version}"' in worker.text
         manifest_url = f"/reader/manifest.webmanifest?v={version}"
         assert f'href="{manifest_url}"' in page.text
@@ -204,7 +204,7 @@ def test_reader_page_and_shell_routes_are_public(tmp_path, monkeypatch):
         assert f'"/reader/sw.js?v={version}"' in script
         assert client.get(f"/reader/sw.js?v={version}").text == worker.text
         for shell in (page.text, manifest.text, worker.text, script):
-            assert "20261206.6" not in shell
+            assert "20261206.7" not in shell
         for asset in assets:
             assert f'"{asset}"' in worker.text
             response = client.get(asset)
