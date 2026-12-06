@@ -1,62 +1,68 @@
-# 翻译前置与 artifact 标签完成报告
+# Reader「返回列表」箭头修复报告
 
-日期：2026-12-06。工作分支：`feature-translation-lead`，基于任务开始时的 `main`（`921185f`）。
+日期：2026-12-06。分支：`feature-reader-back-arrow`，基于任务开始时的 `2e1a686`。
 
-## 修改文件与行为
+## 修改文件与原因
 
-- `rss_pipeline/actions/ai_translate.py`：bilingual 翻译产物改为 `position=lead`，同步参数说明；replace 分支保持原样，不增加 artifact。
-- `rss_pipeline/app.py`：用 `ARTIFACT_LABELS` 统一映射 `summary → AI 摘要`、`translation → AI 翻译`。两者均使用原来的 `<p><strong>标签</strong></p>`，块间沿用 `<hr>`。未知 kind 原样渲染、不带标签；以后新增标签只需扩展映射。现有稳定合并顺序不变：lead（产出顺序）→ 正文 → trail。
-- `rss_pipeline/store.py`：增加自动翻译 position 数据迁移，复用现有 SQLite 备份方法。
-- `tests/test_ai_translate.py`：更新直接动作输出、两种 LiteLLM 协议及重启恢复的 position 断言；继续覆盖 replace 原有语义。
-- `tests/test_artifacts.py`：更新摘要→翻译→正文的完整 HTML，增加翻译→摘要的反向动作链顺序测试，以及 summary/translation/未知 kind × text/html × lead/trail 的标签与转义回归。
-- `tests/test_translation_migration.py`：新增迁移回归，覆盖 published/pending/dropped 状态、多份译文、已前置译文、其他 kind、无 artifacts 的历史条目、额外 JSON 字段、队列状态、来源校验器、审计记录、WAL 备份、重复启动、备份失败和事务失败重试。
-- `tests/fixture_artifacts.py`：更新真实 HTTP 夹具的新条目顺序与 position 检查。
-- `tests/fixture_translation_lead.py`：新增可重复运行的 staging 夹具，验证新条目以及旧条目的启动自动迁移和第二次启动。
-- `README.md`：记录翻译前置、标签映射和存量迁移规则。
-- `REPORT.md`：覆盖为本次报告。
+| 文件 | 改动说明 |
+| --- | --- |
+| `rss_pipeline/reader_assets/reader.css` | 删除 `.back-button svg { transform: rotate(180deg); }`。按钮原有 SVG 本来就向左，是这条旋转规则使其显示成向右；删除后恢复 ←。保留 SVG 路径、描边、颜色、按钮样式、尺寸及间距。 |
+| `rss_pipeline/reader_page.html` | Reader 的 CSS、JS 和图标 URL 统一从 `?v=20261206.5` 升到 `?v=20261206.6`，沿用现有版本格式。 |
+| `rss_pipeline/reader_assets/sw.js` | 应用壳缓存名升级到 `rss-reader-shell-20261206.6`，预缓存资源 URL 同步升级。保留现有激活时删除旧 reader 缓存的逻辑，防止旧 PWA 应用壳继续引用旧 CSS。 |
+| `rss_pipeline/reader_assets/manifest.webmanifest` | 图标 URL 同步到 `20261206.6`，与页面和预缓存清单保持一致；图标内容没有修改。 |
+| `tests/test_pipeline.py` | 扩展现有 reader 路由测试：验证页面资源、manifest 图标和 service worker 缓存版本一致，全部资源可访问并保留 `Cache-Control: no-store`。 |
+| `tests/browser_reader_back_arrow.py` | 新增可重复执行的 Chromium 回归检查和临时夹具服务器。按 SVG 最终屏幕坐标判断箭头方向，覆盖桌面/手机、浅色/深色、应用内返回和直接访问文章 URL 后返回。 |
+| `REPORT.md` | 覆盖为本次改动、逐项方向核查及验证结果。 |
 
-## 迁移触发、备份与幂等
+没有改动 reader JavaScript、导航事件处理、文章内容处理、服务端业务逻辑、管理界面或生产配置/数据。
 
-应用启动创建 workflow store 时，通过 `Database.__init__` 自动调用 `_migrate_translation_lead()`；既有 schema 升级先提交，再执行此次数据迁移。
+## Reader 方向核查清单
 
-迁移只选取 `kind=translation` 且 `position=trail` 的产物，将 position 改为 lead。范围包括 `entries.item.artifacts`（含待处理检查点）及 `action_runs.artifacts`，两者在同一事务中更新。数组顺序、正文、摘要、其他 kind、动作来源与序号、其余 JSON 字段和队列状态均保留，不重新运行 AI。
+核查范围：完整阅读 `reader_page.html`、`reader_assets/reader.js`、`reader.css`、`sw.js`、`manifest.webmanifest`、`icon.svg`；检索箭头字符、SVG、伪元素、transform 与方向相关文案；目视核查 PNG 图标和 Chromium 渲染。
 
-任何数据改写前，使用现有 SQLite backup API 创建 `<数据库名>.pre-translation-lead.bak`；备份包含已提交 WAL，权限为 `0600`，已有备份不覆盖。备份失败时不开始数据改写；后续更新失败时整笔事务回滚，可在下次启动重试。
+| 元素 | 原方向或表现 | 结论 |
+| --- | --- | --- |
+| 文章页「返回列表」 | SVG 路径向左，但 CSS 旋转 180° 后实际向右 → | **已修复为 ←**。符合返回列表语义，保留原 SVG 实现。 |
+| 顶部「刷新」SVG | 双弧循环箭头 | 符合刷新语义，无需改动。 |
+| 刷新中的旋转动画 | `rotate(360deg)`，循环顺时针旋转 | 表示正在刷新，与文案一致，无需改动。 |
+| 左上角「RSS 阅读」首页链接 | RSS 品牌图形，无导航箭头 | 链接回 `/reader`，不存在反向图标。 |
+| CSS 品牌图形、SVG favicon、PNG 主屏幕图标 | RSS 圆点及向外扩散弧线 | 是订阅标识，无返回/前进语义，无需改动。 |
+| 文章页「看原文」 | 纯文字，没有外链箭头 | 原文链接、新窗口打开行为正确，不存在反向图标。 |
+| 文章正文内链接 | 保留文本；安全链接在新窗口打开，没有 reader 自动添加的方向图标 | 不存在 reader 提供的反向图标。 |
+| 时间线文章条目（前往文章） | 整行可点击，无箭头 | 文案、点击进入文章的行为一致。 |
+| 工作流筛选、全部文章筛选 | 标签及未读数字，无方向图标 | 无反向问题。 |
+| 「将此工作流全部标为已读」 | 纯文字 | 无方向图标。 |
+| 上一篇 / 下一篇、分页、前进控件 | 当前 reader 没有这些控件 | 已核查模板、脚本及样式，没有遗漏的左右箭头。 |
+| 展开 / 收起 | Reader 界面没有自定义折叠控件；正文净化器允许原生 `details` / `summary` | 没有 reader 自定义箭头或旋转规则覆盖浏览器原生折叠标记，无反向实现。 |
+| 空状态 ✓、来源及日期分隔符 `/`、未读竖线 | 非方向符号 | 无返回/前进/展开语义，无需改动。 |
 
-以旧 position 作为迁移完成条件：迁移后不再匹配旧产物，重复启动不改写记录、不重新创建或覆盖备份。无旧译文的新库同样不生成迁移备份。测试通过 `PRAGMA data_version`、全表快照、备份原始字节/mtime/inode 验证重复初始化无副作用。
+除「返回列表」外，未发现其他需要修正的反向图标。
 
 ## 测试结果
 
-- `.venv/bin/pytest -q`：**290 passed，1 failed**。唯一失败为任务指定的已知 `tests/test_pipeline.py::test_rss_output_carries_workflow_ttl`；保留该测试及 TTL 行为，未修复或规避。
+- `.venv/bin/pytest -q`：**290 passed，1 failed**，17.28 秒。唯一失败是简报指定的既有问题 `tests/test_pipeline.py::test_rss_output_carries_workflow_ttl`；未修改、跳过或规避该测试。
 - `.venv/bin/ruff check rss_pipeline tests`：**通过**。
 - `git diff --check`：**通过**。
-- 摘要/翻译定向回归：**63 passed**；迁移专项：**7 passed**。
-- 本地及 staging 均运行 `tests/fixture_translation_lead.py`：通过。
+- Chromium `159.0.8154.6` 本地回归：**4/4 通过**（1440×1000、390×844，各浅色/深色）。
+- 同一 Chromium 对 staging 容器内隔离夹具回归：**4/4 通过**。
 
-全量测试输出：`/home/ubuntu/agent/ux/translation-lead/pytest.txt`。
-Ruff 输出：`/home/ubuntu/agent/ux/translation-lead/ruff.txt`。
+先在未删除旋转规则时运行新增浏览器回归，断言正确失败：最终 transform 为 `matrix(-1, 0, 0, -1, 0, 0)`，箭头尖端的屏幕 x 坐标位于尾部右侧。修复后上述 8 组检查均确认尖端位于左侧、箭杆水平；SVG 仍为 16×16 px，图标与文字间距仍为 7 px，按钮 padding 仍为 `0px 10px`。
 
-## Staging 验证与输出样本
+每组同时检查：列表打开文章、应用内历史返回、直接文章链接的返回兜底、已读状态、原文链接目标与新窗口属性、无横向溢出、无 JavaScript/console 错误。已目视核查桌面深色和手机浅色截图，布局正常。
 
-在现有 `staging-rss-pipeline-1` 容器中，将候选代码复制到 `/tmp/translation-lead-verify/`，通过 `PYTHONPATH` 加载本分支代码，确认 app/store 模块实际来自该目录。夹具启动独立的 loopback uvicorn 实例，通过真实 HTTP 读取 feed，使用临时 SQLite、假源和固定 AI 响应；没有外部模型请求，也没有改写现有 staging 配置、长期数据或生产资源。
+全量 pytest 还报告已有依赖弃用/可选依赖警告，以及 `.pytest_cache` 写入权限警告；没有因此修改环境或相关代码。
 
-执行方式：
+## Staging 隔离方式与证据
 
-```sh
-PYTHONPATH=/tmp/translation-lead-verify python \
-  /tmp/translation-lead-verify/tests/fixture_translation_lead.py \
-  --output /tmp/translation-lead-verify/evidence
-```
+在现有 `staging-rss-pipeline-1` 容器的 `/tmp/reader-back-arrow-6vgyLD/` 放置候选代码，通过该目录的 `PYTHONPATH` 在独立端口 18091 启动夹具实例。使用 `Config` 夹具、临时 SQLite、固定条目和返回 304 的假 fetcher；配置路径显式指向临时目录，不读取现有 staging 配置，没有真实抓取或模型调用，也没有重启或替换现有 staging 服务。验证后已停止额外夹具实例。
 
-- 新条目：首次抓取按原有语义直接发布；第二次抓取经过摘要与 bilingual 翻译。两份产物均为 lead，正文/源摘要保留，RSS description 与 content:encoded 均为「AI 摘要 → AI 翻译 → 原文」；普通请求返回 200，弱 ETag 条件请求返回 304。
-- 旧条目：先在独立夹具库中构造 translation=trail 的已发布条目和动作记录；随后只通过应用启动触发迁移，HTTP feed 返回 200，position 自动变为 lead，带两种标签，迁移 AI 调用数为 0。
-- 连续启动两次：第二次条目内容与第一次一致；原备份仍保存 trail，权限为 0600，SHA-256 和 mtime 均不变。两份 feed 的条目 XML 一致；channel link 含每次夹具随机分配的端口。
+通过 HTTP 验证 staging 返回的 CSS 与工作区候选 CSS 字节完全一致，SHA-256 为 `6b0308b47fd59f32b08e8b890f77a03c19e160c5b86e6153022cd3edd0af0ff6`。
 
-保存到宿主机的证据目录：`/home/ubuntu/agent/ux/translation-lead/`。
+证据目录：`/home/ubuntu/agent/ux/reader-back-arrow/`。
 
-- `staging-verification.txt`：staging 夹具执行输出、两次启动、备份权限/哈希/mtime、AI 调用数及渲染 HTML。
-- `new-items/feed.xml`、`new-items/description.html`、`new-items/evidence.json`：新条目 feed、最终 HTML、产物、动作记录与 AI 输入。
-- `migration/startup-1-feed.xml`、`migration/startup-2-feed.xml`：两次启动的旧条目输出。
-- `migration/description.html`、`migration/evidence.json`：迁移后的 HTML、迁移前后条目/审计数据及幂等证据。
+- `pytest.txt`：全量测试输出。
+- `local-browser.txt`、`local/results.json`：本地 Chromium 结果。
+- `staging-browser.txt`、`staging/results.json`、`staging.json`、`staging-server.log`：staging Chromium 结果、隔离实例位置与服务器日志。
+- `local/`、`staging/` 各包含四张截图：`reader-back-1440-light.png`、`reader-back-1440-dark.png`、`reader-back-390-light.png`、`reader-back-390-dark.png`。
 
-本次使用输出样本验证，无管理 UI 或静态资源改动，因此没有新增 UI 截图。弱 ETag 归一化、配置保存热生效和 `--proxy-headers` 均保留。
+分支交由维护者审查、合并和部署；本次没有合并到 `main` 或部署生产。

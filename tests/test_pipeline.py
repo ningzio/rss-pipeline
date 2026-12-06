@@ -1,4 +1,5 @@
 import asyncio
+import re
 import sqlite3
 import xml.etree.ElementTree as ET
 from contextlib import closing
@@ -182,11 +183,25 @@ def test_reader_page_and_shell_routes_are_public(tmp_path, monkeypatch):
         assert page.headers["cache-control"] == "no-store"
         assert "管理令牌" not in page.text
         assert "/reader/assets/reader.css?v=" in page.text
-        assert client.get("/reader/manifest.webmanifest").status_code == 200
+        manifest = client.get("/reader/manifest.webmanifest")
+        assert manifest.status_code == 200
         worker = client.get("/reader/sw.js")
         assert worker.status_code == 200
         assert worker.headers["service-worker-allowed"] == "/reader"
-        assert client.get("/reader/assets/reader.js?v=20261206.5").status_code == 200
+        # The page, manifest and PWA shell must use the same cache-busted assets.
+        assets = re.findall(r'"(/reader/assets/[^" ]+\?v=[^" ]+)"', page.text)
+        assert len(assets) == 4
+        versions = {asset.rsplit("?v=", 1)[1] for asset in assets}
+        assert len(versions) == 1
+        version = versions.pop()
+        assert f'"rss-reader-shell-{version}"' in worker.text
+        for asset in assets:
+            assert f'"{asset}"' in worker.text
+            response = client.get(asset)
+            assert response.status_code == 200
+            assert response.headers["cache-control"] == "no-store"
+        for icon in manifest.json()["icons"]:
+            assert icon["src"] in assets
 
 
 def test_reader_feed_directory_exposes_only_workflow_ids_and_titles(tmp_path):
