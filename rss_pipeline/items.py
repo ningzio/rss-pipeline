@@ -1,5 +1,6 @@
 import hashlib
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from html import escape
 from html.parser import HTMLParser
@@ -83,6 +84,12 @@ class Item(BaseModel):
     source: str
 
 
+@dataclass(frozen=True)
+class ParsedFeed:
+    items: list[Item]
+    title: str | None
+
+
 def clean_html(value: str, base: str) -> str:
     return nh3.clean(
         value,
@@ -126,7 +133,7 @@ def _as_html(value: str, detail: dict) -> str:
     return escape(value) if detail.get("type") == "text/plain" else value
 
 
-def parse_feed(body: bytes, source: SourceConfig, url: str) -> list[Item]:
+def parse_source_feed(body: bytes, source: SourceConfig, url: str) -> ParsedFeed:
     try:
         root = ET.fromstring(body)
     except (ET.ParseError, LookupError, ValueError) as exc:
@@ -139,7 +146,8 @@ def parse_feed(body: bytes, source: SourceConfig, url: str) -> list[Item]:
         raise ValueError("invalid RSS or Atom document")
 
     feed_title = _as_html(parsed.feed.get("title", ""), parsed.feed.get("title_detail", {}))
-    source_name = plain_text(feed_title) or source.id or urlsplit(url).hostname
+    source_title = plain_text(feed_title) or None
+    source_name = source_title or source.id or urlsplit(url).hostname
     items = []
     for entry in parsed.entries:
         link = urljoin(url, entry.link) if entry.get("link") else ""
@@ -172,4 +180,8 @@ def parse_feed(body: bytes, source: SourceConfig, url: str) -> list[Item]:
                 source=source_name or "RSS",
             )
         )
-    return items
+    return ParsedFeed(items, source_title)
+
+
+def parse_feed(body: bytes, source: SourceConfig, url: str) -> list[Item]:
+    return parse_source_feed(body, source, url).items

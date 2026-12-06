@@ -7,7 +7,7 @@ from uuid import uuid4
 from .actions import ActionContext, registry
 from .ai import AIClients, ResolvedAI
 from .config import AIProvider, AIReference, SourceConfig, WorkflowConfig
-from .items import parse_feed
+from .items import parse_source_feed
 from .network import Fetcher, FetchResponse
 from .store import Pending, Store
 
@@ -82,17 +82,18 @@ class Poller:
                     await asyncio.to_thread(self.store.finish_run, self._run_id, sources, error)
 
     def _ingest(self, source: SourceConfig, reply: FetchResponse) -> int:
-        items = parse_feed(reply.body, source, reply.url)
+        parsed = parse_source_feed(reply.body, source, reply.url)
         headers = {name.lower(): value for name, value in reply.headers.items()}
         self.store.ingest(
             source.key,
-            items,
+            parsed.items,
             headers,
             self.workflow.actions,
             full_text=source.full_text,
             run_id=self._run_id,
+            feed_title=parsed.title,
         )
-        return len(items)
+        return len(parsed.items)
 
     async def _process(self, entry: Pending) -> None:
         item = entry.item

@@ -349,6 +349,53 @@ def test_add_and_remove_workflows_preserves_unchanged_polling_and_cached_output(
         assert client.get("/feeds/added.xml?token=feed-test-token").status_code == 200
 
 
+def test_source_labels_and_prefix_hot_apply_to_cached_feed(config_files):
+    class Fetcher:
+        async def get(self, url, **kwargs):
+            return FetchResponse(304, {}, b"", url)
+
+    with admin_client(config_files, fetcher=Fetcher()) as client:
+        original = client.app.state.pollers["tech"]
+        store = original.store
+        source = original.workflow.sources[0]
+        store.ingest(
+            source.key, parse_feed(rss(("cached", "Original title")), source, TECH), {}, [],
+            feed_title="Upstream feed",
+        )
+        with closing(store.database.connect()) as db:
+            cached = db.execute("SELECT item FROM entries").fetchone()[0]
+        path = "/feeds/tech.xml?token=feed-test-token"
+        before = client.get(path)
+        assert ET.fromstring(before.content).findtext("channel/item/source") == "Upstream feed"
+        model, etag = read_model(client)
+        model["workflows"][0]["sources"][0]["label"] = "Editor & Tools"
+        model["workflows"][0]["source_title_prefix"] = True
+        saved = client.put(CONFIG_URL, json=model, headers={**AUTH, "If-Match": "W/" + etag})
+        assert saved.status_code == 200
+        assert saved.json()["applied"] is True
+        assert saved.json()["restart_required"] is False
+        assert client.app.state.pollers["tech"].store is store
+        prefixed = client.get(path, headers={"If-None-Match": before.headers["etag"]})
+        assert prefixed.status_code == 200
+        item = ET.fromstring(prefixed.content).find("channel/item")
+        assert item.findtext("title") == "[Editor & Tools] Original title"
+        assert item.findtext("source") == "Editor & Tools"
+        assert item.find("source").attrib == {"url": TECH}
+
+        model, etag = read_model(client)
+        assert model["workflows"][0]["sources"][0]["label"] == "Editor & Tools"
+        assert model["workflows"][0]["source_title_prefix"] is True
+        model["workflows"][0]["source_title_prefix"] = False
+        saved = client.put(CONFIG_URL, json=model, headers={**AUTH, "If-Match": etag})
+        assert saved.json()["applied"] is True
+        item = ET.fromstring(client.get(path).content).find("channel/item")
+        assert item.findtext("title") == "Original title"
+        assert item.findtext("source") == "Editor & Tools"
+        with closing(store.database.connect()) as db:
+            assert db.execute("SELECT item FROM entries").fetchone()[0] == cached
+            assert not db.execute("SELECT * FROM action_runs").fetchall()
+
+
 @pytest.mark.parametrize("stage", ["load", "read", "poller"])
 def test_failed_apply_keeps_active_config_and_can_be_retried(config_files, monkeypatch, stage):
     with admin_client(config_files) as client:

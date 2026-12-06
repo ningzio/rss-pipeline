@@ -35,9 +35,15 @@ def endpoint_url(value: HttpUrl) -> HttpUrl:
 class SourceConfig(StrictModel):
     id: Identifier | None = None
     url: HttpUrl
+    label: str | None = None
     full_text: bool = False
 
     _without_credentials = field_validator("url")(endpoint_url)
+
+    @field_validator("label")
+    @classmethod
+    def nonblank_label(cls, value: str | None) -> str | None:
+        return (value.strip() or None) if value is not None else None
 
     @property
     def key(self) -> str:
@@ -161,6 +167,7 @@ class WorkflowConfig(StrictModel):
     interval: str
     actions: list[ActionStep] = Field(default_factory=list)
     keep_latest: int = Field(default=50, ge=1, le=1000)
+    source_title_prefix: bool = False
     token_env: EnvName | None = None
 
     @field_validator("token_env", mode="before")

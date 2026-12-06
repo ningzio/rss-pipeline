@@ -22,11 +22,11 @@ from .ai import AIClients
 from .config import AIProvider, Config, WorkflowConfig
 from .config_file import ConfigFile
 from .config_secrets import SecretStore, resolve_secret
-from .items import Item, plain_text, xml_text
+from .items import plain_text, xml_text
 from .network import Fetcher, PublicFetcher, public_connector
 from .poller import Poller
 from .scheduler import TimingWheel
-from .store import Database, Store
+from .store import Database, FeedEntry, Store
 
 logger = logging.getLogger(__name__)
 
@@ -42,17 +42,30 @@ CONTENT_NS = "http://purl.org/rss/1.0/modules/content/"
 ET.register_namespace("content", CONTENT_NS)
 
 
-def _render_feed(title: str, url: str, items: list[Item], ttl_minutes: int) -> bytes:
+def _render_feed(workflow: WorkflowConfig, url: str, entries: list[FeedEntry]) -> bytes:
+    title = workflow.title or workflow.id
+    sources = {source.key: source for source in workflow.sources}
     root = ET.Element("rss", version="2.0")
     channel = ET.SubElement(root, "channel")
     ET.SubElement(channel, "title").text = xml_text(title)
     ET.SubElement(channel, "link").text = xml_text(url)
     ET.SubElement(channel, "description").text = xml_text(title)
-    ET.SubElement(channel, "ttl").text = str(ttl_minutes)
-    for item in items:
+    ET.SubElement(channel, "ttl").text = str(workflow.ttl_minutes)
+    for entry in entries:
+        item = entry.item
+        source = sources.get(entry.source_key)
+        source_name = (source.label or entry.feed_title or source.key) if source else None
         element = ET.SubElement(channel, "item")
         ET.SubElement(element, "guid", isPermaLink="false").text = item.guid
-        ET.SubElement(element, "title").text = xml_text(item.title)
+        item_title = (
+            f"[{source_name}] {item.title}"
+            if workflow.source_title_prefix and source_name else item.title
+        )
+        ET.SubElement(element, "title").text = xml_text(item_title)
+        if source:
+            ET.SubElement(element, "source", url=xml_text(str(source.url))).text = xml_text(
+                source_name
+            )
         if item.link:
             ET.SubElement(element, "link").text = xml_text(item.link)
         if item.published:
@@ -65,8 +78,8 @@ def _render_feed(title: str, url: str, items: list[Item], ttl_minutes: int) -> b
 
 
 def _read_feed(workflow: WorkflowConfig, store: Store, url: str) -> tuple[bytes, str]:
-    items = store.latest(workflow.keep_latest)
-    body = _render_feed(workflow.title or workflow.id, url, items, workflow.ttl_minutes)
+    entries = store.latest_entries(workflow.keep_latest)
+    body = _render_feed(workflow, url, entries)
     return body, '"' + hashlib.sha256(body).hexdigest() + '"'
 
 

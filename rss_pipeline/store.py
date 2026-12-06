@@ -29,6 +29,13 @@ class Pending:
     inflight: bool
 
 
+@dataclass(frozen=True)
+class FeedEntry:
+    item: Item
+    source_key: str | None
+    feed_title: str | None
+
+
 class Database:
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -36,23 +43,14 @@ class Database:
         with closing(self.connect()) as db, db:
             columns = {row["name"] for row in db.execute("PRAGMA table_info(action_runs)")}
             migrate = bool(columns) and "run_id" not in columns
+            entry_columns = {row["name"] for row in db.execute("PRAGMA table_info(entries)")}
+            source_columns = {row["name"] for row in db.execute("PRAGMA table_info(source_state)")}
+            add_source_key = bool(entry_columns) and "source_key" not in entry_columns
+            add_feed_title = bool(source_columns) and "feed_title" not in source_columns
             if migrate:
-                # SQLite's backup API also includes committed WAL pages. Never overwrite
-                # the original backup on a subsequent, idempotent startup.
-                backup = path.with_name(path.name + ".pre-runs.bak")
-                if not backup.exists():
-                    fd, temporary = tempfile.mkstemp(prefix=backup.name + ".", dir=path.parent)
-                    os.close(fd)
-                    try:
-                        with closing(sqlite3.connect(temporary)) as target:
-                            db.backup(target)
-                        # Publish only a complete backup, without replacing an original.
-                        try:
-                            os.link(temporary, backup)
-                        except FileExistsError:
-                            pass
-                    finally:
-                        Path(temporary).unlink(missing_ok=True)
+                self._backup(db, path, ".pre-runs.bak")
+            if add_source_key or add_feed_title:
+                self._backup(db, path, ".pre-source-labels.bak")
             db.executescript(
                 """
                 PRAGMA journal_mode=WAL;
@@ -62,12 +60,14 @@ class Database:
                     source_key TEXT NOT NULL,
                     etag TEXT,
                     last_modified TEXT,
+                    feed_title TEXT,
                     PRIMARY KEY (workflow_id, source_key)
                 );
                 CREATE TABLE IF NOT EXISTS entries (
                     id INTEGER PRIMARY KEY,
                     workflow_id TEXT NOT NULL,
                     guid TEXT NOT NULL,
+                    source_key TEXT,
                     item TEXT NOT NULL,
                     sort_date REAL NOT NULL,
                     state TEXT NOT NULL,
@@ -136,6 +136,31 @@ class Database:
                     COMMIT;
                 """)
             db.execute("CREATE INDEX IF NOT EXISTS action_runs_run ON action_runs(run_id, id)")
+            if add_source_key or add_feed_title:
+                db.execute("BEGIN IMMEDIATE")
+                if add_source_key:
+                    db.execute("ALTER TABLE entries ADD COLUMN source_key TEXT")
+                if add_feed_title:
+                    db.execute("ALTER TABLE source_state ADD COLUMN feed_title TEXT")
+
+    @staticmethod
+    def _backup(db: sqlite3.Connection, path: Path, suffix: str) -> None:
+        # Include committed WAL pages and publish only a complete, mode-0600
+        # backup. Never replace the original on an idempotent startup.
+        backup = path.with_name(path.name + suffix)
+        if backup.exists():
+            return
+        fd, temporary = tempfile.mkstemp(prefix=backup.name + ".", dir=path.parent)
+        os.close(fd)
+        try:
+            with closing(sqlite3.connect(temporary)) as target:
+                db.backup(target)
+            try:
+                os.link(temporary, backup)
+            except FileExistsError:
+                pass
+        finally:
+            Path(temporary).unlink(missing_ok=True)
 
     def connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path)
@@ -175,6 +200,7 @@ class Store:
         *,
         full_text: bool = False,
         run_id: str | None = None,
+        feed_title: str | None = None,
     ) -> int:
         plan_json = PLAN.dump_json(plan).decode()
         now = datetime.now(UTC)
@@ -189,8 +215,9 @@ class Store:
             for item in reversed(items):
                 result = db.execute(
                     """
-                INSERT INTO entries (workflow_id, guid, item, sort_date, state, plan, full_text)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO entries
+                    (workflow_id, guid, item, sort_date, state, plan, full_text, source_key)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(workflow_id, guid) DO NOTHING
                 """,
                     (
@@ -201,24 +228,37 @@ class Store:
                         state,
                         plan_json,
                         full_text,
+                        source_key,
                     ),
                 )
                 if result.rowcount:
                     inserted += 1
                     if run_id:
                         self._record_entry(db, run_id, result.lastrowid, item, state)
+                else:
+                    # An ordinary refetch can safely attribute a legacy entry by
+                    # its existing, source-scoped GUID, without reprocessing it.
+                    db.execute(
+                        "UPDATE entries SET source_key=? "
+                        "WHERE workflow_id=? AND guid=? AND source_key IS NULL",
+                        (source_key, self.workflow_id, item.guid),
+                    )
             if run_id:
                 db.execute(
                     "UPDATE runs SET new_count=new_count+? WHERE run_id=?", (inserted, run_id)
                 )
             db.execute(
                 """
-                INSERT INTO source_state (workflow_id, source_key, etag, last_modified)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO source_state (workflow_id, source_key, etag, last_modified, feed_title)
+                VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT(workflow_id, source_key) DO UPDATE SET
-                    etag = excluded.etag, last_modified = excluded.last_modified
+                    etag = excluded.etag, last_modified = excluded.last_modified,
+                    feed_title = COALESCE(excluded.feed_title, source_state.feed_title)
                 """,
-                (self.workflow_id, source_key, headers.get("etag"), headers.get("last-modified")),
+                (
+                    self.workflow_id, source_key, headers.get("etag"),
+                    headers.get("last-modified"), feed_title,
+                ),
             )
 
         return inserted
@@ -309,13 +349,22 @@ class Store:
             )
 
     def latest(self, limit: int) -> list[Item]:
+        return [entry.item for entry in self.latest_entries(limit)]
+
+    def latest_entries(self, limit: int) -> list[FeedEntry]:
         with closing(self.database.connect()) as db:
             rows = db.execute(
-                "SELECT item FROM entries WHERE workflow_id=? AND state='published' "
-                "ORDER BY sort_date DESC, id DESC LIMIT ?",
+                "SELECT e.item, e.source_key, s.feed_title FROM entries e "
+                "LEFT JOIN source_state s "
+                "ON s.workflow_id=e.workflow_id AND s.source_key=e.source_key "
+                "WHERE e.workflow_id=? AND e.state='published' "
+                "ORDER BY e.sort_date DESC, e.id DESC LIMIT ?",
                 (self.workflow_id, limit),
             ).fetchall()
-        return [Item.model_validate_json(row["item"]) for row in rows]
+        return [
+            FeedEntry(Item.model_validate_json(row["item"]), row["source_key"], row["feed_title"])
+            for row in rows
+        ]
 
     def start_run(self, run_id: str, scheduled_at: float) -> None:
         with closing(self.database.connect()) as db, db:

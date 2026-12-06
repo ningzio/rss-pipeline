@@ -63,6 +63,7 @@ Compose 首次从页面保存后，以 `rss-data` 卷内的 `/app/data/config.ya
 ## 处理方式
 
 - 每个源第一次成功读取时，现有条目以原始内容发布。之后的新条目才经过 action。手动调整 action 的参数会应用于之后入队的条目。
+- 输出条目只要有已知来源，就带 RSS 2.0 `<source url="源 feed 地址">显示名</source>`；来源可配置可选的 `label`（管理页「显示名」），显示名依次取 `label`、最近抓取到的 feed 标题、来源 `id`（未设置时用自动生成的 key）。工作流 `source_title_prefix: true`（「RSS 输出 → 标题标注来源」，默认 `false`）还会把标题显示为 `[显示名] 原标题`。这两项在输出时生效，保存后无需重新处理已有条目，AI 仍看到未加前缀的标题。源标题随正常抓取缓存，不额外请求；旧数据库自动备份为权限 `0600` 的 `.pre-source-labels.bak` 后迁移，历史条目在正常重抓命中原 GUID 时补齐来源，无法确定来源的条目暂不标注。
 - `ai_filter` 经 LiteLLM 的进程内 Decisions SDK 调用决策模型（包括 `gemini/gemini-decision-1`），不使用普通对话模拟判定。它按标题、来源和正文片段判断是否应该跳过。达到阈值才丢弃，调用失败时继续处理。SQLite 的 `action_runs` 保存判定分数、规则哈希和实际结果。
 - `full_text` 只对设置了 `full_text: true` 的源生效。提取不到足够正文时保留 RSS 内容。
 - `ai_summary` 经 LiteLLM `acompletion` 生成摘要并加在正文之前；选择 OpenAI Responses 协议时使用 `aresponses` 提取文本。模型调用失败时沿用该动作之前的内容。

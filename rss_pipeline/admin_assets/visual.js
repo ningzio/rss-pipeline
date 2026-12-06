@@ -141,6 +141,17 @@ function field(title, control, { wide = false, hint, path } = {}) {
   return node;
 }
 
+function checkField(title, value, onChange, { path } = {}) {
+  const node = element("label", "check-field");
+  const control = element("input");
+  control.type = "checkbox";
+  control.checked = Boolean(value);
+  control.addEventListener("change", () => onChange(control.checked));
+  node.append(control, element("span", "", title));
+  if (path) node.dataset.configPath = path;
+  return node;
+}
+
 function section(title, body, action) {
   const panel = element("section", "panel section");
   const head = element("div", "section-head");
@@ -563,19 +574,20 @@ export class VisualEditor {
         { type: "url", name: `来源 ${index + 1} URL`, placeholder: "https://example.com/feed.xml" });
       const id = input(source.id, (value) => { setValue(source, "id", value, true); this.changed(); },
         { name: `来源 ${index + 1} ID`, placeholder: "可选" });
-      const checkbox = element("label", "check-field");
-      const fullText = element("input");
-      fullText.type = "checkbox";
-      fullText.checked = Boolean(source.full_text);
-      fullText.addEventListener("change", () => { source.full_text = fullText.checked; this.changed(); });
-      checkbox.append(fullText, element("span", "", "允许抓取全文"));
+      const label = input(source.label, (value) => { setValue(source, "label", value, true); this.changed(); },
+        { name: `来源 ${index + 1} 显示名`, placeholder: "可选，默认使用源标题" });
       const remove = button(`移除来源 ${index + 1}`, () => {
         workflow.sources.splice(index, 1);
         this.changed({ render: true });
       }, { glyph: "trash", compact: true, style: "icon" });
       const path = `workflows.${this.selected.workflow}.sources.${index}`;
       card.append(field("RSS / Atom URL", url, { path: `${path}.url` }),
-        field("来源 ID", id, { path: `${path}.id` }), checkbox, remove);
+        field("来源 ID", id, { path: `${path}.id` }),
+        field("显示名", label, { path: `${path}.label` }),
+        checkField("允许抓取全文", source.full_text, (value) => {
+          source.full_text = value;
+          this.changed();
+        }, { path: `${path}.full_text` }), remove);
       list.append(card);
     }
     if (!workflow.sources.length) list.append(element("p", "empty-note", "至少添加一个订阅来源。"));
@@ -627,6 +639,10 @@ export class VisualEditor {
       }, { type: "number", min: 1, max: 1000, placeholder: "50" }),
         { path: `workflows.${this.selected.workflow}.keep_latest` }),
       tokenField,
+      checkField("标题标注来源", workflow.source_title_prefix, (value) => {
+        workflow.source_title_prefix = value;
+        this.changed();
+      }, { path: `workflows.${this.selected.workflow}.source_title_prefix` }),
       addressField,
     );
     return section("RSS 输出", body);
