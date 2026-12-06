@@ -17,6 +17,10 @@ const state = {
   activeArticle: null,
   loading: false,
   failures: 0,
+  feedErrors: new Set(),
+  pendingFeeds: new Set(),
+  directoryError: false,
+  listScrollY: 0,
 };
 
 function readKey(entry) {
@@ -82,6 +86,7 @@ function parseFeed(xmlText, feed) {
         published,
         timestamp: Date.parse(published) || 0,
         html: content,
+        excerpt: getExcerpt(content),
       };
       entry.key = JSON.stringify([feed.id, guid || link || entry.title + ":" + published]);
       entry.readKey = readKey(entry);
@@ -131,6 +136,9 @@ function safeArticleFragment(markup) {
 
 function getExcerpt(markup) {
   const parsed = new DOMParser().parseFromString(markup || "", "text/html");
+  parsed.querySelectorAll("script, style, template").forEach((node) => node.remove());
+  parsed.querySelectorAll("p, div, h1, h2, h3, h4, h5, h6, li, br, hr, pre, tr, blockquote, figure, figcaption")
+    .forEach((node) => { node.before(" "); node.after(" "); });
   return (parsed.body.textContent || "").replace(/\s+/g, " ").trim();
 }
 
@@ -171,12 +179,25 @@ function sourceLabel(entry) {
 
 function renderFilters() {
   const nav = $("feed-filters");
-  nav.replaceChildren();
-  nav.append(makeFilter("*", "全部", unreadCount(state.entries)));
-  for (const feed of state.feeds) {
-    const entries = state.entries.filter((entry) => entry.workflowId === feed.id);
-    nav.append(makeFilter(feed.id, feed.title, unreadCount(entries)));
+  const existing = new Map(Array.from(nav.children, (tab) => [tab.dataset.feed, tab]));
+  const feeds = [{ id: "*", title: "全部" }, ...state.feeds];
+  for (const [index, feed] of feeds.entries()) {
+    const entries = feed.id === "*" ? state.entries : state.entries.filter((entry) => entry.workflowId === feed.id);
+    const unread = unreadCount(entries);
+    const tab = existing.get(feed.id) || makeFilter(feed.id, feed.title, unread);
+    tab.firstElementChild.textContent = feed.title;
+    tab.setAttribute("aria-pressed", String(state.activeFeed === feed.id));
+    updateFilterCount(tab, unread);
+    if (nav.children[index] !== tab) nav.insertBefore(tab, nav.children[index] || null);
   }
+  for (const [id, tab] of existing) if (!feeds.some((feed) => feed.id === id)) tab.remove();
+}
+
+function updateFilterCount(tab, unread) {
+  const count = tab.querySelector(".filter-count");
+  count.textContent = String(unread);
+  count.setAttribute("aria-label", unread + " 篇未读");
+  count.classList.toggle("has-unread", unread > 0);
 }
 
 function makeFilter(id, label, unread) {
@@ -201,17 +222,35 @@ function renderTimeline() {
   const unread = unreadCount(entries);
   const active = state.feeds.find((feed) => feed.id === state.activeFeed);
   $("list-title").textContent = active ? active.title : "全部文章";
-  $("unread-summary").textContent = unread + " 篇未读";
+  $("unread-summary").textContent = state.loading && !state.entries.length ? "正在读取" : unread + " 篇未读";
   $("mark-workflow-read").hidden = !active || unread === 0;
   const list = $("article-list");
+  const focusedKey = document.activeElement?.closest("[data-entry]")?.dataset.entry;
+  const scrollTop = $("timeline-scroll").scrollTop;
   list.replaceChildren();
   for (const entry of entries) list.append(renderEntry(entry));
+  if (focusedKey) Array.from(list.children).find((row) => row.dataset.entry === focusedKey)?.focus({ preventScroll: true });
+  $("timeline-scroll").scrollTop = scrollTop;
   list.setAttribute("aria-busy", String(state.loading));
-  const empty = entries.length === 0 && !state.loading;
+  const pending = state.activeFeed === "*" ? state.loading : state.pendingFeeds.has(state.activeFeed);
+  const failed = state.directoryError || (state.activeFeed === "*"
+    ? state.failures > 0 : state.feedErrors.has(state.activeFeed));
+  $("loading-state").hidden = entries.length > 0 || !pending;
+  const status = $("feed-status");
+  status.hidden = !failed && !(pending && entries.length);
+  const retained = state.directoryError || state.entries.some((entry) =>
+    state.feedErrors.has(entry.workflowId) && (state.activeFeed === "*" || entry.workflowId === state.activeFeed));
+  status.textContent = failed
+    ? (entries.length
+      ? (retained ? "部分订阅读取失败，已保留上次读取的文章。可点击刷新重试。" : "部分订阅读取失败，其他文章仍可阅读。可点击刷新重试。")
+      : "订阅读取失败，请点击刷新重试。")
+    : "正在刷新，已显示的文章可以继续阅读。";
+  const empty = entries.length === 0 && !pending;
   $("empty-state").hidden = !empty;
-  $("empty-title").textContent = state.failures && state.entries.length === 0 ? "订阅暂时不可用" : "暂时没有文章";
-  $("empty-copy").textContent = state.failures && state.entries.length === 0
-    ? "请稍后刷新；受保护的订阅无法从公开阅读页读取。"
+  $("empty-title").textContent = failed ? "订阅暂时不可用" : "暂时没有文章";
+  $("empty-state").querySelector(".empty-mark").textContent = failed ? "!" : "✓";
+  $("empty-copy").textContent = failed
+    ? "请点击刷新重试；受保护的订阅无法从公开阅读页读取。"
     : "刷新订阅后，新文章会显示在这里。";
   updateArticleNavigation();
 }
@@ -236,10 +275,7 @@ function updateReadState() {
     const entries = tab.dataset.feed === "*" ? state.entries
       : state.entries.filter((entry) => entry.workflowId === tab.dataset.feed);
     const unread = unreadCount(entries);
-    const count = tab.querySelector(".filter-count");
-    count.textContent = String(unread);
-    count.setAttribute("aria-label", unread + " 篇未读");
-    count.classList.toggle("has-unread", unread > 0);
+    updateFilterCount(tab, unread);
   }
   const unread = unreadCount(filteredEntries());
   $("unread-summary").textContent = unread + " 篇未读";
@@ -280,7 +316,7 @@ function renderEntry(entry) {
   title.textContent = entry.title;
   button.append(source, time, title);
 
-  const excerpt = getExcerpt(entry.html);
+  const excerpt = entry.excerpt;
   if (excerpt) {
     const summary = document.createElement("span");
     summary.className = "entry-excerpt";
@@ -292,7 +328,12 @@ function renderEntry(entry) {
 
 function showArticle(entry) {
   if (!entry) return showTimeline();
+  const changed = state.activeArticle?.key !== entry.key;
+  const contentChanged = state.activeArticle?.html !== entry.html;
+  const scrollTop = $("article-view").scrollTop;
+  const scrollY = window.scrollY;
   state.activeArticle = entry;
+  $("reader-notice").hidden = true;
   markRead(entry);
   $("article-source").textContent = sourceLabel(entry);
   const date = $("article-date");
@@ -300,7 +341,11 @@ function showArticle(entry) {
   date.dateTime = Number.isFinite(Date.parse(entry.published)) ? new Date(entry.published).toISOString() : "";
   date.title = exactTime(entry.published);
   $("article-title").textContent = entry.title;
-  $("article-content").replaceChildren(safeArticleFragment(entry.html));
+  if (contentChanged) $("article-content").replaceChildren(safeArticleFragment(entry.html));
+  const content = $("article-content");
+  $("article-body-empty").hidden = Boolean(content.textContent.trim() || content.querySelector("img[src]:not([src=''])"));
+  $("article-body-empty").textContent = entry.link
+    ? "这篇文章未提供正文。可点击「看原文」继续阅读。" : "这篇文章未提供正文，也未提供原文链接。";
   const original = $("original-link");
   if (entry.link) {
     original.href = entry.link;
@@ -312,8 +357,11 @@ function showArticle(entry) {
   syncViews();
   document.title = entry.title + " · RSS 阅读";
   updateReadState();
-  $("article-view").scrollTop = 0;
-  if (!desktop.matches) window.scrollTo(0, 0);
+  $("article-view").scrollTop = changed ? 0 : scrollTop;
+  if (!desktop.matches) {
+    window.scrollTo(0, changed ? 0 : scrollY);
+    if (changed) $("article-title").focus({ preventScroll: true });
+  }
 }
 
 function syncViews() {
@@ -336,10 +384,16 @@ function switchArticle(offset) {
 }
 
 function showTimeline() {
+  const previous = state.activeArticle;
   state.activeArticle = null;
+  $("reader-notice").hidden = true;
   syncViews();
   document.title = "阅读 · RSS Pipeline";
   updateReadState();
+  if (previous && !desktop.matches) {
+    window.scrollTo(0, state.listScrollY);
+    Array.from($("article-list").children).find((row) => row.dataset.entry === previous.key)?.focus({ preventScroll: true });
+  }
 }
 
 function routeFromHash() {
@@ -347,15 +401,35 @@ function routeFromHash() {
   if (!match) return showTimeline();
   let key;
   try { key = decodeURIComponent(match[1]); }
-  catch { return showTimeline(); }
+  catch { return showUnavailableArticle(); }
   const entry = state.entries.find((candidate) => candidate.key === key);
-  return entry ? showArticle(entry) : showTimeline();
+  if (entry) return showArticle(entry);
+  showUnavailableArticle();
+}
+
+function showUnavailableArticle() {
+  showTimeline();
+  if (!state.loading) {
+    $("reader-notice").textContent = "这篇文章暂时无法打开，可能已不在订阅中。请刷新重试，或从列表选择其他文章。";
+    $("reader-notice").hidden = false;
+  }
 }
 
 function openEntry(entry) {
-  const method = desktop.matches ? "replaceState" : "pushState";
-  window.history[method]({ entry: entry.key, readerBack: !desktop.matches }, "", "#entry=" + encodeURIComponent(entry.key));
+  const reading = Boolean(state.activeArticle);
+  if (!reading && !desktop.matches) state.listScrollY = window.scrollY;
+  const method = desktop.matches || reading ? "replaceState" : "pushState";
+  const readerBack = reading ? Boolean(window.history.state?.readerBack) : !desktop.matches;
+  window.history[method]({ entry: entry.key, readerBack }, "", "#entry=" + encodeURIComponent(entry.key));
   showArticle(entry);
+}
+
+async function fetchReader(url) {
+  const response = await fetch(url, {
+    cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(12000),
+  });
+  if (!response.ok) throw new Error("订阅暂不可用");
+  return response;
 }
 
 async function refreshFeeds() {
@@ -366,24 +440,37 @@ async function refreshFeeds() {
   $("sync-status").textContent = "正在刷新";
   renderTimeline();
   try {
-    const directoryResponse = await fetch("/reader/api/feeds", { cache: "no-store", credentials: "omit" });
-    if (!directoryResponse.ok) throw new Error("工作流列表暂不可用");
+    const directoryResponse = await fetchReader("/reader/api/feeds");
     const feeds = await directoryResponse.json();
     if (!Array.isArray(feeds)) throw new Error("工作流列表暂不可用");
     state.feeds = feeds.filter((feed) => typeof feed.id === "string" && typeof feed.title === "string");
-    state.entries = [];
+    state.directoryError = false;
+    if (!state.feeds.some((feed) => feed.id === state.activeFeed)) state.activeFeed = "*";
+    state.entries = state.entries.filter((entry) => state.feeds.some((feed) => feed.id === entry.workflowId));
     state.failures = 0;
-    for (const feed of state.feeds) {
-      try {
-        const response = await fetch("/feeds/" + encodeURIComponent(feed.id) + ".xml", {
-          cache: "no-store", credentials: "omit",
-        });
-        if (!response.ok) throw new Error("订阅暂不可用");
-        state.entries.push(...parseFeed(await response.text(), feed));
-      } catch {
-        state.failures += 1;
+    state.feedErrors.clear();
+    state.pendingFeeds = new Set(state.feeds.map((feed) => feed.id));
+    renderTimeline();
+    // Independent subscriptions become readable as soon as they arrive. A stalled
+    // source has a deadline and cannot keep the whole reader waiting indefinitely.
+    const queue = [...state.feeds];
+    const worker = async () => {
+      while (queue.length) {
+        const feed = queue.shift();
+        try {
+          const response = await fetchReader("/feeds/" + encodeURIComponent(feed.id) + ".xml");
+          const entries = parseFeed(await response.text(), feed);
+          state.entries = state.entries.filter((entry) => entry.workflowId !== feed.id).concat(entries);
+        } catch {
+          state.failures += 1;
+          state.feedErrors.add(feed.id);
+        } finally {
+          state.pendingFeeds.delete(feed.id);
+          renderTimeline();
+        }
       }
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, queue.length) }, worker));
     $("sync-status").textContent = state.failures
       ? "部分订阅未能读取"
       : "已更新 · " + new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
@@ -391,6 +478,7 @@ async function refreshFeeds() {
     renderTimeline();
     if (window.location.hash.startsWith("#entry=")) routeFromHash();
   } catch {
+    state.directoryError = true;
     $("sync-status").textContent = "工作流列表暂不可用";
     if (state.entries.length === 0) state.failures += 1;
     state.loading = false;
@@ -407,6 +495,7 @@ $("feed-filters").addEventListener("click", (event) => {
   const tab = event.target.closest("[data-feed]");
   if (!tab) return;
   state.activeFeed = tab.dataset.feed;
+  $("reader-notice").hidden = true;
   if (state.activeArticle && !filteredEntries().some((entry) => entry.key === state.activeArticle.key)) {
     window.history.replaceState(null, "", window.location.pathname + window.location.search);
     showTimeline();
@@ -453,9 +542,12 @@ document.addEventListener("keydown", (event) => {
 desktop.addEventListener("change", syncViews);
 window.addEventListener("popstate", routeFromHash);
 window.addEventListener("hashchange", routeFromHash);
+window.addEventListener("storage", (event) => {
+  if (event.key === null || event.key.startsWith(STORAGE_PREFIX)) updateReadState();
+});
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261206.7", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261206.8", { scope: "/reader" }).catch(() => {}));
 }
 
 syncViews();

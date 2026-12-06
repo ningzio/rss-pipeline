@@ -1,13 +1,13 @@
-const CACHE_NAME = "rss-reader-shell-20261206.7";
+const CACHE_NAME = "rss-reader-shell-20261206.8";
 const SHELL = [
   "/reader",
   "/reader/",
   "/reader/manifest.webmanifest",
-  "/reader/manifest.webmanifest?v=20261206.7",
-  "/reader/assets/reader.css?v=20261206.7",
-  "/reader/assets/reader.js?v=20261206.7",
-  "/reader/assets/icon.svg?v=20261206.7",
-  "/reader/assets/icon-180.png?v=20261206.7",
+  "/reader/manifest.webmanifest?v=20261206.8",
+  "/reader/assets/reader.css?v=20261206.8",
+  "/reader/assets/reader.js?v=20261206.8",
+  "/reader/assets/icon.svg?v=20261206.8",
+  "/reader/assets/icon-180.png?v=20261206.8",
 ];
 
 self.addEventListener("install", (event) => {
@@ -31,7 +31,20 @@ self.addEventListener("fetch", (event) => {
 
   event.respondWith(
     caches.open(CACHE_NAME).then(async (cache) => {
-      const cached = await cache.match(request, { ignoreSearch: true });
+      if (url.pathname === "/reader" || url.pathname === "/reader/") {
+        // Revalidate the document on navigation so a returning installed reader
+        // sees new asset versions. Keep the last shell for offline startup.
+        try {
+          const response = await fetch(request);
+          if (response.ok) await cache.put(url.pathname, response.clone());
+          return response;
+        } catch {
+          const cached = await cache.match(url.pathname);
+          if (cached) return cached;
+          throw new Error("Reader shell unavailable");
+        }
+      }
+      const cached = await cache.match(request);
       if (cached) return cached;
       const response = await fetch(request);
       if (response.ok) await cache.put(request, response.clone());

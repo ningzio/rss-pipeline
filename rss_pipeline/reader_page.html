@@ -10,11 +10,11 @@
   <meta name="apple-mobile-web-app-title" content="RSS 阅读">
   <meta name="description" content="阅读 RSS Pipeline 发布的文章。">
   <title>阅读 · RSS Pipeline</title>
-  <link rel="manifest" href="/reader/manifest.webmanifest?v=20261206.7">
-  <link rel="apple-touch-icon" href="/reader/assets/icon-180.png?v=20261206.7">
-  <link rel="icon" href="/reader/assets/icon.svg?v=20261206.7" type="image/svg+xml">
-  <link rel="stylesheet" href="/reader/assets/reader.css?v=20261206.7">
-  <script type="module" src="/reader/assets/reader.js?v=20261206.7"></script>
+  <link rel="manifest" href="/reader/manifest.webmanifest?v=20261206.8">
+  <link rel="apple-touch-icon" href="/reader/assets/icon-180.png?v=20261206.8">
+  <link rel="icon" href="/reader/assets/icon.svg?v=20261206.8" type="image/svg+xml">
+  <link rel="stylesheet" href="/reader/assets/reader.css?v=20261206.8">
+  <script type="module" src="/reader/assets/reader.js?v=20261206.8"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -51,7 +51,11 @@
           <button id="mark-workflow-read" class="text-button" type="button" hidden>将此工作流全部标为已读</button>
         </div>
 
+        <p id="feed-status" class="feed-status" role="status" hidden></p>
+        <p id="reader-notice" class="feed-status" role="status" hidden></p>
+
         <div id="timeline-scroll" class="timeline-scroll" tabindex="0" aria-label="文章列表">
+          <div id="loading-state" class="loading-state" role="status" hidden>正在读取订阅，文章会陆续显示…</div>
           <div id="article-list" class="article-list" aria-live="polite" aria-busy="true"></div>
           <div id="empty-state" class="empty-state" hidden>
             <span class="empty-mark" aria-hidden="true">✓</span>
@@ -83,8 +87,9 @@
             <span id="article-source" class="reading-source"></span>
             <time id="article-date"></time>
           </div>
-          <h1 id="article-title"></h1>
+          <h1 id="article-title" tabindex="-1"></h1>
           <div id="article-content" class="prose"></div>
+          <p id="article-body-empty" class="body-empty" hidden></p>
         </article>
       </section>
     </main>

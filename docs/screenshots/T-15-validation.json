@@ -1,0 +1,24 @@
+{
+  "baseline_commit": "07872f0",
+  "baseline_reader_version": "20261206.7",
+  "final_reader_version": "20261206.8",
+  "baseline_pytest": {
+    "passed": 290,
+    "failed": [
+      "tests/test_pipeline.py::test_rss_output_carries_workflow_ttl"
+    ]
+  },
+  "final_pytest": {
+    "passed": 290,
+    "failed": [
+      "tests/test_pipeline.py::test_rss_output_carries_workflow_ttl"
+    ]
+  },
+  "ruff": "passed",
+  "chromium": "159.0.8154.6",
+  "browser_reader_audit": "4 viewport/theme combinations + actual 12s deadline + PWA online/offline passed",
+  "browser_reader_two_pane": "4 viewport/theme combinations passed",
+  "browser_reader_back_arrow": "1023/390 x light/dark passed",
+  "javascript_errors": 0,
+  "unexpected_console_errors": 0
+}

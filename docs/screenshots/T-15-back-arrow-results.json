@@ -1,0 +1,129 @@
+[
+  {
+    "viewport": [
+      1023,
+      1000
+    ],
+    "color_scheme": "light",
+    "rendered_arrow_points_left": true,
+    "geometry": {
+      "start": {
+        "x": 152.5,
+        "y": 130.10000610351562
+      },
+      "tip": {
+        "x": 148.10000610351562,
+        "y": 134.5
+      },
+      "end": {
+        "x": 155.4600067138672,
+        "y": 134.5
+      },
+      "width": 16,
+      "height": 16,
+      "gap": "7px",
+      "padding": "0px 10px",
+      "transform": "none"
+    },
+    "history_and_direct_link_back_navigation": "passed",
+    "no_horizontal_overflow": true,
+    "console_errors": [],
+    "screenshot": "reader-back-1023-light.png"
+  },
+  {
+    "viewport": [
+      1023,
+      1000
+    ],
+    "color_scheme": "dark",
+    "rendered_arrow_points_left": true,
+    "geometry": {
+      "start": {
+        "x": 152.5,
+        "y": 130.10000610351562
+      },
+      "tip": {
+        "x": 148.10000610351562,
+        "y": 134.5
+      },
+      "end": {
+        "x": 155.4600067138672,
+        "y": 134.5
+      },
+      "width": 16,
+      "height": 16,
+      "gap": "7px",
+      "padding": "0px 10px",
+      "transform": "none"
+    },
+    "history_and_direct_link_back_navigation": "passed",
+    "no_horizontal_overflow": true,
+    "console_errors": [],
+    "screenshot": "reader-back-1023-dark.png"
+  },
+  {
+    "viewport": [
+      390,
+      844
+    ],
+    "color_scheme": "light",
+    "rendered_arrow_points_left": true,
+    "geometry": {
+      "start": {
+        "x": 37,
+        "y": 114.5999984741211
+      },
+      "tip": {
+        "x": 32.599998474121094,
+        "y": 119
+      },
+      "end": {
+        "x": 39.959999084472656,
+        "y": 119
+      },
+      "width": 16,
+      "height": 16,
+      "gap": "7px",
+      "padding": "0px 10px",
+      "transform": "none"
+    },
+    "history_and_direct_link_back_navigation": "passed",
+    "no_horizontal_overflow": true,
+    "console_errors": [],
+    "screenshot": "reader-back-390-light.png"
+  },
+  {
+    "viewport": [
+      390,
+      844
+    ],
+    "color_scheme": "dark",
+    "rendered_arrow_points_left": true,
+    "geometry": {
+      "start": {
+        "x": 37,
+        "y": 114.5999984741211
+      },
+      "tip": {
+        "x": 32.599998474121094,
+        "y": 119
+      },
+      "end": {
+        "x": 39.959999084472656,
+        "y": 119
+      },
+      "width": 16,
+      "height": 16,
+      "gap": "7px",
+      "padding": "0px 10px",
+      "transform": "none"
+    },
+    "history_and_direct_link_back_navigation": "passed",
+    "no_horizontal_overflow": true,
+    "console_errors": [],
+    "screenshot": "reader-back-390-dark.png"
+  },
+  {
+    "chromium": "159.0.8154.6"
+  }
+]

@@ -276,7 +276,7 @@ def check_mobile(page, artifacts, color_scheme):
     rows.nth(1).click()
     expect(timeline).to_be_hidden()
     expect(article).to_be_visible()
-    expect(page.locator(".article-switcher")).to_be_hidden()
+    expect(page.locator(".article-switcher")).to_be_visible()
     expect(page.locator("#article-title")).to_have_text(title)
     assert_artifacts(page)
     back = page.locator("#back-to-list")
@@ -363,14 +363,14 @@ def check_browser(base, artifacts):
                 # Actual PWA activation and shell resources use the new version.
                 pwa = page.evaluate("""async () => {
                     const registration = await navigator.serviceWorker.ready;
-                    const cache = await caches.open('rss-reader-shell-20261206.7');
+                    const cache = await caches.open('rss-reader-shell-20261206.8');
                     return {worker: registration.active.scriptURL,
                             keys: await caches.keys(),
                             urls: (await cache.keys()).map(request => request.url)};
                 }""")
-                assert pwa["worker"].endswith("/reader/sw.js?v=20261206.7"), pwa
-                assert pwa["keys"] == ["rss-reader-shell-20261206.7"], pwa
-                assert any("manifest.webmanifest?v=20261206.7" in url for url in pwa["urls"])
+                assert pwa["worker"].endswith("/reader/sw.js?v=20261206.8"), pwa
+                assert pwa["keys"] == ["rss-reader-shell-20261206.8"], pwa
+                assert any("manifest.webmanifest?v=20261206.8" in url for url in pwa["urls"])
                 results.append({"viewport": [width, height], "color_scheme": color_scheme,
                                 "console_errors": errors, "pwa": pwa, **result})
                 context.close()

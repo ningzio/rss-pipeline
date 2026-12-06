@@ -1,0 +1,133 @@
+[
+  {
+    "viewport": [
+      1440,
+      1000
+    ],
+    "color_scheme": "light",
+    "console_errors": [],
+    "pwa": {
+      "worker": "http://127.0.0.1:40257/reader/sw.js?v=20261206.8",
+      "keys": [
+        "rss-reader-shell-20261206.8"
+      ],
+      "urls": [
+        "http://127.0.0.1:40257/reader/",
+        "http://127.0.0.1:40257/reader/manifest.webmanifest",
+        "http://127.0.0.1:40257/reader/manifest.webmanifest?v=20261206.8",
+        "http://127.0.0.1:40257/reader/assets/reader.css?v=20261206.8",
+        "http://127.0.0.1:40257/reader/assets/reader.js?v=20261206.8",
+        "http://127.0.0.1:40257/reader/assets/icon.svg?v=20261206.8",
+        "http://127.0.0.1:40257/reader/assets/icon-180.png?v=20261206.8",
+        "http://127.0.0.1:40257/reader"
+      ]
+    },
+    "same_document_switch": true,
+    "independent_scroll": true,
+    "persistent_read_state": true,
+    "filtered_navigation": true,
+    "bulk_read": true,
+    "empty_and_protected_feeds": true,
+    "keyboard_and_editable_guard": true,
+    "responsive_breakpoint": [
+      1023,
+      1024
+    ]
+  },
+  {
+    "viewport": [
+      1440,
+      1000
+    ],
+    "color_scheme": "dark",
+    "console_errors": [],
+    "pwa": {
+      "worker": "http://127.0.0.1:40257/reader/sw.js?v=20261206.8",
+      "keys": [
+        "rss-reader-shell-20261206.8"
+      ],
+      "urls": [
+        "http://127.0.0.1:40257/reader/",
+        "http://127.0.0.1:40257/reader/manifest.webmanifest",
+        "http://127.0.0.1:40257/reader/manifest.webmanifest?v=20261206.8",
+        "http://127.0.0.1:40257/reader/assets/reader.css?v=20261206.8",
+        "http://127.0.0.1:40257/reader/assets/reader.js?v=20261206.8",
+        "http://127.0.0.1:40257/reader/assets/icon.svg?v=20261206.8",
+        "http://127.0.0.1:40257/reader/assets/icon-180.png?v=20261206.8",
+        "http://127.0.0.1:40257/reader"
+      ]
+    },
+    "same_document_switch": true,
+    "independent_scroll": true,
+    "persistent_read_state": true,
+    "filtered_navigation": true,
+    "bulk_read": true,
+    "empty_and_protected_feeds": true,
+    "keyboard_and_editable_guard": true,
+    "responsive_breakpoint": [
+      1023,
+      1024
+    ]
+  },
+  {
+    "viewport": [
+      390,
+      844
+    ],
+    "color_scheme": "light",
+    "console_errors": [],
+    "pwa": {
+      "worker": "http://127.0.0.1:40257/reader/sw.js?v=20261206.8",
+      "keys": [
+        "rss-reader-shell-20261206.8"
+      ],
+      "urls": [
+        "http://127.0.0.1:40257/reader",
+        "http://127.0.0.1:40257/reader/",
+        "http://127.0.0.1:40257/reader/manifest.webmanifest",
+        "http://127.0.0.1:40257/reader/manifest.webmanifest?v=20261206.8",
+        "http://127.0.0.1:40257/reader/assets/reader.css?v=20261206.8",
+        "http://127.0.0.1:40257/reader/assets/reader.js?v=20261206.8",
+        "http://127.0.0.1:40257/reader/assets/icon.svg?v=20261206.8",
+        "http://127.0.0.1:40257/reader/assets/icon-180.png?v=20261206.8"
+      ]
+    },
+    "single_pane": true,
+    "back_arrow_left": true,
+    "back_and_direct_link": true,
+    "browser_history": true,
+    "filter_and_read_state": true
+  },
+  {
+    "viewport": [
+      390,
+      844
+    ],
+    "color_scheme": "dark",
+    "console_errors": [],
+    "pwa": {
+      "worker": "http://127.0.0.1:40257/reader/sw.js?v=20261206.8",
+      "keys": [
+        "rss-reader-shell-20261206.8"
+      ],
+      "urls": [
+        "http://127.0.0.1:40257/reader",
+        "http://127.0.0.1:40257/reader/",
+        "http://127.0.0.1:40257/reader/manifest.webmanifest",
+        "http://127.0.0.1:40257/reader/manifest.webmanifest?v=20261206.8",
+        "http://127.0.0.1:40257/reader/assets/reader.css?v=20261206.8",
+        "http://127.0.0.1:40257/reader/assets/reader.js?v=20261206.8",
+        "http://127.0.0.1:40257/reader/assets/icon.svg?v=20261206.8",
+        "http://127.0.0.1:40257/reader/assets/icon-180.png?v=20261206.8"
+      ]
+    },
+    "single_pane": true,
+    "back_arrow_left": true,
+    "back_and_direct_link": true,
+    "browser_history": true,
+    "filter_and_read_state": true
+  },
+  {
+    "chromium": "159.0.8154.6"
+  }
+]

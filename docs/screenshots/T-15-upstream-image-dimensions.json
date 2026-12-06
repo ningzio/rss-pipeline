@@ -1,0 +1,5 @@
+{
+  "source_html": "<img src=\"https://fixtures.example.org/photo.jpg\" width=\"1200\" height=\"800\" alt=\"Mountain\">",
+  "published_body": "<img src=\"https://fixtures.example.org/photo.jpg\" alt=\"Mountain\">",
+  "finding": "width/height removed before reader; no reliable intrinsic placeholder dimensions"
+}
