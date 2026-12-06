@@ -20,7 +20,7 @@ from xml.etree import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 12, 6, 12, tzinfo=UTC)
-VERSION = "20261207.1"
+VERSION = "20261207.2"
 LONG_TITLE = "标题开头：长标题应完整换行 " + "NoSpacesInThisLongToken" * 16
 LONG_URL = "https://outside.example.org/" + "longpath" * 48
 DATES = [
@@ -30,14 +30,36 @@ DATES = [
     ("hour", NOW - timedelta(hours=1), "1小时前", "2026年12月6日 19:00:00"),
     ("hours", NOW - timedelta(hours=24, seconds=-1), "23小时前", "2026年12月5日 20:00:01"),
     ("day", NOW - timedelta(days=1), "1天前", "2026年12月5日 20:00:00"),
+    ("27-hours", NOW - timedelta(hours=27), "1天前", "2026年12月5日 17:00:00"),
     ("days", NOW - timedelta(days=7, seconds=-1), "6天前", "2026年11月29日 20:00:01"),
     ("week", NOW - timedelta(days=7), "11月29日 20:00", "2026年11月29日 20:00:00"),
+    ("month", NOW - timedelta(days=30), "11月6日 20:00", "2026年11月6日 20:00:00"),
+    ("year", NOW - timedelta(days=365), "2025年12月6日", "2025年12月6日 20:00:00"),
     ("year-boundary", datetime(2025, 12, 31, 18, 5, tzinfo=UTC),
      "1月1日 02:05", "2026年1月1日 02:05:00"),
     ("previous-year", datetime(2025, 12, 31, 12, 34, 56, tzinfo=UTC),
      "2025年12月31日", "2025年12月31日 20:34:56"),
     ("future", NOW + timedelta(hours=1), "1小时后", "2026年12月6日 21:00:00"),
+    ("future-seconds", NOW + timedelta(seconds=20), "刚刚", "2026年12月6日 20:00:20"),
+    ("future-minute", NOW + timedelta(minutes=1), "1分钟后", "2026年12月6日 20:01:00"),
+    ("future-day", NOW + timedelta(hours=27), "1天后", "2026年12月7日 23:00:00"),
+    ("future-week", NOW + timedelta(days=7), "12月13日 20:00", "2026年12月13日 20:00:00"),
+    ("future-month", NOW + timedelta(days=30), "2027年1月5日", "2027年1月5日 20:00:00"),
+    ("future-year", NOW + timedelta(days=365), "2027年12月6日", "2027年12月6日 20:00:00"),
     ("unknown", None, "时间未知", "时间未知"),
+]
+# Shift the clock around a real published RSS timestamp, retaining millisecond
+# precision at each boundary even though RSS pubDate itself has whole seconds.
+TIME_BOUNDARIES = [
+    (0, "刚刚"), (1, "刚刚"), (1000, "刚刚"), (59_999, "刚刚"),
+    (60_000, "1分钟{suffix}"), (60_001, "1分钟{suffix}"),
+    (119_999, "1分钟{suffix}"), (120_000, "2分钟{suffix}"),
+    (3_599_999, "59分钟{suffix}"),
+    (3_600_000, "1小时{suffix}"), (3_600_001, "1小时{suffix}"),
+    (86_399_999, "23小时{suffix}"),
+    (86_400_000, "1天{suffix}"), (86_400_001, "1天{suffix}"),
+    (604_799_999, "6天{suffix}"),
+    (604_800_000, "12月6日 20:00"), (604_800_001, "12月6日 20:00"),
 ]
 BODY = """
 <p>正文：<a href="https://t.co/fixture">X 帖链接</a>，
@@ -187,14 +209,74 @@ def assert_dates(page, width):
             expect(date).to_have_attribute(
                 "datetime", published.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
             )
+        else:
+            expect(date).to_have_attribute("datetime", "")
+            assert date.get_attribute("title") is None
         entry.click()
         expect(page.locator("#article-date")).to_have_text(exact)
+        expect(page.locator("#article-date")).to_have_attribute("title", exact)
         expect(page.locator("#article-date")).to_have_attribute(
             "datetime", date.get_attribute("datetime"),
         )
         if width < 1024:
             page.locator("#back-to-list").click()
             expect(page.locator("#timeline-view")).to_be_visible()
+
+
+def assert_time_boundaries(page):
+    from playwright.sync_api import expect
+
+    refresh = page.locator("#refresh")
+    date = row(page, "links").locator("time")
+    results = []
+    for direction, suffix in ((1, "前"), (-1, "后")):
+        for age_ms, label in TIME_BOUNDARIES:
+            page.clock.set_fixed_time(NOW + timedelta(milliseconds=direction * age_ms))
+            refresh.click()
+            expect(refresh).to_be_enabled()
+            expected = label.format(suffix=suffix)
+            expect(date).to_have_text(expected)
+            expect(date).to_have_attribute("title", "2026年12月6日 20:00:00")
+            expect(date).to_have_attribute("datetime", "2026-12-06T12:00:00.000Z")
+            results.append({"age_ms": direction * age_ms, "label": expected})
+    page.clock.set_fixed_time(NOW)
+    refresh.click()
+    expect(refresh).to_be_enabled()
+    return results
+
+
+def assert_invalid_date(page, width):
+    from playwright.sync_api import expect
+
+    def malformed_date(route):
+        response = route.fetch()
+        feed = ET.fromstring(response.body())
+        for item in feed.findall("channel/item"):
+            if item.findtext("guid") == "links":
+                item.find("pubDate").text = "not-a-date"
+        route.fulfill(response=response, body=ET.tostring(feed))
+
+    # Corrupt only this browser response: stored dates and other entries stay valid.
+    pattern = "**/feeds/reader-fixes.xml"
+    page.route(pattern, malformed_date)
+    try:
+        page.locator("#refresh").click()
+        expect(page.locator("#refresh")).to_be_enabled()
+        entry = row(page, "links")
+        expect(entry.locator("time")).to_have_text("时间未知")
+        expect(entry.locator("time")).to_have_attribute("title", "时间未知")
+        expect(entry.locator("time")).to_have_attribute("datetime", "")
+        entry.click()
+        expect(page.locator("#article-date")).to_have_text("时间未知")
+        expect(page.locator("#article-date")).to_have_attribute("title", "时间未知")
+        expect(page.locator("#article-date")).to_have_attribute("datetime", "")
+        if width < 1024:
+            page.locator("#back-to-list").click()
+            expect(page.locator("#timeline-view")).to_be_visible()
+    finally:
+        page.unroute(pattern, malformed_date)
+        page.locator("#refresh").click()
+        expect(page.locator("#refresh")).to_be_enabled()
 
 
 def assert_links(page, context, ingested=False):
@@ -302,6 +384,8 @@ def check_browser(base, artifacts):
                 expect(page.locator(".entry")).to_have_count(len(DATES) + 4)
                 layout = assert_layout(page)
                 assert_dates(page, width)
+                boundaries = assert_time_boundaries(page)
+                assert_invalid_date(page, width)
                 # Date checks may leave the sidebar scrolled; restore it for evidence.
                 page.locator("#timeline-scroll").evaluate("el => el.scrollTop = 0")
                 page.evaluate("window.scrollTo(0, 0)")
@@ -334,6 +418,7 @@ def check_browser(base, artifacts):
                 results.append({
                     "width": width, "color": color, "layout": layout,
                     "date_samples": len(DATES), "links": links, "pwa": pwa,
+                    "time_boundaries": boundaries, "invalid_date": "passed",
                     "console_errors": errors,
                 })
                 context.close()

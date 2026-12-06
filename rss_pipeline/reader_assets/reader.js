@@ -182,13 +182,14 @@ function getExcerpt(markup) {
 function relativeTime(value) {
   const timestamp = Date.parse(value);
   if (!Number.isFinite(timestamp)) return "时间未知";
-  const delta = timestamp - Date.now();
+  // Normalize once: the difference, thresholds and divisors below are seconds.
+  const delta = (timestamp - Date.now()) / 1000;
   const abs = Math.abs(delta);
-  if (abs < 60_000) return "刚刚";
+  if (abs < 60) return "刚刚";
   const suffix = delta > 0 ? "后" : "前";
-  if (abs < 3_600_000) return Math.floor(abs / 60_000) + "分钟" + suffix;
-  if (abs < 86_400_000) return Math.floor(abs / 3_600_000) + "小时" + suffix;
-  if (abs < 604_800_000) return Math.floor(abs / 86_400_000) + "天" + suffix;
+  if (abs < 3600) return Math.floor(abs / 60) + "分钟" + suffix;
+  if (abs < 86400) return Math.floor(abs / 3600) + "小时" + suffix;
+  if (abs < 604800) return Math.floor(abs / 86400) + "天" + suffix;
   const date = new Date(timestamp);
   const day = (date.getMonth() + 1) + "月" + date.getDate() + "日";
   return date.getFullYear() === new Date().getFullYear()
@@ -592,7 +593,7 @@ window.addEventListener("storage", (event) => {
 });
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.1", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.2", { scope: "/reader" }).catch(() => {}));
 }
 
 syncViews();
