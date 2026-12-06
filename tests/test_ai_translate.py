@@ -119,7 +119,8 @@ def test_translate_schema_defaults_and_provider_references():
 def test_modes_preserve_html_links_images_and_code(mode):
     body = (
         '<section>\n<p>Read <a href="https://example.net/?a=1&amp;b=2" title="Guide">'
-        'the guide</a>.<br><img src="https://example.net/a.png" alt="chart"></p>\n'
+        'the guide</a>.<br><img src="https://example.net/a.png" alt="chart" '
+        'width="1200" height="800"></p>\n'
         '<pre><code>print("keep &lt;code&gt;")\n# Read the guide</code></pre></section>'
     )
     item = article(body)
@@ -337,6 +338,12 @@ def test_responses_incomplete_translation_fails(tmp_path, sdk, field):
         (
             "<p>Read the guide.</p><pre><code>let x = 1</code></pre>",
             "<p>阅读指南。</p><pre><code>let x = 2</code></pre>",
+        ),
+        (
+            '<p>Read the guide.</p><img src="https://example.net/a.png" '
+            'width="1200" height="800">',
+            '<p>阅读指南。</p><img src="https://example.net/a.png" '
+            'width="1200" height="900">',
         ),
     ],
 )
