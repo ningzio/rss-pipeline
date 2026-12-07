@@ -7,6 +7,11 @@ const ALLOWED_TAGS = new Set([
   "thead", "tr", "u", "ul", "var", "video",
 ]);
 const DROP_CONTENT = new Set(["iframe", "object", "script", "style", "svg", "template"]);
+const STRUCTURAL_CLASSES = {
+  div: new Set(["rsshub-quote", "rsshub-reply-context", "quote", "quoted"]),
+  blockquote: new Set(["rsshub-quote"]),
+  p: new Set(["rsshub-quote-author", "image-caption"]),
+};
 const FULL_IMAGE_ATTRIBUTES = [
   "data-orig-file", "data-original", "data-full-url", "data-full-src", "data-full",
   "data-zoom-image",
@@ -224,6 +229,9 @@ function copySafeNode(node, outputDocument, base, linkify = true) {
     return fragment;
   }
   const safe = outputDocument.createElement(tag);
+  for (const name of node.classList) {
+    if (STRUCTURAL_CLASSES[tag]?.has(name)) safe.classList.add(name);
+  }
   for (const attr of node.attributes) {
     const value = allowAttribute(attr.name.toLowerCase(), attr.value, base);
     if (value !== null) safe.setAttribute(attr.name.toLowerCase(), value);
@@ -948,7 +956,7 @@ $("feed-filters").addEventListener("scroll", updateFilterOverflow, { passive: tr
 new ResizeObserver(updateFilterOverflow).observe($("feed-filters"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.8", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.9", { scope: "/reader" }).catch(() => {}));
 }
 
 syncViews();

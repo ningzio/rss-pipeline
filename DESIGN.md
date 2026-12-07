@@ -353,7 +353,7 @@ Article media keep natural aspect ratios, full color, and a width bounded by the
 
 ### Technical content
 
-Code uses shelf paper, square edges, 22px padding on desktop and 18px on phones, and a scrollable monospace block. Inline code uses the same paper role. Tables retain row rules, shelf-paper headers, tabular numerals, and local horizontal scrolling. Quotations use accent text with horizontal rules and generous vertical padding. These structures stay within the reading measure.
+Code uses shelf paper, square edges, 22px padding on desktop and 18px on phones, and a scrollable monospace block. Inline code uses the same paper role. Tables retain row rules, shelf-paper headers, tabular numerals, and local horizontal scrolling. Pull quotations use accent text with horizontal rules and generous vertical padding. Embedded RSSHub posts and reply context use square quotation cards with shelf paper, a strong fine border, ink text at 94% of the surrounding prose, and 20px × 24px padding. Their author line uses quiet semibold sans text; an X quote's author links to the quoted status instead of repeating its URL in a footer. These structures stay within the reading measure in both system themes.
 
 ## Do's and Don'ts
 

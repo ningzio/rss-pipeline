@@ -23,6 +23,7 @@ from .image_sources import (
     safe_image_url,
 )
 from .publication import shift_publication
+from .rsshub_html import STRUCTURAL_CLASSES, normalize_rsshub_quotes
 
 TAGS = {
     "a",
@@ -146,7 +147,7 @@ class ParsedFeed:
     title: str | None
 
 
-def clean_html(value: str, base: str) -> str:
+def _sanitize_html(value: str, base: str, *, keep_classes: bool = True) -> str:
     return nh3.clean(
         value,
         tags=TAGS,
@@ -158,10 +159,15 @@ def clean_html(value: str, base: str) -> str:
             "source": {"src", "type"},
         },
         set_tag_attribute_values={"video": {"controls": "", "preload": "none"}},
+        allowed_classes=STRUCTURAL_CLASSES if keep_classes else {},
         attribute_filter=lambda tag, attr, value: _html_attribute(tag, attr, value, base),
         url_schemes={"http", "https", "mailto"},
         url_relative=lambda value: urljoin(base, value),
     )
+
+
+def clean_html(value: str, base: str) -> str:
+    return normalize_rsshub_quotes(_sanitize_html(value, base))
 
 
 class _TextExtractor(HTMLParser):
@@ -287,7 +293,12 @@ def parse_source_feed(body: bytes, source: SourceConfig, url: str) -> ParsedFeed
             summary,
         )
         # A correction must not create new GUIDs for entries without an ID/link.
-        identity = entry.get("id") or link or f"{title}\0{original_published}\0{summary}"
+        identity = entry.get("id") or link
+        if not identity:
+            # Keep the pre-structure-cleanup identity for sources without IDs or
+            # links: fixing their presentation must not republish old entries.
+            identity_summary = _sanitize_html(entry_summary, url, keep_classes=False)
+            identity = f"{title}\0{original_published}\0{identity_summary}"
         guid = hashlib.sha256(f"{source.key}\0{identity}".encode()).hexdigest()
         content = clean_html(content, link or url)
         items.append(

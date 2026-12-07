@@ -29,6 +29,7 @@ from .config_secrets import SecretStore, resolve_secret
 from .items import Artifact, Item, plain_text, xml_text
 from .network import Fetcher, PublicFetcher, public_connector
 from .poller import Poller
+from .rsshub_html import normalize_rsshub_quotes
 from .scheduler import TimingWheel
 from .store import Database, FeedEntry, Store
 
@@ -76,7 +77,9 @@ def _merge_content(item: Item) -> str:
     body = item.body
     if lead and (plain_text(body) or re.search(r"<img\b", body, re.IGNORECASE)):
         body = _render_label("原文") + body
-    return "<hr>".join(block for block in [*lead, body, *trail] if block)
+    # Recover identifiable pre-fix X quotes in stored bodies and translation
+    # artifacts as well, without rewriting the database or calling AI again.
+    return normalize_rsshub_quotes("<hr>".join(block for block in [*lead, body, *trail] if block))
 
 
 _RELEASE_NOTES_TITLE = re.compile(r"^Release notes from\s+(.+)$")
@@ -146,9 +149,9 @@ def _render_feed(workflow: WorkflowConfig, url: str, entries: list[FeedEntry]) -
             description = content = _merge_content(item)
         else:
             # Historical items may already contain inline AI blocks. Preserve
-            # their exact output semantics without parsing or rewriting them.
+            # that presentation, repairing only identifiable RSSHub quotations.
             description = plain_text(item.summary or item.content)
-            content = item.content
+            content = normalize_rsshub_quotes(item.content)
         ET.SubElement(element, "description").text = xml_text(description)
         ET.SubElement(element, f"{{{CONTENT_NS}}}encoded").text = xml_text(content)
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
