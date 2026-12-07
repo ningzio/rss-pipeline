@@ -1,4 +1,4 @@
-import { createReaderChrome } from "./reader-chrome.js?v=20261207.12";
+import { createReaderChrome } from "./reader-chrome.js?v=20261207.13";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
@@ -56,6 +56,7 @@ const state = {
   listScrollY: 0,
   baseSnapshot: null,
   exitPending: false,
+  pendingSelection: null,
   restorePending: true,
   filtersOpen: false,
 };
@@ -90,17 +91,32 @@ function syncShell() {
     panel.removeAttribute("role");
     panel.removeAttribute("aria-modal");
   }
-  for (const node of [$("timeline-view"), $("view-bottom"), document.querySelector(".rail"), $("toggle-workflows")]) node.inert = overlay;
+  for (const node of [$("timeline-view"), $("view-bottom"), document.querySelector(".rail"), $("toggle-workflows")]) {
+    node.inert = overlay || (state.readerOpen && node === $("timeline-view"));
+  }
+  $("reader-layer").inert = overlay;
+  $("reader-expand-sources").setAttribute("aria-expanded", String(wide.matches ? !sidebarCollapsed : overlay));
 }
 
-function selectView(view) {
+function selectList(view, source, resetSources = false) {
+  if (state.readerOpen) {
+    if (state.exitPending) return;
+    state.pendingSelection = { view, source, resetSources };
+    if (state.filtersOpen) syncSourceDrawer(false);
+    closeReader();
+    return;
+  }
   state.activeView = normalizeView(view);
-  state.activeSource = "*";
+  state.activeSource = source;
   $("reader-notice").hidden = true;
   renderTimeline();
   $("timeline-scroll").scrollTop = 0;
-  $("feed-filters").scrollTop = 0;
-  history.replaceState({ readerVersion: 2, list: snapshotList() }, "");
+  if (resetSources) $("feed-filters").scrollTop = 0;
+  history.replaceState({ ...history.state, readerVersion: 2, list: snapshotList() }, "");
+}
+
+function selectView(view) {
+  selectList(view, "*", true);
 }
 
 function syncSourceDrawer(open) {
@@ -109,17 +125,19 @@ function syncSourceDrawer(open) {
   syncShell();
   if (!changed) return;
   if (open) $("feed-filters").querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
-  else (desktop.matches ? $("expand-sources") : $("toggle-workflows")).focus({ preventScroll: true });
+  else (state.readerOpen ? $("reader-expand-sources") : desktop.matches ? $("expand-sources") : $("toggle-workflows")).focus({ preventScroll: true });
 }
 
 function openSources() {
-  if (state.filtersOpen || state.readerOpen) return;
-  history.pushState({ ...history.state, drawer: true }, "");
+  if (state.filtersOpen || (state.readerOpen && !desktop.matches)) return;
+  // The desktop reader already owns a history entry. Its temporary source
+  // drawer closes locally so selecting a source needs just one history back.
+  if (!state.readerOpen) history.pushState({ ...history.state, drawer: true }, "");
   syncSourceDrawer(true);
 }
 
 function closeSources() {
-  if (history.state?.drawer) history.back();
+  if (!state.readerOpen && history.state?.drawer) history.back();
   else syncSourceDrawer(false);
 }
 
@@ -136,7 +154,7 @@ function collapseSources() {
   sidebarCollapsed = true;
   persistSidebar();
   syncShell();
-  $("expand-sources").focus({ preventScroll: true });
+  (state.readerOpen ? $("reader-expand-sources") : $("expand-sources")).focus({ preventScroll: true });
 }
 
 function setSidebarWidth(width) {
@@ -928,9 +946,35 @@ function lockShell() {
   state.listScrollY = window.scrollY;
   document.body.style.top = -state.listScrollY + "px";
   document.body.classList.add("reading-active");
-  $("shell-root").inert = true;
-  $("reader-layer").showModal();
+  syncReaderPresentation();
   moveUndoToast();
+}
+
+function syncReaderPresentation() {
+  syncShell();
+  if (!state.readerOpen) return;
+  const layer = $("reader-layer");
+  const modal = !desktop.matches;
+  const top = $("article-view").scrollTop;
+  const focus = layer.contains(document.activeElement) ? document.activeElement : null;
+  $("shell-root").inert = modal;
+  layer.setAttribute("aria-modal", String(modal));
+  if (!layer.open || layer.matches(":modal") !== modal) {
+    const viewer = $("image-lightbox");
+    const viewerOpen = viewer.open;
+    const viewerFocus = viewer.contains(document.activeElement) ? document.activeElement : $("lightbox-close");
+    // Reopen the gallery last so it stays above a newly modal mobile reader.
+    if (viewerOpen) viewer.close();
+    if (layer.open) layer.close();
+    if (modal) layer.showModal();
+    else layer.show();
+    if (viewerOpen) {
+      viewer.showModal();
+      viewerFocus.focus({ preventScroll: true });
+    }
+    $("article-view").scrollTop = top;
+    if (!viewerOpen) focus?.focus({ preventScroll: true });
+  }
 }
 
 function moveUndoToast() {
@@ -1018,6 +1062,8 @@ function restoreList(snapshot) {
 
 function showTimeline() {
   const wasOpen = state.readerOpen;
+  const selection = state.pendingSelection;
+  state.pendingSelection = null;
   disposeLightbox();
   state.activeArticle = null;
   state.readerOpen = false;
@@ -1030,13 +1076,20 @@ function showTimeline() {
   chrome.stop();
   moveUndoToast();
   document.title = "阅读 · RSS Pipeline";
+  syncShell();
   if (wasOpen) {
     restoreList(state.baseSnapshot);
     (entryRow(state.baseSnapshot?.focusKey) || $("timeline-heading")).focus({ preventScroll: true });
     history.replaceState({ readerVersion: 2, list: state.baseSnapshot || snapshotList() }, "");
   }
-  syncShell();
   updateReadState();
+  if (selection) {
+    selectList(selection.view, selection.source, selection.resetSources);
+    const target = selection.resetSources
+      ? $("view-rail").querySelector('[data-view="' + state.activeView + '"]')
+      : Array.from($("feed-filters").children).find((node) => node.dataset.source === state.activeSource);
+    target?.focus({ preventScroll: true });
+  }
 }
 
 function ensureReaderHistory() {
@@ -1221,11 +1274,7 @@ async function refreshFeeds() {
 $("feed-filters").addEventListener("click", (event) => {
   const button = event.target.closest("[data-source]");
   if (!button) return;
-  state.activeSource = button.dataset.source;
-  $("reader-notice").hidden = true;
-  renderTimeline();
-  $("timeline-scroll").scrollTop = 0;
-  history.replaceState({ ...history.state, readerVersion: 2, list: snapshotList() }, "");
+  selectList(state.activeView, button.dataset.source);
   if (state.filtersOpen) closeSources();
 });
 for (const nav of [$("view-rail"), $("view-bottom")]) nav.addEventListener("click", (event) => {
@@ -1254,7 +1303,7 @@ $("back-to-list").addEventListener("click", closeReader);
 $("close-reader").addEventListener("click", closeReader);
 $("reader-layer").addEventListener("cancel", (event) => { event.preventDefault(); closeReader(); });
 $("reader-layer").addEventListener("keydown", (event) => {
-  if (event.key !== "Tab") return;
+  if (event.key !== "Tab" || desktop.matches) return;
   const targets = Array.from($("reader-layer").querySelectorAll("button, a[href], [tabindex='0']"))
     .filter((node) => !node.disabled && !node.closest("[inert]") && node.getClientRects().length
       && getComputedStyle(node).visibility !== "hidden");
@@ -1267,6 +1316,7 @@ $("reader-layer").addEventListener("keydown", (event) => {
 });
 $("toggle-workflows").addEventListener("click", openSources);
 $("expand-sources").addEventListener("click", expandSources);
+$("reader-expand-sources").addEventListener("click", expandSources);
 $("collapse-sources").addEventListener("click", collapseSources);
 $("source-scrim").addEventListener("click", closeSources);
 $("retry-entry").addEventListener("click", refreshFeeds);
@@ -1348,7 +1398,13 @@ $("share-article").addEventListener("click", shareArticle);
 $("previous-article").addEventListener("click", () => switchArticle(-1));
 $("next-article").addEventListener("click", () => switchArticle(1));
 document.addEventListener("keydown", (event) => {
-  if ($("image-lightbox").open || !desktop.matches || !state.activeArticle || event.defaultPrevented
+  if (event.key === "Escape" && desktop.matches && state.readerOpen
+      && !state.filtersOpen && !$("image-lightbox").open && !event.defaultPrevented) {
+    event.preventDefault();
+    closeReader();
+    return;
+  }
+  if ($("image-lightbox").open || state.filtersOpen || !desktop.matches || !state.activeArticle || event.defaultPrevented
       || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
       || event.target.closest("input, textarea, select, [contenteditable], [role='textbox']")) return;
   const offset = event.key === "j" ? 1 : event.key === "k" ? -1 : 0;
@@ -1357,8 +1413,14 @@ document.addEventListener("keydown", (event) => {
     switchArticle(offset, true);
   }
 });
-desktop.addEventListener("change", syncShell);
-wide.addEventListener("change", syncShell);
+desktop.addEventListener("change", () => {
+  if (state.readerOpen && state.filtersOpen) syncSourceDrawer(false);
+  syncReaderPresentation();
+});
+wide.addEventListener("change", () => {
+  if (state.readerOpen && state.filtersOpen) syncSourceDrawer(false);
+  syncReaderPresentation();
+});
 $("article-view").addEventListener("scroll", saveReadingPosition, { passive: true });
 window.addEventListener("pagehide", saveReadingPosition);
 window.addEventListener("popstate", routeFromHash);
@@ -1379,7 +1441,7 @@ new ResizeObserver(() => {
 }).observe($("read-undo-toast"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.12", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.13", { scope: "/reader" }).catch(() => {}));
 }
 
 initializeShell();

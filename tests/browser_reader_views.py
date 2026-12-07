@@ -148,7 +148,8 @@ def walk(page, context, base, out, width, theme):
     row.click()
     wait_reader(page)
     assert page.evaluate("navigation.currentEntry.index") == length + 1
-    assert page.evaluate("document.getElementById('shell-root').inert")
+    assert page.evaluate("document.getElementById('shell-root').inert") == (width < 768)
+    assert page.locator("#reader-layer").evaluate("e => e.matches(':modal')") == (width < 768)
     expect(page.locator("#article-title")).to_be_focused()
     assert page.locator(".reader-article").bounding_box()["width"] == (660 if width == 1440 else 338)
     assert page.evaluate("decodeURIComponent(location.hash.slice(7))") == key
@@ -252,6 +253,203 @@ def walk(page, context, base, out, width, theme):
     no_overflow(page)
     return {"min_text_contrast": min(color["ratio"] for color in colors), "all_workflows_reachable": len(all_keys), "history_refresh_focus_scroll": True,
             "gallery_and_fallback": True, "source_resize_and_empty": True}
+
+
+def dock_geometry(page, left):
+    boxes = {}
+    for selector in ("#reader-layer", ".reader-article", "#reader-dock"):
+        boxes[selector] = page.locator(selector).bounding_box()
+    panel = boxes["#reader-layer"]
+    assert abs(panel["x"] - left) < 1, boxes
+    assert abs(panel["width"] - (page.viewport_size["width"] - left)) < 1, boxes
+    assert panel["y"] == 0 and panel["height"] == page.viewport_size["height"], boxes
+    center = panel["x"] + panel["width"] / 2
+    for selector in (".reader-article", "#reader-dock"):
+        box = boxes[selector]
+        assert abs(box["x"] + box["width"] / 2 - center) < 1, boxes
+    assert not page.locator("#reader-layer").evaluate("e => e.matches(':modal')")
+    assert not page.locator("#shell-root").evaluate("e => e.inert")
+    assert page.locator("#timeline-view").evaluate("e => e.inert")
+    assert not page.locator(".rail").evaluate("e => e.inert")
+    no_overflow(page)
+    return boxes
+
+
+def docked_reader(page, base, out, theme):
+    """Desktop docking and list/navigation semantics use real pointer/key events."""
+    label = f"1440-{theme}"
+    load(page, base)
+    source(page, "小众软件")
+    row = page.locator(".entry").nth(8)
+    row.scroll_into_view_if_needed()
+    key = row.get_attribute("data-entry")
+    list_top = page.locator("#timeline-scroll").evaluate("e => e.scrollTop")
+    assert list_top > 0
+    row.click()
+    wait_reader(page)
+    page.evaluate("document.fonts.ready")
+    geometry = dock_geometry(page, 328)
+    assert geometry[".reader-article"]["width"] == 660
+    assert geometry["#reader-layer"]["x"] == page.locator("#workflow-navigation").evaluate("e => e.getBoundingClientRect().right")
+    capture(page, out, label, "docked-reader")
+
+    # The source edge remains draggable without closing or resetting the article.
+    resizer = page.locator("#source-resizer")
+    box = resizer.bounding_box()
+    page.mouse.move(box["x"] + 2, box["y"] + 100)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 74, box["y"] + 100)
+    page.mouse.up()
+    expect(resizer).to_have_attribute("aria-valuenow", "320")
+    dock_geometry(page, 400)
+    page.locator("#collapse-sources").click()
+    expect(page.locator("#workflow-navigation")).to_be_hidden()
+    dock_geometry(page, 80)
+    capture(page, out, label, "docked-collapsed")
+    page.locator("#reader-expand-sources").click()
+    expect(page.locator("#workflow-navigation")).to_be_visible()
+    dock_geometry(page, 400)
+    resizer.focus()
+    page.keyboard.press("Home")
+    for _ in range(6):
+        page.keyboard.press("ArrowRight")
+    expect(resizer).to_have_attribute("aria-valuenow", "248")
+    dock_geometry(page, 328)
+
+    # Desktop keyboard navigation can reach the still-interactive navigation.
+    page.locator("#close-reader").focus()
+    page.locator("#original-link").focus()
+    for _ in range(25):
+        page.keyboard.press("Tab")
+        if page.locator("#shell-root").evaluate("e => e.contains(document.activeElement)"):
+            break
+    else:
+        raise AssertionError("Desktop reader traps keyboard focus away from navigation")
+    assert not page.locator("#timeline-view").evaluate("e => e.contains(document.activeElement)")
+
+    for method in ("close", "escape", "back"):
+        if method == "close":
+            page.locator("#close-reader").click()
+        elif method == "escape":
+            page.keyboard.press("Escape")
+        else:
+            page.go_back()
+        expect(page.locator("#reader-layer")).not_to_be_visible()
+        assert not page.evaluate("location.hash")
+        expect(page.locator("#timeline-scroll")).to_have_js_property("scrollTop", list_top)
+        expect(page.locator(".entry").nth(8)).to_have_class(re.compile(r"\bread\b"))
+        assert page.locator(".entry").nth(8).get_attribute("data-entry") == key
+        assert page.evaluate("document.activeElement.dataset.entry") == key
+        if method != "back":
+            page.locator(".entry").nth(8).click()
+            wait_reader(page)
+
+    # A source or view change exits reading and displays the requested new list.
+    page.locator(".entry").nth(8).click()
+    wait_reader(page)
+    source(page, "Solidot 奇客")
+    expect(page.locator("#reader-layer")).not_to_be_visible()
+    expect(page.locator(".entry")).to_have_count(2)
+    expect(page.locator("#list-title")).to_have_text("Solidot 奇客")
+    assert not page.evaluate("location.hash")
+    page.locator(".entry").first.click()
+    wait_reader(page)
+    view(page, "social")
+    expect(page.locator("#reader-layer")).not_to_be_visible()
+    expect(page.locator("#list-title")).to_have_text("全部社媒")
+    assert not page.evaluate("location.hash")
+    view(page, "article")
+    source(page, "小众软件")
+    expect(page.locator(".entry").nth(8)).to_have_class(re.compile(r"\bread\b"))
+
+    # Reopening the reader across modal breakpoints must keep the gallery on top.
+    page.locator(".entry").filter(has_text="多图阅读验证").click()
+    wait_reader(page)
+    page.locator("#article-content img").first.click()
+    expect(page.locator("#image-lightbox")).to_be_visible()
+    expect(page.locator("#lightbox-position")).to_have_text("1 / 3")
+    page.wait_for_function("history.state.readTop === document.getElementById('article-view').scrollTop")
+    gallery_snapshot = page.evaluate("""() => ({hash: location.hash,
+      index: navigation.currentEntry.index, state: history.state,
+      readTop: document.getElementById('article-view').scrollTop})""")
+    for width, height in ((390, 844), (1440, 1000)):
+        page.set_viewport_size({"width":width,"height":height})
+        expect(page.locator("#image-lightbox")).to_be_visible()
+        expect(page.locator("#lightbox-position")).to_have_text("1 / 3")
+        expect(page.locator("#reader-layer")).to_have_attribute("aria-modal", str(width < 768).lower())
+        assert page.locator("#image-lightbox").evaluate("e => e.matches(':modal') && e.contains(document.activeElement)")
+        assert page.locator("#lightbox-next").evaluate("""e => {
+          const box = e.getBoundingClientRect();
+          return e.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+        }""")
+        assert page.evaluate("""() => ({hash: location.hash,
+          index: navigation.currentEntry.index, state: history.state,
+          readTop: document.getElementById('article-view').scrollTop})""") == gallery_snapshot
+    capture(page, out, label, "gallery-after-responsive-reader")
+    page.locator("#lightbox-next").click()
+    expect(page.locator("#lightbox-position")).to_have_text("2 / 3")
+    page.keyboard.press("Escape")
+    expect(page.locator("#image-lightbox")).not_to_be_visible()
+    wait_reader(page)
+    expect(page.locator("#article-view")).to_have_js_property("scrollTop", gallery_snapshot["readTop"])
+    page.keyboard.press("Escape")
+    expect(page.locator("#reader-layer")).not_to_be_visible()
+
+    # The 768px shell breakpoint is also the modal/docked-reader breakpoint.
+    page.locator(".entry").nth(8).click()
+    wait_reader(page)
+    widths = {}
+    for width in (767, 768, 1199, 1200, 390, 1440):
+        height = 844 if width < 768 else 1000
+        page.set_viewport_size({"width":width,"height":height})
+        wait_reader(page)
+        panel = page.locator("#reader-layer")
+        expect(panel).to_have_attribute("aria-modal", str(width < 768).lower())
+        assert panel.evaluate("e => e.matches(':modal')") == (width < 768)
+        if width < 768:
+            box = panel.bounding_box()
+            assert box["x"] == 0 and box["width"] == width, box
+            assert page.locator("#shell-root").evaluate("e => e.inert")
+            expect(page.locator("#reader-expand-sources")).to_be_hidden()
+            widths[str(width)] = box
+        else:
+            widths[str(width)] = dock_geometry(page, 328 if width >= 1200 else 80)
+        assert page.evaluate("decodeURIComponent(location.hash.slice(7))") == key
+    page.set_viewport_size({"width":768,"height":1000})
+    page.locator("#reader-expand-sources").click()
+    expect(page.locator("#workflow-navigation")).to_have_attribute("aria-modal", "true")
+    expect(page.locator("#source-scrim")).to_be_visible()
+    title = page.locator("#article-title").text_content()
+    drawer_hash = page.evaluate("location.hash")
+    for shortcut in ("j", "k"):
+        page.keyboard.press(shortcut)
+        expect(page.locator("#article-title")).to_have_text(title)
+        assert page.evaluate("location.hash") == drawer_hash
+    page.keyboard.press("Escape")
+    expect(page.locator("#source-scrim")).to_be_hidden()
+    wait_reader(page)
+    page.locator("#reader-expand-sources").click()
+    expect(page.locator("#source-scrim")).to_be_visible()
+    page.set_viewport_size({"width":1200,"height":1000})
+    expect(page.locator("#source-scrim")).to_be_hidden()
+    expect(page.locator("#workflow-navigation")).to_be_visible()
+    page.locator("#collapse-sources").click()
+    expect(page.locator("#workflow-navigation")).to_be_hidden()
+    page.set_viewport_size({"width":1199,"height":1000})
+    expect(page.locator("#source-scrim")).to_be_hidden()
+    expect(page.locator("#workflow-navigation")).to_be_hidden()
+    dock_geometry(page, 80)
+    page.locator("#reader-expand-sources").click()
+    source(page, "Solidot 奇客")
+    expect(page.locator("#reader-layer")).not_to_be_visible()
+    expect(page.locator("#source-scrim")).to_be_hidden()
+    expect(page.locator(".entry")).to_have_count(2)
+    assert not page.evaluate("location.hash")
+    return {"geometry": geometry, "source_drag_collapse_expand": True,
+            "keyboard_navigation": True, "source_and_view_exit": True,
+            "close_escape_back_scroll_read_focus": True, "responsive_reader": widths,
+            "tablet_source_drawer_exit": True, "drawer_shortcuts_and_breakpoint_reset": True,
+            "gallery_survives_modal_breakpoints": True}
 
 
 def read_undo_and_sync(context, base, out):
@@ -371,7 +569,9 @@ def supplemental(context, base, out):
     wait_reader(page)
     expect(page.locator("#article-title")).to_have_text("多图阅读验证：文章、图注与原图")
     assert json.loads(page.evaluate("decodeURIComponent(location.hash.slice(7))")) == ["articles-zh", "appinn-0"]
-    # Focus remains within the modal, including after the chrome hides.
+    # The mobile reader remains modal, including after the chrome hides.
+    page.set_viewport_size({"width":390,"height":844})
+    expect(page.locator("#reader-layer")).to_have_attribute("aria-modal", "true")
     page.locator("#original-link").focus()
     for _ in range(12):
         page.keyboard.press("Tab")
@@ -417,10 +617,10 @@ def supplemental(context, base, out):
     page.evaluate("navigator.serviceWorker.ready")
     page.wait_for_function("navigator.serviceWorker.controller !== null")
     cached = page.evaluate("""async () => {
-      const cache = await caches.open('rss-reader-shell-20261207.12');
+      const cache = await caches.open('rss-reader-shell-20261207.13');
       return (await cache.keys()).map(r => r.url);
     }""")
-    assert any("reader-chrome.js?v=20261207.12" in url for url in cached)
+    assert any("reader-chrome.js?v=20261207.13" in url for url in cached)
     context.set_offline(True)
     page.reload()
     expect(page.locator("#view-rail [data-view]")).to_have_count(5)
@@ -502,6 +702,13 @@ def main():
                             print(f"Testing {width}-{theme}", flush=True)
                             result["matrix"][f"{width}-{theme}"] = walk(page, context, base, out, width, theme)
                             context.close()
+                    result["docked_reader"] = {}
+                    for theme in ("light", "dark"):
+                        context = browser.new_context(viewport={"width":1440,"height":1000}, color_scheme=theme)
+                        page = context.new_page()
+                        page.on("pageerror", lambda error: errors.append(str(error)))
+                        result["docked_reader"][theme] = docked_reader(page, base, out, theme)
+                        context.close()
                     context = browser.new_context(viewport={"width":1440,"height":1000})
                     context.on("page", lambda page: page.on("pageerror", lambda error: errors.append(str(error))))
                     result["read_undo"] = read_undo_and_sync(context, base, out)

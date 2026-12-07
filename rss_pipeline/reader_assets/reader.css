@@ -1,4 +1,4 @@
-@import url("fonts.css?v=20261207.12");
+@import url("fonts.css?v=20261207.13");
 
 :root {
   --page:#f5f1e8;
@@ -1028,7 +1028,7 @@ time,.count {
 .lightbox-navigation { display: flex; gap: 12px; }
 
 
-/* Runtime shell: stable source identities, remembered sizing, and modal layers. */
+/* Runtime shell: stable source identities, remembered sizing, and reader layers. */
 :root { --source-width: 248px; --code: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 [hidden] { display: none !important; }
 button { text-align: start; }
@@ -1074,9 +1074,18 @@ body:not(.sources-collapsed) #expand-sources { display: none; }
 .entry-thumbnail { position: absolute; right: 12px; top: 58px; width: 96px; height: 72px; object-fit: cover; }
 .feed-status, .loading-state { padding: 16px 40px; margin: 0; font-size: 13px; line-height: 1.9; color: var(--muted); }
 .reading-active { position: fixed; width: 100%; }
-.reading-active #shell-root { pointer-events: none; }
 .reader-layer { width: 100%; max-width: none; height: 100dvh; max-height: none; border: 0; padding: 0; margin: 0; color: var(--ink); overflow: hidden; }
 .reader-layer::backdrop { background: var(--page); }
+.reader-expand-sources { display: none; }
+@media (min-width: 768px) {
+  .reader-layer { left: calc(80px + var(--source-width)); width: calc(100% - 80px - var(--source-width)); }
+  .sources-collapsed .reader-layer { left: 80px; width: calc(100% - 80px); }
+  .sources-collapsed .reader-expand-sources { display: inline-flex; position: absolute; top: 24px; left: 24px; z-index: 2; background: var(--page); }
+  .reading-active .source-resizer { z-index: 21; }
+  .reading-active.sources-open .source-scrim { z-index: 24; }
+  .reading-active.sources-open .sources { z-index: 25; }
+  .reader-layer > .read-undo-toast { position: absolute; }
+}
 .reader-scroller { min-width: 0; }
 .reader-close.icon { position: absolute; background: var(--page); }
 .reader-article { width: 660px; max-width: calc(100% - 108px); }
