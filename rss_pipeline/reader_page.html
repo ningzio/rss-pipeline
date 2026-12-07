@@ -88,13 +88,20 @@
             <span id="article-source" class="reading-source"></span>
             <time id="article-date"></time>
           </div>
-          <h1 id="article-title" tabindex="-1"></h1>
+          <div class="article-heading">
+            <h1 id="article-title" tabindex="-1"></h1>
+            <button id="share-article" class="icon-button share-button" type="button" hidden>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 12V2.5m-3.5 3.5L10 2.5 13.5 6M6 8H4.5v9h11V8H14"/></svg>
+              <span>分享</span>
+            </button>
+          </div>
           <div id="article-content" class="prose"></div>
           <p id="article-body-empty" class="body-empty" hidden></p>
         </article>
       </section>
     </main>
     <footer class="site-footer"><span>文章只从已发布的订阅读取</span></footer>
+    <div id="share-toast" class="share-toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
   </div>
   <dialog id="image-lightbox" class="image-lightbox" aria-label="图片查看器">
     <div class="lightbox-toolbar">

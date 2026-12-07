@@ -433,6 +433,185 @@ def check_sidebar_scroll(browser, base, artifacts):
             "last_workflow_reachable": True, "page_errors": errors}
 
 
+def check_article_sharing(browser, base, artifacts):
+    from playwright.sync_api import expect
+
+    results = []
+
+    def replace_original_link(route, url):
+        response = route.fetch()
+        route.fulfill(response=response, body=response.text().replace(
+            "https://fixtures.example.org/article-0", url.replace("&", "&amp;"),
+        ))
+
+    share_context = browser.new_context(
+        viewport={"width": 390, "height": 844}, has_touch=True,
+        service_workers="block",
+    )
+    share_page = share_context.new_page()
+    signed_url = "https://fixtures.example.org/article-0?signature=fixture%2Bvalue&source=rss#part"
+    share_page.route("**/feeds/reader-fixture.xml", lambda route: replace_original_link(
+        route, signed_url,
+    ))
+    share_errors = []
+    share_page.on("pageerror", lambda error: share_errors.append(str(error)))
+    share_page.add_init_script("""
+        window.readerShareCalls = [];
+        Object.defineProperty(Navigator.prototype, "share", {
+            configurable: true,
+            writable: true,
+            value: async data => {
+                window.readerShareActivation = navigator.userActivation.isActive;
+                window.readerShareCalls.push(data);
+            },
+        });
+    """)
+    share_page.goto(base + "/reader")
+    expect(share_page.locator(".entry").first).to_be_visible()
+    share_page.locator(".entry").first.click()
+    share_button = share_page.get_by_role("button", name="分享", exact=True)
+    expect(share_button).to_be_visible()
+    original_url = share_page.locator("#original-link").get_attribute("href")
+    assert original_url == signed_url
+    reader_url = share_page.url
+    unread_before_share = share_page.locator("#unread-summary").inner_text()
+    share_button.click()
+    expect(share_page.locator("#share-toast")).to_be_hidden()
+    share_data = share_page.evaluate("window.readerShareCalls[0]")
+    assert share_data == {
+        "title": share_page.locator("#article-title").inner_text(),
+        "url": original_url,
+    }, share_data
+    assert "#entry=" not in share_data["url"]
+    assert share_page.evaluate("window.readerShareActivation") is True
+    assert share_page.url == reader_url
+    expect(share_page.locator("#unread-summary")).to_have_text(unread_before_share)
+    assert share_button.bounding_box()["height"] >= 44
+    share_page.screenshot(path=str(artifacts / "reader-share-web-share.png"))
+    share_page.set_viewport_size({"width": 1440, "height": 1000})
+    share_button.click()
+    expect(share_button).to_be_enabled()
+    assert share_page.evaluate("window.readerShareCalls[1]") == share_data
+    share_page.screenshot(path=str(artifacts / "reader-share-desktop.png"))
+    # A pending share must keep its initial article and ignore duplicate clicks.
+    share_page.evaluate("""() => {
+        Navigator.prototype.share = data => {
+            window.readerShareCalls.push(data);
+            return new Promise(resolve => { window.readerResolveShare = resolve; });
+        };
+    }""")
+    share_button.click()
+    expect(share_button).to_be_disabled()
+    share_button.evaluate("button => button.click()")
+    assert share_page.evaluate("window.readerShareCalls.length") == 3
+    share_page.locator("#next-article").click()
+    share_page.evaluate("window.readerResolveShare()")
+    expect(share_button).to_be_enabled()
+    assert share_page.evaluate("window.readerShareCalls[2]") == share_data
+    share_page.evaluate("""() => {
+        Navigator.prototype.share = async data => { window.readerShareCalls.push(data); };
+    }""")
+    share_button.click()
+    assert share_page.evaluate("window.readerShareCalls[3]") == {
+        "title": share_page.locator("#article-title").inner_text(),
+        "url": share_page.locator("#original-link").get_attribute("href"),
+    }
+    assert share_page.evaluate("window.readerShareCalls[3].url") != signed_url
+    assert not share_errors, share_errors
+    # An item without a usable original URL must never share the reader URL.
+    share_page.route("**/feeds/reader-fixture.xml", lambda route: replace_original_link(
+        route, "javascript:alert(1)",
+    ))
+    share_page.reload()
+    share_page.locator("#previous-article").click()
+    expect(share_page.locator("#share-article")).to_be_hidden()
+    expect(share_page.locator("#original-link")).to_be_hidden()
+    results.append({"mode": "web-share", "url": share_data["url"]})
+    share_context.close()
+
+    fallback_context = browser.new_context(
+        viewport={"width": 1440, "height": 1000}, service_workers="block",
+        permissions=["clipboard-read", "clipboard-write"],
+    )
+    fallback_page = fallback_context.new_page()
+    fallback_page.route("**/feeds/reader-fixture.xml", lambda route: replace_original_link(
+        route, signed_url,
+    ))
+    fallback_errors = []
+    fallback_page.on("pageerror", lambda error: fallback_errors.append(str(error)))
+    fallback_page.add_init_script("""
+        window.readerNativeClipboard = navigator.clipboard;
+        Object.defineProperty(Navigator.prototype, "share", {
+            configurable: true,
+            writable: true,
+            value: undefined,
+        });
+        window.readerClipboard = "";
+        Object.defineProperty(Navigator.prototype, "clipboard", {
+            configurable: true,
+            writable: true,
+            value: {writeText: async value => { window.readerClipboard = value; }},
+        });
+    """)
+    fallback_page.goto(base + "/reader")
+    fallback_page.locator(".entry").first.click()
+    fallback_button = fallback_page.get_by_role("button", name="分享", exact=True)
+    original_url = fallback_page.locator("#original-link").get_attribute("href")
+    assert original_url == signed_url
+    fallback_button.click()
+    expect(fallback_page.locator("#share-toast")).to_have_text("链接已复制，可粘贴到 Karakeep")
+    assert fallback_page.evaluate("window.readerClipboard") == original_url
+    fallback_page.screenshot(path=str(artifacts / "reader-share-copy.png"), full_page=True)
+    results.append({"mode": "clipboard-fallback", "url": original_url,
+                    "toast": "链接已复制，可粘贴到 Karakeep"})
+    # Rejection and user cancellation both follow the requested copy fallback.
+    for error_name in ("NotAllowedError", "AbortError"):
+        fallback_page.evaluate("""name => {
+            window.readerClipboard = "";
+            Navigator.prototype.share = async () => { throw new DOMException("Fixture", name); };
+        }""", error_name)
+        fallback_button.click()
+        expect(fallback_page.locator("#share-toast")).to_be_visible()
+        expect(fallback_button).to_be_enabled()
+        assert fallback_page.evaluate("window.readerClipboard") == original_url
+        results.append({"mode": error_name, "copied": True})
+    # Exercise the real browser clipboard, not only the API recorder above.
+    fallback_page.evaluate("""() => {
+        Navigator.prototype.share = undefined;
+        Navigator.prototype.clipboard = window.readerNativeClipboard;
+    }""")
+    fallback_button.click()
+    expect(fallback_page.locator("#share-toast")).to_have_text("链接已复制，可粘贴到 Karakeep")
+    assert fallback_page.evaluate("navigator.clipboard.readText()") == original_url
+    fallback_page.set_viewport_size({"width": 390, "height": 844})
+    fallback_button.click()
+    expect(fallback_page.locator("#share-toast")).to_have_text("链接已复制，可粘贴到 Karakeep")
+    assert fallback_page.evaluate("navigator.clipboard.readText()") == original_url
+    fallback_page.screenshot(path=str(artifacts / "reader-share-mobile-copy.png"))
+    for clipboard in ("missing", "rejected"):
+        fallback_page.evaluate("""mode => {
+            Navigator.prototype.clipboard = mode === "missing" ? undefined : {
+                writeText: async () => { throw new DOMException("Fixture", "NotAllowedError"); },
+            };
+        }""", clipboard)
+        fallback_button.click()
+        expect(fallback_page.locator("#share-toast")).to_have_text("链接已复制，可粘贴到 Karakeep")
+        expect(fallback_button).to_be_focused()
+        assert fallback_page.evaluate("window.readerNativeClipboard.readText()") == original_url
+        assert fallback_page.locator(".clipboard-copy").count() == 0
+        results.append({"mode": "legacy-copy-" + clipboard, "copied": True})
+    fallback_page.evaluate("document.execCommand = () => false")
+    fallback_button.click()
+    expect(fallback_page.locator("#share-toast")).to_have_text("复制失败，请从「看原文」复制链接")
+    expect(fallback_button).to_be_enabled()
+    assert fallback_page.locator(".clipboard-copy").count() == 0
+    assert not fallback_errors, fallback_errors
+    results.append({"mode": "all-copy-denied", "explicit_error": True,
+                    "page_errors": fallback_errors})
+    fallback_context.close()
+    return results
+
+
 def check_browser(base, artifacts):
     from playwright.sync_api import expect, sync_playwright
 
@@ -489,6 +668,7 @@ def check_browser(base, artifacts):
                                 "console_errors": errors, "pwa": pwa, **result})
                 context.close()
         results.append({"sidebar_scroll": check_sidebar_scroll(browser, base, artifacts),
+                        "article_sharing": check_article_sharing(browser, base, artifacts),
                         "chromium": browser.version})
         browser.close()
     output = json.dumps(results, ensure_ascii=False, indent=2)
