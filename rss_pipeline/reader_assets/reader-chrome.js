@@ -1,43 +1,40 @@
-// T-65 chrome, measured inside T-67's independent reading scroller.
-export function createReaderChrome({ layer, scroller, dock, hotspot, wake, close, isProtected, isShort }) {
-  const desktop = matchMedia("(min-width: 768px)");
-  let timer, hoverTimer, tooltipTimer;
-  let hovering = false, hidden = false, boundary = false;
+// Reading tools follow scroll direction inside the docked/mobile reader alike.
+export function createReaderChrome({ layer, scroller, tools, backToTop, close, isProtected, isShort }) {
+  let idleTimer, tooltipTimer;
+  let hovering = false;
   let previous = 0, travelled = 0, direction = 0, ignoreUntil = 0;
   let tooltip = null, tooltipWarm = false;
-  const focused = () => dock.contains(document.activeElement) || document.activeElement === close;
+  const focused = () => tools.contains(document.activeElement) || document.activeElement === close;
   const protectedNow = () => hovering || focused() || isProtected();
 
-  function stop() {
-    clearTimeout(timer);
-    clearTimeout(hoverTimer);
+  function dismissTooltip() {
     clearTimeout(tooltipTimer);
     tooltip?.remove();
     tooltip = null;
   }
 
-  function visible(show) {
-    if (!show && (protectedNow() || boundary || isShort())) return;
-    hidden = !show;
-    layer.classList.toggle("tools-hidden", hidden);
-    dock.inert = hidden;
-    dock.setAttribute("aria-hidden", String(hidden));
-    wake.hidden = !hidden || !desktop.matches;
+  function stop() {
+    clearTimeout(idleTimer);
+    dismissTooltip();
+    hovering = false;
+    tooltipWarm = false;
   }
 
-  function revealFor(duration = 2400) {
-    clearTimeout(timer);
-    visible(true);
-    if (desktop.matches) timer = setTimeout(() => visible(false), duration);
+  function visible(show) {
+    if (!show && (protectedNow() || isShort())) return;
+    layer.classList.toggle("tools-hidden", !show);
+    // Keep controls in the tab order: focusing a faded button reveals the group.
+    if (!show) dismissTooltip();
   }
 
   function measure() {
     const top = Math.max(0, Math.min(scroller.scrollTop, scroller.scrollHeight - scroller.clientHeight));
-    const bottom = scroller.scrollHeight - scroller.clientHeight - top;
-    if (bottom <= 24) boundary = true;
-    else if (bottom > 64) boundary = false;
     layer.classList.toggle("scrolled", top > 64);
-    return { top, bottom };
+    backToTop.hidden = top <= scroller.clientHeight;
+    if (backToTop.hidden && document.activeElement === backToTop) {
+      scroller.focus({ preventScroll: true });
+    }
+    return top;
   }
 
   function ignoreScroll() {
@@ -48,27 +45,25 @@ export function createReaderChrome({ layer, scroller, dock, hotspot, wake, close
 
   function reset() {
     stop();
-    hidden = false;
-    previous = scroller.scrollTop;
+    previous = measure();
     travelled = 0;
     direction = 0;
-    boundary = false;
-    measure();
-    revealFor();
+    visible(true);
   }
 
   scroller.addEventListener("scroll", () => {
     if (!layer.open) return;
-    const { top } = measure();
+    const top = measure();
     const delta = top - previous;
     previous = top;
-    if (boundary || isShort() || (!desktop.matches && top <= 16)) return visible(true);
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      travelled = 0;
+      direction = 0;
+      visible(true);
+    }, 700);
+    if (top <= 16 || isShort()) return visible(true);
     if (performance.now() < ignoreUntil || Math.abs(delta) < 2 || protectedNow()) return;
-    if (desktop.matches) {
-      travelled += Math.abs(delta);
-      if (travelled >= 48) { travelled = 0; visible(false); }
-      return;
-    }
     const nextDirection = Math.sign(delta);
     if (direction !== nextDirection) { direction = nextDirection; travelled = 0; }
     travelled += Math.abs(delta);
@@ -76,33 +71,23 @@ export function createReaderChrome({ layer, scroller, dock, hotspot, wake, close
     else if (direction < 0 && travelled >= 12) visible(true);
   }, { passive: true });
 
-  hotspot.addEventListener("pointerenter", (event) => {
-    if (!desktop.matches || event.pointerType === "touch") return;
+  tools.addEventListener("pointerenter", (event) => {
+    if (event.pointerType === "touch") return;
     hovering = true;
-    clearTimeout(timer);
-    hoverTimer = setTimeout(() => visible(true), 100);
-  });
-  hotspot.addEventListener("pointerleave", () => {
-    hovering = false;
-    clearTimeout(hoverTimer);
-    if (desktop.matches) timer = setTimeout(() => visible(false), 800);
-  });
-  wake.addEventListener("click", () => revealFor());
-  wake.addEventListener("focus", () => {
     visible(true);
-    dock.querySelector("button:not(:disabled), a[href]")?.focus({ preventScroll: true });
   });
-  dock.addEventListener("focusin", () => { clearTimeout(timer); visible(true); });
+  tools.addEventListener("pointerleave", () => { hovering = false; tooltipWarm = false; });
+  tools.addEventListener("focusin", () => visible(true));
   close.addEventListener("focus", () => visible(true));
-  dock.addEventListener("focusout", () => {
-    if (desktop.matches) timer = setTimeout(() => visible(false), 800);
+  backToTop.addEventListener("click", () => {
+    scroller.focus({ preventScroll: true });
+    scroller.scrollTo({
+      top: 0,
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    });
+    visible(true);
   });
 
-  function dismissTooltip() {
-    clearTimeout(tooltipTimer);
-    tooltip?.remove();
-    tooltip = null;
-  }
   function showTooltip(target, immediate) {
     dismissTooltip();
     const show = () => {
@@ -116,7 +101,7 @@ export function createReaderChrome({ layer, scroller, dock, hotspot, wake, close
     if (immediate || matchMedia("(prefers-reduced-motion: reduce)").matches) show();
     else tooltipTimer = setTimeout(show, 450);
   }
-  for (const target of dock.querySelectorAll("[data-tip]")) {
+  for (const target of tools.querySelectorAll("[data-tip]")) {
     target.addEventListener("pointerenter", (event) => {
       if (event.pointerType !== "touch") showTooltip(target, tooltipWarm);
     });
@@ -125,10 +110,8 @@ export function createReaderChrome({ layer, scroller, dock, hotspot, wake, close
     target.addEventListener("blur", dismissTooltip);
     target.addEventListener("click", dismissTooltip);
   }
-  dock.addEventListener("pointerleave", () => { tooltipWarm = false; });
-  const resize = () => { ignoreScroll(); previous = scroller.scrollTop; measure(); };
+  const resize = () => { ignoreScroll(); previous = measure(); };
   new ResizeObserver(resize).observe(scroller);
   window.visualViewport?.addEventListener("resize", resize);
-  desktop.addEventListener("change", () => { ignoreScroll(); reset(); });
-  return { reset, stop, ignoreScroll, revealFor, show: () => visible(true) };
+  return { reset, stop, ignoreScroll, show: () => visible(true) };
 }

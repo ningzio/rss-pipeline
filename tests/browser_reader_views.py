@@ -153,12 +153,14 @@ def walk(page, context, base, out, width, theme):
     expect(page.locator("#article-title")).to_be_focused()
     assert page.locator(".reader-article").bounding_box()["width"] == (660 if width == 1440 else 338)
     assert page.evaluate("decodeURIComponent(location.hash.slice(7))") == key
-    check_targets(page, ["#close-reader", "#back-to-list", "#reader-dock .icon"])
+    check_targets(page, ["#close-reader", "#back-to-list", "#reader-tools .icon"])
+    expect(page.locator("#previous-article, #next-article, #reader-dock, #wake-tools")).to_have_count(0)
     capture(page, out, label, "reader")
     # A white-space click does not dismiss the opaque reading layer.
     page.locator("#article-view").click(position={"x": 8, "y": 240})
     wait_reader(page)
-    page.locator("#next-article").click()
+    if width >= 768:
+        page.keyboard.press("j")
     assert page.evaluate("navigation.currentEntry.index") == length + 1
     page.locator("#article-title").focus()
     page.mouse.move(100, 100)
@@ -167,13 +169,10 @@ def walk(page, context, base, out, width, theme):
     page.wait_for_timeout(100)
     expect(page.locator("#reader-layer")).to_have_class(re.compile("tools-hidden"))
     capture(page, out, label, "chrome-hidden")
+    page.locator("#article-view").evaluate("e => e.scrollTop = 680")
+    expect(page.locator("#reader-layer")).not_to_have_class(re.compile("tools-hidden"))
     if width == 390:
-        page.locator("#article-view").evaluate("e => e.scrollTop = 680")
-        expect(page.locator("#reader-layer")).not_to_have_class(re.compile("tools-hidden"))
         expect(page.locator("#close-reader")).to_be_visible()
-    else:
-        page.locator("#wake-tools").focus()
-        expect(page.locator("#reader-layer")).not_to_have_class(re.compile("tools-hidden"))
     page.locator("#article-title").focus()
     page.locator("#article-view").evaluate("e => e.scrollTop = e.scrollHeight")
     expect(page.locator("#reader-layer")).not_to_have_class(re.compile("tools-hidden"))
@@ -198,7 +197,7 @@ def walk(page, context, base, out, width, theme):
     expect(page.locator("#reader-layer")).not_to_be_visible()
     capture(page, out, label, "returned")
 
-    # Empty body and absent links keep all four controls in their fixed slots.
+    # Empty body and absent links keep share/original disabled and reachable.
     page.locator(".entry").filter(has_text="只有标题").click()
     wait_reader(page)
     expect(page.locator("#article-body-empty")).to_be_visible()
@@ -257,16 +256,18 @@ def walk(page, context, base, out, width, theme):
 
 def dock_geometry(page, left):
     boxes = {}
-    for selector in ("#reader-layer", ".reader-article", "#reader-dock"):
+    for selector in ("#reader-layer", ".reader-article", "#reader-tools"):
         boxes[selector] = page.locator(selector).bounding_box()
     panel = boxes["#reader-layer"]
     assert abs(panel["x"] - left) < 1, boxes
     assert abs(panel["width"] - (page.viewport_size["width"] - left)) < 1, boxes
     assert panel["y"] == 0 and panel["height"] == page.viewport_size["height"], boxes
     center = panel["x"] + panel["width"] / 2
-    for selector in (".reader-article", "#reader-dock"):
-        box = boxes[selector]
-        assert abs(box["x"] + box["width"] / 2 - center) < 1, boxes
+    article = boxes[".reader-article"]
+    assert abs(article["x"] + article["width"] / 2 - center) < 1, boxes
+    tools = boxes["#reader-tools"]
+    assert abs(panel["x"] + panel["width"] - tools["x"] - tools["width"] - 24) < 1, boxes
+    assert abs(panel["height"] - tools["y"] - tools["height"] - 24) < 1, boxes
     assert not page.locator("#reader-layer").evaluate("e => e.matches(':modal')")
     assert not page.locator("#shell-root").evaluate("e => e.inert")
     assert page.locator("#timeline-view").evaluate("e => e.inert")
@@ -604,12 +605,12 @@ def supplemental(context, base, out):
     page.locator(".entry").first.click()
     wait_reader(page)
     page.evaluate("document.documentElement.style.setProperty('--safe-bottom','34px'); document.documentElement.style.setProperty('--safe-top','47px')")
-    dock = page.locator("#reader-dock").bounding_box()
-    assert abs(844 - dock["y"] - dock["height"] - 46) < 1
+    tools = page.locator("#reader-tools").bounding_box()
+    assert abs(844 - tools["y"] - tools["height"] - 46) < 1
     capture(page, out, "390", "safe-47-34")
     page.evaluate("document.documentElement.style.removeProperty('--safe-bottom'); document.documentElement.style.removeProperty('--safe-top')")
     page.emulate_media(reduced_motion="reduce")
-    assert page.locator("#reader-dock").evaluate("e => getComputedStyle(e).transitionDuration") == "0s"
+    assert page.locator("#reader-tools").evaluate("e => getComputedStyle(e).transitionDuration") == "0s"
     page.keyboard.press("Escape")
     expect(page.locator("#reader-layer")).not_to_be_visible()
     page.set_viewport_size({"width":1440,"height":1000})
@@ -617,10 +618,10 @@ def supplemental(context, base, out):
     page.evaluate("navigator.serviceWorker.ready")
     page.wait_for_function("navigator.serviceWorker.controller !== null")
     cached = page.evaluate("""async () => {
-      const cache = await caches.open('rss-reader-shell-20261207.14');
+      const cache = await caches.open('rss-reader-shell-20261207.15');
       return (await cache.keys()).map(r => r.url);
     }""")
-    assert any("reader-chrome.js?v=20261207.14" in url for url in cached)
+    assert any("reader-chrome.js?v=20261207.15" in url for url in cached)
     context.set_offline(True)
     page.reload()
     expect(page.locator("#view-rail [data-view]")).to_have_count(5)
