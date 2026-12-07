@@ -40,6 +40,7 @@ def header_checks(page, mobile):
     no_overflow(page)
     check_targets(page, ["#refresh", "#mark-workflow-read"])
     if mobile:
+        check_targets(page, ["#toggle-workflows"])
         assert bounds["list"]["y"] <= page.viewport_size["height"] * .15, bounds
         assert bounds["header"]["height"] == 105, bounds
         assert bounds["brand"]["bottom"] <= bounds["refresh"]["bottom"], bounds
@@ -51,7 +52,8 @@ def header_checks(page, mobile):
         assert heading["height"] <= 1 or page.locator(".list-heading").bounding_box()["height"] == 1
         if page.locator("#mark-workflow-read").is_visible():
             assert bounds["markRead"]["y"] == bounds["meta"]["y"], bounds
-    colors = contrast(page, [".mobile-brand-label", "#sync-status", "#unread-summary", "#mark-workflow-read"])
+    summary = ["#source-picker-name", "#source-picker-count"] if mobile else ["#unread-summary"]
+    colors = contrast(page, [".mobile-brand-label", "#sync-status", "#mark-workflow-read", *summary])
     assert min(color["ratio"] for color in colors) >= 4.5, colors
     return bounds
 
