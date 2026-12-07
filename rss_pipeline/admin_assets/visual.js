@@ -1,5 +1,5 @@
-import { runRecords } from "./runs.js?v=20261207.11";
-import { actionCanvas } from "./canvas.js?v=20261207.11";
+import { runRecords } from "./runs.js?v=20261207.12";
+import { actionCanvas } from "./canvas.js?v=20261207.12";
 
 const svgNamespace = "http://www.w3.org/2000/svg";
 const paths = {

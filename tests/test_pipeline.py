@@ -195,7 +195,7 @@ def test_reader_page_and_shell_routes_are_public(tmp_path, monkeypatch):
         versions = {asset.rsplit("?v=", 1)[1] for asset in assets}
         assert len(versions) == 1
         version = versions.pop()
-        assert version == "20261207.11"
+        assert version == "20261207.12"
         assert f'"rss-reader-shell-{version}"' in worker.text
         manifest_url = f"/reader/manifest.webmanifest?v={version}"
         assert f'href="{manifest_url}"' in page.text
