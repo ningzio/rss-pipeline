@@ -139,7 +139,7 @@ def config_response(
 async def current_snapshot(request: Request) -> Snapshot:
     try:
         return await asyncio.to_thread(read_snapshot, request)
-    except (OSError, UnicodeError, ValueError):
+    except (OSError, UnicodeError, ValueError, sqlite3.Error):
         raise HTTPException(503, "无法读取配置或密钥状态", headers=NO_STORE) from None
 
 
@@ -242,15 +242,17 @@ async def save_config(request: Request) -> JSONResponse:
             raise HTTPException(412, "配置已被修改，请重新读取后再保存", headers=NO_STORE)
         try:
             document = await asyncio.to_thread(prepare_draft, draft, snapshot, as_yaml=as_yaml)
-            await asyncio.to_thread(request.app.state.config_file.save, document, revision)
+            saved = await asyncio.to_thread(request.app.state.config_file.save, document, revision)
+            if isinstance(saved, ConfigDocument):
+                document = saved
         except InvalidConfig as exc:
             raise HTTPException(
                 422, redact_config(exc.issues, snapshot.known_keys), headers=NO_STORE
             ) from None
         except StaleConfig:
             raise HTTPException(412, "配置已被修改，请重新读取后再保存", headers=NO_STORE) from None
-        except (OSError, UnicodeError):
-            raise HTTPException(503, "无法写入配置，请检查配置目录权限", headers=NO_STORE) from None
+        except (OSError, UnicodeError, sqlite3.Error):
+            raise HTTPException(503, "无法写入配置，请检查存储状态和权限", headers=NO_STORE) from None
         result = await apply_saved_config(request)
         saved = await asyncio.to_thread(snapshot_from, request, document, snapshot.stored_keys)
         return await asyncio.to_thread(

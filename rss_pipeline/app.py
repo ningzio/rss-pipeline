@@ -24,6 +24,7 @@ from .admin import ASSETS
 from .admin import router as admin_router
 from .ai import AIClients
 from .config import AIProvider, Config, SourceView, WorkflowConfig, public_source_id
+from .config_db import ConfigDB
 from .config_file import ConfigFile
 from .config_secrets import SecretStore, resolve_secret
 from .items import Artifact, Item, plain_text, xml_text
@@ -176,17 +177,31 @@ def create_app(
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-        config_file = ConfigFile.from_env()
-        active_etag = None
-        if config is None:
-            document, settings = await asyncio.to_thread(config_file.load)
-            active_etag = document.etag
-        else:
-            settings = config
-        application.state.config_file = config_file
-        application.state.active_config_etag = active_etag
-        application.state.apply_failed = False
         directory = state_dir or Path(os.getenv("RSS_PIPELINE_STATE_DIR", "data"))
+        database: Database | None = None
+        backend = os.getenv("RSS_PIPELINE_CONFIG_BACKEND", "db")
+        if backend == "file":
+            config_store = ConfigFile.from_env()
+            if config is None:
+                document, settings = await asyncio.to_thread(config_store.load)
+            else:
+                from .config_file import ConfigDocument, dump_yaml
+
+                document = ConfigDocument(dump_yaml(config.model_dump(mode="json")))
+                settings = config
+        elif backend == "db":
+            database = await asyncio.to_thread(Database, directory / "_pipeline.sqlite3")
+            config_store = ConfigDB(database)
+            await asyncio.to_thread(config_store.initialize, ConfigFile.from_env(), seed=config)
+            document, settings = await asyncio.to_thread(config_store.load)
+        else:
+            raise ValueError("RSS_PIPELINE_CONFIG_BACKEND must be db or file")
+        application.state.config_store = config_store
+        # Keep this internal alias for integrations using the former file repository.
+        application.state.config_file = config_store
+        application.state.active_config_etag = document.etag
+        application.state.active_config_revision = document.revision
+        application.state.apply_failed = False
         secret_store = SecretStore(directory / "secrets.json")
         stored_secrets = await asyncio.to_thread(secret_store.read)
         credentials = {
@@ -198,9 +213,8 @@ def create_app(
         application.state.active_stored_secrets = stored_secrets
         application.state.active_credentials = credentials
         providers = {provider.id: provider for provider in settings.ai.providers}
-        workflows = {workflow.id: workflow for workflow in settings.workflows}
+        workflows = {workflow.id: workflow for workflow in settings.workflows if workflow.enabled}
         pollers: dict[str, Poller] = {}
-        database: Database | None = None
         database_lock = asyncio.Lock()
         state_lock = asyncio.Lock()
         config_lock = asyncio.Lock()
@@ -240,10 +254,19 @@ def create_app(
 
             scheduler = TimingWheel()
             application.state.scheduler = scheduler
+            refresh_requested = asyncio.Event()
 
             def register(workflow, poller, model_clients, provider_map):
                 async def cycle(scheduled_at):
                     nonlocal poller
+                    if isinstance(config_store, ConfigDB):
+                        revision = await asyncio.to_thread(config_store.revision)
+                        if revision != application.state.active_config_revision:
+                            # Applying in this cycle would deadlock while draining
+                            # its own timer. Request reconciliation separately.
+                            refresh_requested.set()
+                            if not application.state.apply_failed:
+                                return
                     run_id = str(uuid4())
                     if poller is None:
                         poller = await build_poller(workflow, model_clients, provider_map)
@@ -277,7 +300,7 @@ def create_app(
             async def apply_config() -> None:
                 # The caller holds config_lock across saving, reloading and responding.
                 nonlocal workflows, pollers, tasks, credentials, providers, models
-                document, updated = await asyncio.to_thread(config_file.load)
+                document, updated = await asyncio.to_thread(config_store.load)
                 updated_secrets = await asyncio.to_thread(secret_store.read)
                 updated_credentials = {
                     name: value
@@ -286,9 +309,11 @@ def create_app(
                 }
                 updated_providers = {provider.id: provider for provider in updated.ai.providers}
                 updated_models = ai or AIClients(updated_credentials)
-                updated_workflows = {workflow.id: workflow for workflow in updated.workflows}
+                updated_workflows = {
+                    workflow.id: workflow for workflow in updated.workflows if workflow.enabled
+                }
                 updated_pollers = {}
-                for workflow in updated.workflows:
+                for workflow in updated_workflows.values():
                     previous = pollers.get(workflow.id)
                     references = {
                         step.ai_config.provider for step in workflow.actions if step.ai_config
@@ -337,7 +362,7 @@ def create_app(
                     tasks.update(
                         {
                             wf.id: register(wf, updated_pollers[wf.id], models, providers)
-                            for wf in updated.workflows
+                            for wf in updated_workflows.values()
                             if wf.id not in tasks
                         }
                     )
@@ -347,11 +372,39 @@ def create_app(
                     application.state.active_credentials = credentials
                     application.state.active_stored_secrets = updated_secrets
                     application.state.active_config_etag = document.etag
+                    application.state.active_config_revision = document.revision
 
             application.state.apply_config = apply_config
+
+            async def watch_config() -> None:
+                # Discover new/enabled workflows even when no timers are registered.
+                # Only the DB revision is polled; YAML is never reopened after import.
+                while True:
+                    try:
+                        await asyncio.wait_for(refresh_requested.wait(), timeout=1)
+                    except TimeoutError:
+                        pass
+                    refresh_requested.clear()
+                    try:
+                        async with config_lock:
+                            revision = await asyncio.to_thread(config_store.revision)
+                            if revision != application.state.active_config_revision:
+                                await apply_config()
+                                application.state.apply_failed = False
+                    except Exception as exc:
+                        application.state.apply_failed = True
+                        logger.error("DB configuration could not be applied (%s)", type(exc).__name__)
+
+            watcher = (
+                asyncio.create_task(watch_config(), name="config-revision")
+                if isinstance(config_store, ConfigDB) else None
+            )
             try:
                 yield
             finally:
+                if watcher is not None:
+                    watcher.cancel()
+                    await asyncio.gather(watcher, return_exceptions=True)
                 await scheduler.close()
 
     application = FastAPI(title="RSS Pipeline", lifespan=lifespan)

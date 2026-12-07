@@ -14,7 +14,7 @@ from rss_pipeline.actions import Action, registry
 from rss_pipeline.admin import schema_data
 from rss_pipeline.app import create_app
 from rss_pipeline.config import SourceConfig, StrictModel, public_source_id
-from rss_pipeline.config_file import dump_yaml, parse_config, read_yaml
+from rss_pipeline.config_file import dump_yaml, read_yaml
 from rss_pipeline.config_secrets import REDACTED, SecretStore
 from rss_pipeline.items import parse_feed
 from rss_pipeline.network import FetchResponse
@@ -184,7 +184,8 @@ def test_edit_keeps_action_reference_and_applies_without_restart(config_files, a
         assert reply.json()["restart_required"] is False
         assert read_model(client)[0]["workflows"][0]["actions"] == original_actions
         assert seed.read_text() == CONFIG
-        saved = parse_config(destination.read_text())
+        assert not destination.exists()
+        saved = client.app.state.config_store.load()[1]
         assert saved.ai.providers[0].models[-1].id == "new-model"
         feed = client.get("/feeds/tech.xml?token=feed-test-token")
         assert ET.fromstring(feed.content).findtext("channel/title") == "Updated feed title"
@@ -311,11 +312,13 @@ def test_admin_views_mask_secrets_and_restore_urls_in_both_edit_modes(config_fil
             YAML_URL, content=yaml_draft, headers={**AUTH, "If-Match": yaml_view.headers["etag"]}
         )
         assert after.status_code == 200
-        result = read_yaml(destination.read_text())
+        exported = client.app.state.config_store.export_yaml()
+        result = read_yaml(exported)
         assert result["workflows"][0]["sources"][0]["url"] == original_url
         assert result["workflows"][0]["title"] == "env-gemini-fixture"
-        assert REDACTED not in destination.read_text()
-        assert "%5BREDACTED%5D" not in destination.read_text()
+        assert REDACTED not in exported
+        assert "%5BREDACTED%5D" not in exported
+        assert not destination.exists()
 
 
 def test_key_rotation_is_write_only_private_and_applies_immediately(config_files):
@@ -489,7 +492,7 @@ def test_failed_apply_keeps_active_config_and_can_be_retried(config_files, monke
             assert state.active_config_etag == original_etag
             assert not state.tasks["tech"].done()
 
-        assert parse_config(config_files[1].read_text()).workflows[0].title == "Saved but inactive"
+        assert state.config_store.load()[1].workflows[0].title == "Saved but inactive"
         assert client.get(CONFIG_URL, headers=AUTH).json()["restart_required"] is True
         model, etag = read_model(client)
         retried = client.put(CONFIG_URL, json=model, headers={**AUTH, "If-Match": etag})
@@ -774,12 +777,13 @@ def test_startup_migrates_config_backs_up_private_bytes_and_processes_v1_queue(
         ]
         assert fetcher.requests == [(TECH, {"If-None-Match": "before"})]
         assert "仍按旧模型摘要。" in client.get("/feeds/tech.xml?token=feed-test-token").text
-        files = list(destination.parent.glob("config.yaml.*.v1.bak"))
+        files = list(destination.parent.glob("config.yaml.*.pre-config-db.bak"))
         assert len(files) == 1
         assert files[0].read_text() == legacy
         assert files[0].stat().st_mode & 0o777 == 0o600
         assert seed.read_text() == legacy
-        assert parse_config(destination.read_text()).workflows[0].keep_latest == 12
+        assert not destination.exists()
+        assert client.app.state.config_store.load()[1].workflows[0].keep_latest == 12
 
         model, etag = read_model(client)
         action_chain = deepcopy(model["workflows"][0]["actions"])

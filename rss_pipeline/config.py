@@ -59,6 +59,7 @@ class SourceConfig(StrictModel):
     label: str | None = None
     view: SourceView = SourceView.ARTICLE
     full_text: bool = False
+    enabled: bool = True
     pubdate_offset_hours: float = Field(default=0, ge=-24, le=24, allow_inf_nan=False)
 
     _without_credentials = field_validator("url")(endpoint_url)
@@ -186,6 +187,7 @@ class ActionStep(StrictModel):
 class WorkflowConfig(StrictModel):
     id: Identifier
     title: str | None = None
+    enabled: bool = True
     sources: list[SourceConfig] = Field(min_length=1)
     interval: str
     actions: list[ActionStep] = Field(default_factory=list)
@@ -281,6 +283,18 @@ class Config(StrictModel):
 
 
 def load_config() -> Config:
-    from .config_file import ConfigFile
+    import os
+    from pathlib import Path
 
-    return ConfigFile.from_env().load()[1]
+    from .config_db import ConfigDB
+    from .config_file import ConfigFile
+    from .store import Database
+
+    backend = os.getenv("RSS_PIPELINE_CONFIG_BACKEND", "db")
+    if backend == "file":
+        return ConfigFile.from_env().load()[1]
+    if backend != "db":
+        raise ValueError("RSS_PIPELINE_CONFIG_BACKEND must be db or file")
+    directory = Path(os.getenv("RSS_PIPELINE_STATE_DIR", "data"))
+    repository = ConfigDB(Database(directory / "_pipeline.sqlite3"))
+    return repository.initialize(ConfigFile.from_env())[1]

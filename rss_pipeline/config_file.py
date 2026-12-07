@@ -63,9 +63,12 @@ def dump_yaml(data) -> str:
 @dataclass(frozen=True)
 class ConfigDocument:
     text: str
+    revision: int | None = None
 
     @property
     def etag(self) -> str:
+        if self.revision is not None:
+            return f'"config-{self.revision}"'
         return '"' + hashlib.sha256(self.text.encode()).hexdigest() + '"'
 
 

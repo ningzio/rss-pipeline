@@ -44,6 +44,8 @@ class Poller:
             cancelled = False
             try:
                 for source in self.workflow.sources:
+                    if not source.enabled:
+                        continue
                     result = {"source_key": source.key, "http_status": None, "item_count": 0}
                     sources.append(result)
                     try:
