@@ -63,8 +63,8 @@ const state = {
 };
 const lightbox = { images: [], index: 0, trigger: null, fallback: false };
 const chrome = createReaderChrome({
-  layer: $("reader-layer"), scroller: $("article-view"), dock: $("reader-dock"),
-  hotspot: $("dock-hotspot"), wake: $("wake-tools"), close: $("close-reader"),
+  layer: $("reader-layer"), scroller: $("article-view"), tools: $("reader-tools"),
+  backToTop: $("back-to-top"), close: $("close-reader"),
   isProtected: () => $("image-lightbox").open || !$("share-toast").hidden || shareBusy,
   isShort: () => !$("article-body-empty").hidden,
 });
@@ -792,7 +792,6 @@ function renderTimeline() {
       : "当前公开订阅中还没有这个源的条目。新内容发布后会出现在这里。";
   $("empty-action").hidden = failed || (!noSources && !source);
   $("empty-action").textContent = noSources ? "查看文章" : "查看全部" + view.title;
-  updateArticleNavigation();
 }
 
 function entryRow(key) {
@@ -820,7 +819,6 @@ function updateReadState() {
   const unread = unreadCount(filteredEntries());
   $("unread-summary").textContent = unread + " 篇未读";
   $("mark-workflow-read").hidden = unread === 0;
-  updateArticleNavigation();
   // Read typography can resize rows; preserve position instead of treating
   // the browser's scroll anchoring adjustment as an upward gesture.
   $("timeline-scroll").scrollTop = scrollTop;
@@ -882,7 +880,7 @@ function showShareToast(message) {
   toast.textContent = message;
   toast.hidden = false;
   chrome.show();
-  shareToastTimer = setTimeout(() => { toast.hidden = true; chrome.revealFor(800); }, 5000);
+  shareToastTimer = setTimeout(() => { toast.hidden = true; }, 5000);
 }
 
 async function copyOriginalLink(url) {
@@ -930,12 +928,12 @@ async function shareArticle() {
       await copyOriginalLink(entry.link);
       showShareToast("链接已复制，可粘贴到 Karakeep");
     } catch {
-      showShareToast("复制失败，请从「看原文」复制链接");
+      showShareToast("复制失败，请从「阅读原文」复制链接");
     }
   } finally {
     shareBusy = false;
     button.disabled = !state.activeArticle?.link;
-    chrome.revealFor();
+    chrome.show();
     if (hadFocus && state.activeArticle?.key === entry.key && document.activeElement === document.body) {
       button.focus({ preventScroll: true });
     }
@@ -1039,7 +1037,7 @@ function showArticle(entry) {
   else original.removeAttribute("href");
   $("share-article").disabled = !entry.link;
   $("share-article").setAttribute("aria-label", entry.link ? "分享文章" : "分享不可用：没有原文链接");
-  original.setAttribute("aria-label", entry.link ? "看原文" : "原文不可用：没有原文链接");
+  original.setAttribute("aria-label", entry.link ? "阅读原文" : "原文不可用：没有原文链接");
   if (changed) $("share-toast").hidden = true;
   $("reader-layer").classList.remove("loading");
   document.title = displayTitle(entry) + " · RSS 阅读";
@@ -1055,13 +1053,6 @@ function showArticle(entry) {
 function navigationEntries() {
   const entries = new Map(state.entries.map((entry) => [entry.key, entry]));
   return state.navigationKeys.map((key) => entries.get(key)).filter(Boolean);
-}
-
-function updateArticleNavigation() {
-  const entries = navigationEntries();
-  const index = entries.findIndex((entry) => entry.key === state.activeArticle?.key);
-  $("previous-article").disabled = index <= 0;
-  $("next-article").disabled = index < 0 || index >= entries.length - 1;
 }
 
 function switchArticle(offset, keyboard = false) {
@@ -1202,7 +1193,7 @@ function openEntry(entry, keyboard = false) {
     entry: entry.key, list: state.baseSnapshot, readTop: 0,
   }, "", path + location.search);
   showArticle(entry);
-  if (!keyboard) chrome.revealFor(2400);
+  if (!keyboard) chrome.show();
 }
 
 function closeReader() {
@@ -1421,8 +1412,6 @@ $("original-link").addEventListener("click", (event) => {
   if ($("original-link").getAttribute("aria-disabled") === "true") event.preventDefault();
 });
 $("share-article").addEventListener("click", shareArticle);
-$("previous-article").addEventListener("click", () => switchArticle(-1));
-$("next-article").addEventListener("click", () => switchArticle(1));
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && desktop.matches && state.readerOpen
       && !state.filtersOpen && !$("image-lightbox").open && !event.defaultPrevented) {

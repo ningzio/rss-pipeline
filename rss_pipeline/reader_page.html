@@ -58,7 +58,7 @@
   <dialog id="reader-layer" class="reader-layer" aria-modal="true" aria-labelledby="article-title">
     <button id="reader-expand-sources" class="reader-expand-sources icon" type="button" aria-label="展开来源栏" aria-expanded="false" aria-controls="workflow-navigation"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h14v14H3zM7 3v14m3-11 4 4-4 4"/></svg></button>
     <button id="close-reader" class="reader-close icon" type="button" aria-label="关闭阅读层"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg></button>
-    <section id="article-view" class="reader-scroller" aria-label="文章正文">
+    <section id="article-view" class="reader-scroller" tabindex="-1" aria-label="文章正文">
       <button id="back-to-list" class="mobile-return" type="button" aria-label="返回列表"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 4-6 6 6 6M2 10h15"/></svg><span>返回列表</span></button>
       <article class="reader-article">
         <h1 id="article-title" tabindex="-1"></h1>
@@ -68,15 +68,12 @@
         <div id="reader-loading" class="loading-reader" role="status" hidden><p id="reader-loading-message"></p><button id="retry-entry" class="text-button" type="button" hidden>重试</button></div>
       </article>
     </section>
-    <div id="dock-hotspot" class="dock-hotspot">
-      <button id="wake-tools" class="wake icon" type="button" aria-label="显示阅读工具"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4" cy="10" r=".7"/><circle cx="10" cy="10" r=".7"/><circle cx="16" cy="10" r=".7"/></svg></button>
-      <div id="reader-dock" class="dock" role="group" aria-label="阅读工具">
-        <button id="previous-article" class="icon" type="button" aria-label="上一篇" aria-keyshortcuts="k" data-tip="上一篇 · k" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 4-6 6 6 6"/></svg></button>
-        <button id="next-article" class="icon" type="button" aria-label="下一篇" aria-keyshortcuts="j" data-tip="下一篇 · j" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 4 6 6-6 6"/></svg></button>
-        <span class="separator" aria-hidden="true"></span>
-        <button id="share-article" class="icon" type="button" aria-label="分享文章" data-tip="分享" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 12V2.5m-3.5 3.5L10 2.5 13.5 6M6 8H4.5v9h11V8H14"/></svg></button>
-        <a id="original-link" class="icon" target="_blank" rel="noopener noreferrer" aria-label="看原文" data-tip="看原文" aria-disabled="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M11 3h6v6m0-6-9 9M8 4H3v13h13v-5"/></svg></a>
-      </div>
+    <div id="reader-tools" class="reader-tools" role="group" aria-label="阅读工具">
+      <!-- Future AI control belongs here as a direct button for summary/translation options. -->
+      <div id="reader-ai-slot" hidden></div>
+      <button id="share-article" class="reader-tool icon" type="button" aria-label="分享文章" data-tip="分享" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 12V2.5m-3.5 3.5L10 2.5 13.5 6M6 8H4.5v9h11V8H14"/></svg></button>
+      <a id="original-link" class="reader-tool icon" target="_blank" rel="noopener noreferrer" aria-label="阅读原文" data-tip="阅读原文" aria-disabled="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M11 3h6v6m0-6-9 9M8 4H3v13h13v-5"/></svg></a>
+      <button id="back-to-top" class="reader-tool icon" type="button" aria-label="回到顶部" data-tip="回到顶部" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h12m-6 14V7m-5 5 5-5 5 5"/></svg></button>
     </div>
     <div id="share-toast" class="share-toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
   </dialog>
