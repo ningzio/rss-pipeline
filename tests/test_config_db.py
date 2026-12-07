@@ -17,7 +17,7 @@ from rss_pipeline.config_file import (
     parse_config,
     read_yaml,
 )
-from rss_pipeline.migration import migrate_ai_configs, migrate_full_text, migrate_v1
+from rss_pipeline.migration import migrate_ai_configs, migrate_full_text, migrate_reader_subscriptions, migrate_v1
 from rss_pipeline.store import Database
 
 
@@ -112,6 +112,7 @@ def test_import_backups_are_private_complete_and_original_is_untouched(source):
     document, settings = repo.initialize(config_file)
     assert document.revision == 1
     migrated = migrate_full_text(read_yaml(original_bytes.decode()))
+    migrated = migrate_reader_subscriptions(migrated) or migrated
     assert settings == parse_config(dump_yaml(migrated))
     assert config_file.seed.read_bytes() == original_bytes
     yaml_backups = list(config_file.seed.parent.glob("config.yaml.*.pre-config-db.bak"))
@@ -198,7 +199,8 @@ def test_missing_revision_cannot_overwrite_existing_configuration(source):
     with pytest.raises(InvalidConfig, match="缺少版本"):
         repo.initialize(source[0])
     with closing(repo.database.connect()) as db, db:
-        db.execute("INSERT INTO config_state(id, revision) VALUES(1, ?)", (document.revision,))
+        db.execute("INSERT INTO config_state(id, revision, reader_version) VALUES(1, ?, 1)",
+                   (document.revision,))
     assert repo.load() == (document, settings)
 
 
@@ -255,7 +257,12 @@ def test_legacy_formats_import_in_memory_once_without_rewriting_yaml(source, leg
     repo = repository(source)
     document, settings = repo.initialize(config_file)
     full_text = migrate_full_text(expected)
-    assert settings == parse_config(dump_yaml(full_text if full_text is not None else expected))
+    expected_config = parse_config(dump_yaml(full_text if full_text is not None else expected))
+    for workflow in expected_config.workflows:
+        for item in workflow.sources:
+            if item.full_text == FullTextMode.AUTO and item.full_text_mode is None:
+                item.full_text_mode = "auto"
+    assert settings == expected_config
     assert config_file.seed.read_bytes() == original
     assert parse_config(repo.export_yaml()) == settings
     config_file.seed.write_text("invalid: [", encoding="utf-8")
@@ -280,7 +287,12 @@ def test_source_modes_views_enabled_and_secret_references_are_sql_fields(source,
     repo = repository(source)
     document, settings = repo.initialize(config_file)
     migrated = migrate_full_text(raw)
-    assert settings == parse_config(dump_yaml(migrated if migrated is not None else raw))
+    expected = parse_config(dump_yaml(migrated if migrated is not None else raw))
+    for workflow in expected.workflows:
+        for item in workflow.sources:
+            if item.full_text == FullTextMode.AUTO and item.full_text_mode is None:
+                item.full_text_mode = "auto"
+    assert settings == expected
     assert read_yaml(document.text)["workflows"][0]["token_env"] == ""
     assert read_yaml(document.text)["ai"]["providers"][0]["api_base"] == "https://ai.example.test/v1"
     with closing(repo.database.connect()) as db, db:
@@ -295,4 +307,7 @@ def test_source_modes_views_enabled_and_secret_references_are_sql_fields(source,
         assert secret_value not in "\n".join(db.iterdump())
         db.execute("UPDATE config_sources SET full_text='auto' WHERE position=0")
     _, loaded = repo.load()
-    assert loaded.workflows[0].sources[0].full_text == FullTextMode.AUTO
+    auto = loaded.workflows[0].sources[0]
+    assert auto.full_text == FullTextMode.AUTO
+    assert auto.full_text_mode == "auto"
+    assert auto.extract_full_text is False  # No evidence to enable extraction yet.

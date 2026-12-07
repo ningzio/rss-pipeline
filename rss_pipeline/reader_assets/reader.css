@@ -1,4 +1,4 @@
-@import url("fonts.css?v=20261207.18");
+@import url("fonts.css?v=20261207.19");
 
 :root {
   --page:#f5f1e8;
@@ -1154,3 +1154,18 @@ body:not(.sources-collapsed) #expand-sources { display: none; }
 .rail-brand .brand-icon { margin: 0; }
 .reading-active .bottom-nav { visibility: hidden; }
 .reader-scroller { overflow-anchor: none; }
+
+/* Settings joins the reader without discarding its reading position. */
+.rail-settings { opacity: 1; }
+.mobile-settings { display: none; }
+.source-row { position: relative; flex-wrap: wrap; }
+.source-state { flex: 0 0 100%; order: 2; padding: 2px 0 0; font-size: 11px; color: var(--muted); }
+.source-state:before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border: 1px solid currentColor; border-radius: 50%; }
+.source-row[data-status="paused"] .source-state:before { border-radius: 0; border-width: 0 2px; width: 4px; }
+.source-row[data-status="invalid"] .source-state { color: #8b493a; }
+#settings-root { position: fixed; inset: 0; z-index: 100; overflow: auto; background: var(--page); color: var(--ink); }
+#settings-root[hidden], .shell[hidden] { display: none; }
+@media (prefers-color-scheme: dark) { .source-row[data-status="invalid"] .source-state { color: #e3ab98; } }
+@media (max-width: 767px) {
+  .mobile-settings { display: inline-flex; flex: 0 0 44px; }
+}

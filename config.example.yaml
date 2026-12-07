@@ -17,6 +17,9 @@ ai:
 workflows:
   - id: tech-news-cn
     title: 中文技术资讯
+    view: article
+    kind: aggregation
+    enabled: true
     interval: 30m
     keep_latest: 50
     token_env: TECH_NEWS_FEED_TOKEN
@@ -43,3 +46,11 @@ workflows:
       - type: ai_summary
         ai_config: {provider: cpa-main, model: gpt-6.1-sol}
         params: {lang: zh, max_input_chars: 6000}
+
+subscriptions:
+  - id: sub-tech-news-cn
+    workflow_id: tech-news-cn
+    title: 中文技术资讯
+    view: article
+    enabled: true
+    kind: aggregation

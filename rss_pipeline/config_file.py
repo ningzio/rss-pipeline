@@ -10,7 +10,7 @@ import yaml
 from pydantic import ValidationError
 
 from .config import Config
-from .migration import migrate_ai_configs, migrate_full_text, migrate_v1
+from .migration import migrate_ai_configs, migrate_full_text, migrate_reader_subscriptions, migrate_v1
 
 
 class InvalidConfig(ValueError):
@@ -98,17 +98,30 @@ class ConfigFile:
             original = self.read()
             raw = read_yaml(original.text)
             v1 = migrate_v1(raw, os.getenv("CPA_BASE_URL"))
-            migrated = v1 if v1 is not None else migrate_ai_configs(raw, os.getenv("CPA_BASE_URL"))
+            ai = None if v1 is not None else migrate_ai_configs(raw, os.getenv("CPA_BASE_URL"))
+            migrated = v1 if v1 is not None else ai
             full_text = migrate_full_text(migrated if migrated is not None else raw)
             if full_text is not None:
                 migrated = full_text
+            reader = migrate_reader_subscriptions(migrated if migrated is not None else raw)
+            if reader is not None:
+                migrated = reader
             if migrated is None:
                 return original, validate_config(raw)
             settings = validate_config(migrated)
             document = ConfigDocument(dump_yaml(migrated))
+            if reader is not None and v1 is None and ai is None:
+                migration_kind = "reader"
+            elif v1 is not None:
+                migration_kind = "v1"
+            elif full_text is not None:
+                migration_kind = "full-text"
+            elif reader is not None:
+                migration_kind = "reader"
+            else:
+                migration_kind = "ai-configs"
             backup = self.destination.with_name(
-                f"{self.destination.name}.{original.etag[1:13]}."
-                f"{'v1' if v1 is not None else 'full-text' if full_text is not None else 'ai-configs'}.bak"
+                f"{self.destination.name}.{original.etag[1:13]}.{migration_kind}.bak"
             )
             if not backup.exists():
                 self._write(backup, original.text.encode(), preserve_mode=False)

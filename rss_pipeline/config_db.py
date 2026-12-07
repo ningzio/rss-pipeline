@@ -5,7 +5,7 @@ import os
 import sqlite3
 from contextlib import closing
 
-from .config import AIProvider, Config, SourceConfig, WorkflowConfig
+from .config import AIProvider, Config, SourceConfig, SubscriptionConfig, WorkflowConfig
 from .config_file import (
     ConfigDocument,
     ConfigFile,
@@ -15,7 +15,7 @@ from .config_file import (
     read_yaml,
     validate_config,
 )
-from .migration import migrate_ai_configs, migrate_full_text, migrate_v1
+from .migration import migrate_ai_configs, migrate_full_text, migrate_reader_subscriptions, migrate_v1
 from .store import Database
 
 _SCHEMA = """
@@ -96,10 +96,52 @@ class ConfigDB:
             exists = db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='config_state'"
             ).fetchone()
-            if exists:
+            if not exists:
+                Database._backup(db, database.path, ".pre-config-db.bak")
+                db.executescript(_SCHEMA)
+            self._upgrade_reader(db)
+
+    def _upgrade_reader(self, db: sqlite3.Connection) -> None:
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(config_state)")}
+        if "reader_version" in columns:
+            return
+        # Back up the authoritative DB, including content and committed WAL pages,
+        # before changing either schema or configuration. Never reopen cold YAML.
+        Database._backup(db, self.database.path, ".pre-reader-config.bak")
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            # Another repository may have completed the same upgrade meanwhile.
+            if any(row["name"] == "reader_version" for row in db.execute(
+                "PRAGMA table_info(config_state)"
+            )):
                 return
-            Database._backup(db, database.path, ".pre-config-db.bak")
-            db.executescript(_SCHEMA)
+            db.execute("ALTER TABLE config_state ADD COLUMN reader_version INTEGER NOT NULL DEFAULT 0")
+            db.execute("ALTER TABLE config_workflows ADD COLUMN view TEXT NOT NULL DEFAULT 'article'")
+            db.execute("ALTER TABLE config_workflows ADD COLUMN kind TEXT NOT NULL DEFAULT 'aggregation'")
+            db.execute("ALTER TABLE config_sources ADD COLUMN full_text_mode TEXT")
+            db.execute("ALTER TABLE config_sources ADD COLUMN full_text_evidence_json TEXT")
+            # No workflow foreign key: deleting an aggregation leaves an invalid
+            # subscription visible until the owner explicitly removes it.
+            db.execute("""CREATE TABLE config_subscriptions (
+                id TEXT PRIMARY KEY,
+                position INTEGER NOT NULL,
+                workflow_id TEXT NOT NULL UNIQUE,
+                title TEXT NOT NULL,
+                view TEXT NOT NULL CHECK (view IN ('article','social','picture','video','notification')),
+                enabled INTEGER NOT NULL CHECK (enabled IN (0,1)),
+                kind TEXT NOT NULL CHECK (kind IN ('aggregation','direct')),
+                version INTEGER NOT NULL,
+                fields_json TEXT NOT NULL
+            )""")
+            row = db.execute("SELECT revision FROM config_state WHERE id=1").fetchone()
+            if row is not None:
+                data = self._data(db)
+                data = migrate_reader_subscriptions(data) or data
+                settings = validate_config(data)
+                revision = row["revision"] + 1
+                self._replace(db, data, settings, revision)
+                db.execute("UPDATE config_state SET revision=?, reader_version=1 WHERE id=1",
+                           (revision,))
 
     def initialize(
         self, config_file: ConfigFile, seed: Config | None = None
@@ -122,6 +164,7 @@ class ConfigDB:
             if full_text is not None:
                 migrated = full_text
             data = migrated if migrated is not None else raw
+            data = migrate_reader_subscriptions(data) or data
             settings = validate_config(data)
             source_path = (
                 config_file.destination if config_file.destination.exists() else config_file.seed
@@ -145,7 +188,7 @@ class ConfigDB:
                 )):
                     raise InvalidConfig(["数据库配置缺少版本，请先恢复备份"])
                 self._replace(db, data, settings, 1)
-                db.execute("INSERT INTO config_state(id, revision) VALUES(1,1)")
+                db.execute("INSERT INTO config_state(id, revision, reader_version) VALUES(1,1,1)")
         return self.load()
 
     def revision(self) -> int | None:
@@ -155,6 +198,11 @@ class ConfigDB:
 
     @staticmethod
     def _data(db: sqlite3.Connection) -> dict:
+        # Read-only exports must also accept the deployed T-69 schema, without
+        # constructing a repository or triggering migrations.
+        reader_schema = any(row["name"] == "reader_version" for row in db.execute(
+            "PRAGMA table_info(config_state)"
+        ))
         providers = []
         for row in db.execute("SELECT * FROM config_ai_providers ORDER BY position, id"):
             providers.append(_projection(row, {
@@ -173,6 +221,11 @@ class ConfigDB:
                 sources.append(_projection(source, {
                     "id": source["id"], "url": source["url"], "label": source["label"],
                     "view": source["view"], "full_text": source["full_text"],
+                    "full_text_mode": (source["full_text_mode"] if reader_schema else None) or (
+                        "auto" if source["full_text"] == "auto" else None
+                    ),
+                    "full_text_evidence": json.loads(source["full_text_evidence_json"])
+                    if reader_schema and source["full_text_evidence_json"] else None,
                     "pubdate_offset_hours": source["pubdate_offset_hours"],
                     "enabled": bool(source["enabled"]),
                 }, SourceConfig))
@@ -182,8 +235,19 @@ class ConfigDB:
                 "keep_latest": row["keep_latest"],
                 "source_title_prefix": bool(row["source_title_prefix"]),
                 "token_env": row["token_env"], "enabled": bool(row["enabled"]),
+                "view": row["view"] if reader_schema else "article",
+                "kind": row["kind"] if reader_schema else "aggregation",
             }, WorkflowConfig))
-        return {"ai": {"providers": providers}, "workflows": workflows}
+        data = {"ai": {"providers": providers}, "workflows": workflows}
+        reader = db.execute("SELECT reader_version FROM config_state WHERE id=1").fetchone() if reader_schema else None
+        if reader and reader["reader_version"]:
+            data["subscriptions"] = [_projection(row, {
+                "id": row["id"], "workflow_id": row["workflow_id"], "title": row["title"],
+                "view": row["view"], "enabled": bool(row["enabled"]), "kind": row["kind"],
+            }, SubscriptionConfig) for row in db.execute(
+                "SELECT * FROM config_subscriptions ORDER BY position, id"
+            )]
+        return data
 
     def read(self) -> ConfigDocument:
         with closing(self.database.connect()) as db, db:
@@ -202,6 +266,8 @@ class ConfigDB:
     def save(self, document: ConfigDocument, expected_etag: str) -> ConfigDocument:
         data = read_yaml(document.text)
         settings = validate_config(data)
+        # Older API clients may omit the newly introduced subscription list.
+        # Preserve the current list, including an explicit empty list, on PUT.
         with closing(self.database.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT revision FROM config_state WHERE id=1").fetchone()
@@ -209,6 +275,9 @@ class ConfigDB:
                 raise StaleConfig()
             current_revision = row["revision"]
             current_data = self._data(db)
+            if "subscriptions" not in data:
+                data["subscriptions"] = current_data.get("subscriptions", [])
+                settings = validate_config(data)
             # A no-op PUT is idempotent and does not create a new row version.
             # This also keeps retrying an apply failure from manufacturing revisions.
             if current_data != data:
@@ -227,6 +296,7 @@ class ConfigDB:
 
     @staticmethod
     def _replace(db: sqlite3.Connection, data: dict, settings: Config, revision: int) -> None:
+        db.execute("DELETE FROM config_subscriptions")
         db.execute("DELETE FROM config_sources")
         db.execute("DELETE FROM config_workflows")
         db.execute("DELETE FROM config_ai_providers")
@@ -247,21 +317,32 @@ class ConfigDB:
             db.execute(
                 "INSERT INTO config_workflows "
                 "(id, position, title, interval, keep_latest, actions_json, source_title_prefix, "
-                "token_env, enabled, version, fields_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                "token_env, enabled, version, fields_json, view, kind) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (workflow.id, position, workflow.title, workflow.interval, workflow.keep_latest,
                  _json(raw.get("actions", [])), int(workflow.source_title_prefix),
                  raw.get("token_env", workflow.token_env), int(workflow.enabled), revision,
-                 _json(list(raw))),
+                 _json(list(raw)), workflow.view, workflow.kind),
             )
             for source_position, source in enumerate(workflow.sources):
                 raw_source = raw["sources"][source_position]
                 db.execute(
                     "INSERT INTO config_sources "
                     "(workflow_id, source_key, position, id, url, label, view, full_text, "
-                    "pubdate_offset_hours, enabled, version, fields_json) "
-                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "pubdate_offset_hours, enabled, version, fields_json, full_text_mode, "
+                    "full_text_evidence_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (workflow.id, source.key, source_position, source.id,
                      raw_source.get("url", str(source.url)), source.label, source.view,
                      source.full_text.value, source.pubdate_offset_hours,
-                     int(source.enabled), revision, _json(list(raw_source))),
+                     int(source.enabled), revision, _json(list(raw_source)), source.full_text_mode,
+                     _json(source.full_text_evidence) if source.full_text_evidence is not None else None),
                 )
+        for position, subscription in enumerate(settings.subscriptions):
+            raw = data.get("subscriptions", [])[position]
+            db.execute(
+                "INSERT INTO config_subscriptions "
+                "(id, position, workflow_id, title, view, enabled, kind, version, fields_json) "
+                "VALUES(?,?,?,?,?,?,?,?,?)",
+                (subscription.id, position, subscription.workflow_id, subscription.title,
+                 subscription.view, int(subscription.enabled), subscription.kind,
+                 revision, _json(list(raw))),
+            )

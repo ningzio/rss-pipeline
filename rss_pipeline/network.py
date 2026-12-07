@@ -25,6 +25,18 @@ class Fetcher(Protocol):
     ) -> FetchResponse: ...
 
 
+class LimitedFetcher:
+    """Bound all source, inspection and full-text requests in this worker."""
+
+    def __init__(self, fetcher: Fetcher, limit: int = 6):
+        self.fetcher = fetcher
+        self.semaphore = asyncio.Semaphore(limit)
+
+    async def get(self, url: str, *, headers=None, max_bytes: int) -> FetchResponse:
+        async with self.semaphore:
+            return await self.fetcher.get(url, headers=headers, max_bytes=max_bytes)
+
+
 def _public_ip(host: str) -> None:
     address = ipaddress.ip_address(host)
     if not address.is_global or address.is_multicast or address.is_reserved:

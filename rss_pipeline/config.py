@@ -66,9 +66,21 @@ class SourceConfig(StrictModel):
     view: SourceView = SourceView.ARTICLE
     full_text: FullTextMode = FullTextMode.AUTO
     enabled: bool = True
+    full_text_mode: Literal["auto", "on", "off"] | None = None
+    full_text_evidence: dict[str, Any] | None = None
     pubdate_offset_hours: float = Field(default=0, ge=-24, le=24, allow_inf_nan=False)
 
     _without_credentials = field_validator("url")(endpoint_url)
+
+    @field_validator("full_text", mode="before")
+    @classmethod
+    def _full_text_switch(cls, value: object) -> object:
+        # Legacy drafts may still carry a boolean switch. Startup migrations
+        # rewrite those to modes before validation; a bare boolean reaching
+        # the model keeps its literal on/off meaning.
+        if isinstance(value, bool):
+            return FullTextMode.ON if value else FullTextMode.OFF
+        return value
 
     @field_validator("label")
     @classmethod
@@ -78,6 +90,12 @@ class SourceConfig(StrictModel):
     @property
     def key(self) -> str:
         return self.id or hashlib.sha256(str(self.url).encode()).hexdigest()
+
+    @property
+    def extract_full_text(self) -> bool:
+        if self.full_text_mode in {"on", "off"}:
+            return self.full_text_mode == "on"
+        return self.full_text == FullTextMode.ON
 
 
 class AIModel(StrictModel):
@@ -193,7 +211,9 @@ class ActionStep(StrictModel):
 class WorkflowConfig(StrictModel):
     id: Identifier
     title: str | None = None
+    view: SourceView = SourceView.ARTICLE
     enabled: bool = True
+    kind: Literal["aggregation", "direct"] = "aggregation"
     sources: list[SourceConfig] = Field(min_length=1)
     interval: str
     actions: list[ActionStep] = Field(default_factory=list)
@@ -229,9 +249,26 @@ class WorkflowConfig(StrictModel):
         return self
 
 
+class SubscriptionConfig(StrictModel):
+    id: Identifier
+    workflow_id: Identifier
+    title: str = Field(min_length=1, max_length=300)
+    view: SourceView = SourceView.ARTICLE
+    enabled: bool = True
+    kind: Literal["aggregation", "direct"] = "aggregation"
+
+    @field_validator("title")
+    @classmethod
+    def nonblank_title(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("title must not be blank")
+        return value.strip()
+
+
 class Config(StrictModel):
     ai: AIConfig = Field(default_factory=AIConfig)
-    workflows: list[WorkflowConfig] = Field(min_length=1)
+    workflows: list[WorkflowConfig] = Field(default_factory=list)
+    subscriptions: list[SubscriptionConfig] = Field(default_factory=list)
 
     @model_validator(mode="before")
     @classmethod
@@ -253,6 +290,25 @@ class Config(StrictModel):
 
         if len({workflow.id for workflow in self.workflows}) != len(self.workflows):
             raise ValueError("workflow IDs must be unique")
+        if len({subscription.id for subscription in self.subscriptions}) != len(self.subscriptions):
+            raise ValueError("subscription IDs must be unique")
+        if len({s.workflow_id for s in self.subscriptions}) != len(self.subscriptions):
+            raise ValueError("subscriptions must point to distinct workflows")
+        if "subscriptions" not in self.model_fields_set:
+            self.subscriptions = [SubscriptionConfig(
+                id=workflow.id, workflow_id=workflow.id, title=workflow.title or workflow.id,
+                view=workflow.view, kind=workflow.kind,
+            ) for workflow in self.workflows]
+        for workflow in self.workflows:
+            if workflow.kind == "direct" and (
+                len(workflow.sources) != 1 or workflow.actions
+            ):
+                raise ValueError("direct subscriptions require one source and zero actions")
+        workflow_map = {workflow.id: workflow for workflow in self.workflows}
+        for subscription in self.subscriptions:
+            workflow = workflow_map.get(subscription.workflow_id)
+            if workflow is not None and workflow.kind != subscription.kind:
+                raise ValueError("subscription kind must match its workflow")
         providers = {provider.id: provider for provider in self.ai.providers}
         actions = registry()
         for workflow in self.workflows:
