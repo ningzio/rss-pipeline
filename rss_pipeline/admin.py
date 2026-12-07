@@ -18,7 +18,7 @@ from .actions import registry
 from .ai import AIClients, ResolvedAI
 from .ai_catalog import NON_CHAT_MODEL_PATTERN, catalog_data, supports_chat
 from .ai_models import ModelCatalogError, fetch_models
-from .config import AIProvider, AIReference, Config, SourceConfig, SourceView
+from .config import AIProvider, AIReference, Config, FullTextMode, SourceConfig, SourceView
 from .config_file import (
     ConfigDocument,
     InvalidConfig,
@@ -162,6 +162,11 @@ def prepare_draft(text: str, previous: Snapshot, *, as_yaml: bool) -> ConfigDocu
     except ValueError as exc:
         raise InvalidConfig([str(exc)]) from None
     validate_config(restored)
+    # New drafts use the current default; only legacy files loaded at startup
+    # should migrate an omitted full_text switch to the old "off" default.
+    for workflow in restored.get("workflows", []):
+        for source in workflow.get("sources", []):
+            source.setdefault("full_text", FullTextMode.AUTO.value)
     return ConfigDocument(dump_yaml(restored))
 
 

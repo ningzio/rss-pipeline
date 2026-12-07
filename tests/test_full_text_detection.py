@@ -5,6 +5,7 @@ import stat
 from contextlib import closing
 from copy import deepcopy
 from datetime import UTC, datetime
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
@@ -51,6 +52,30 @@ def test_full_feed_and_summary_fixtures(monkeypatch, feed_length, enabled):
     assert status["threshold"] == FEED_FULL_TEXT_RATIO
     assert status["checked_at"] == 100
     assert status["next_check_at"] == 100 + RECHECK_SECONDS
+
+
+def test_sampling_uses_summary_when_content_is_empty(monkeypatch):
+    probe = AsyncMock(return_value='<p>' + '文' * 1000 + '</p>')
+    monkeypatch.setattr("rss_pipeline.full_text_detection.extract_article", probe)
+    item = article(1, "").model_copy(update={"summary": '<p>' + '文' * 1000 + '</p>'})
+    status = asyncio.run(sample_source(SourceConfig(url=TECH), [item], None, now=100))
+    assert status["enabled"] is False
+    assert status["samples"][0]["feed_length"] == 1000
+    assert status["samples"][0]["raw_feed_length"] == 1000
+    assert status["ratios"] == [1]
+
+
+def test_example_config_starts_in_auto_without_legacy_migration(tmp_path):
+    path = tmp_path / "config.yaml"
+    original = (Path(__file__).resolve().parents[1] / "config.example.yaml").read_bytes()
+    path.write_bytes(original)
+    mtime = path.stat().st_mtime_ns
+    document, settings = ConfigFile(path, path).load()
+    assert all(source.full_text == "auto" for workflow in settings.workflows
+               for source in workflow.sources)
+    assert document.text.encode() == path.read_bytes() == original
+    assert path.stat().st_mtime_ns == mtime
+    assert not list(tmp_path.glob("*.bak"))
 
 
 def test_latest_three_median_ignores_one_outlier(monkeypatch):

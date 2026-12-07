@@ -24,11 +24,13 @@ workflows:
       - id: simon-willison
         view: article  # article / social / picture / video / notification; default: article
         url: https://simonwillison.net/atom/everything/
+        full_text: auto
       - id: cloudflare
         url: https://blog.cloudflare.com/rss/
         full_text: auto
       - id: martin-fowler
         url: https://martinfowler.com/feed.atom
+        full_text: auto
     actions:
       - type: ai_filter
         ai_config: {provider: google, model: gemini-decision-1}

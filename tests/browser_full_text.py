@@ -82,6 +82,22 @@ def check_browser(base, artifacts, state):
     from playwright.sync_api import expect, sync_playwright
 
     results = []
+    backups = set(state.glob("*.bak"))
+
+    def save_draft(page):
+        with page.expect_response(lambda response: response.url == base + "/admin/api/config"
+                                  and response.request.method == "PUT") as saved:
+            page.locator("#save").click()
+        reply = saved.value
+        assert reply.status == 200
+        assert reply.json()["applied"] is True
+        assert reply.json()["restart_required"] is False
+        expect(page.locator("#save")).to_be_disabled()
+        current = page.request.get(base + "/admin/api/config", headers=AUTH)
+        assert current.headers["etag"] == reply.headers["etag"]
+        assert set(state.glob("*.bak")) == backups
+        return reply, current.json()
+
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         for width, height in ((1440, 1100), (390, 844)):
@@ -148,7 +164,8 @@ def check_browser(base, artifacts, state):
 
             page.get_by_role("button", name="添加来源", exact=True).click()
             expect(page.get_by_role("combobox", name="来源 5 全文模式", exact=True)).to_have_value("auto")
-            page.get_by_role("button", name="移除来源 5", exact=True).click()
+            new_source_url = f"https://fixtures.example.org/new-source-{width}.xml"
+            page.get_by_role("textbox", name="来源 5 URL", exact=True).fill(new_source_url)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
             # The run snapshot retains the auto evidence after settings are overridden.
@@ -160,22 +177,68 @@ def check_browser(base, artifacts, state):
             modes[1].select_option("off")
             expect(statuses.nth(0)).to_contain_text("人工开启")
             expect(statuses.nth(1)).to_contain_text("人工关闭")
-            with page.expect_response(lambda response: response.url == base + "/admin/api/config"
-                                      and response.request.method == "PUT") as saved:
-                page.locator("#save").click()
-            assert saved.value.status == 200
-            expect(page.locator("#save")).to_be_disabled()
-            config = page.request.get(base + "/admin/api/config", headers=AUTH).json()
+            saved, config = save_draft(page)
             workflow = next(entry for entry in config["workflows"] if entry["id"] == workflow_id)
-            assert [source["full_text"] for source in workflow["sources"]] == ["on", "off", "on", "off"]
+            assert [source["full_text"] for source in workflow["sources"]] == [
+                "on", "off", "on", "off", "auto",
+            ]
+            sent = next(entry for entry in saved.request.post_data_json["workflows"]
+                        if entry["id"] == workflow_id)
+            assert sent["sources"][-1]["full_text"] == "auto"
+            live = page.request.get(sources_url, headers=AUTH).json()["sources"][-1]
+            assert live["url"] == new_source_url and live["full_text"] == "auto"
+
+            # Edit again before reloading, so the second save uses the returned ETag.
+            page.get_by_role("textbox", name="来源 5 显示名", exact=True).fill("新增自动来源")
+            second, _ = save_draft(page)
+            assert second.request.headers["if-match"] == saved.headers["etag"]
+            (artifacts / f"new-source-save-{width}.json").write_text(json.dumps({
+                "source": live, "mode_sent_by_ui": sent["sources"][-1]["full_text"],
+                "save_status": saved.status, "followup_save_status": second.status,
+                "first_etag": saved.headers["etag"],
+                "followup_if_match": second.request.headers["if-match"],
+                "second_etag": second.headers["etag"], "new_backups": 0,
+            }, ensure_ascii=False, indent=2))
             page.locator("#reload").click()
             expect(page.locator("#notice")).to_contain_text("已重新读取配置")
             expect(page.get_by_role("combobox", name="来源 1 全文模式", exact=True)).to_have_value("on")
             expect(page.get_by_role("combobox", name="来源 2 全文模式", exact=True)).to_have_value("off")
+            expect(page.get_by_role("combobox", name="来源 5 全文模式", exact=True)).to_have_value("auto")
+            expect(page.get_by_role("textbox", name="来源 5 显示名", exact=True)).to_have_value("新增自动来源")
+            page.locator(".source-card").last.screenshot(
+                path=str(artifacts / f"new-source-{width}.png"),
+            )
+
+            # The first source of a newly created workflow has the same default.
+            page.get_by_role("button", name="新建工作流", exact=True).click()
+            new_workflow_id = f"new-workflow-{width}"
+            page.get_by_role("textbox", name="工作流 ID", exact=True).fill(new_workflow_id)
+            page.get_by_role("textbox", name="来源 1 URL", exact=True).fill(
+                f"https://fixtures.example.org/{new_workflow_id}.xml",
+            )
+            expect(page.get_by_role("combobox", name="来源 1 全文模式", exact=True)).to_have_value("auto")
+            created, config = save_draft(page)
+            sent = next(entry for entry in created.request.post_data_json["workflows"]
+                        if entry["id"] == new_workflow_id)
+            assert sent["sources"][0]["full_text"] == "auto"
+            workflow = next(entry for entry in config["workflows"] if entry["id"] == new_workflow_id)
+            assert workflow["sources"][0]["full_text"] == "auto"
+            live_url = f"{base}/admin/api/workflows/{new_workflow_id}/sources"
+            assert page.request.get(live_url, headers=AUTH).json()["sources"][0]["full_text"] == "auto"
+            page.locator("#reload").click()
+            expect(page.locator("#notice")).to_contain_text("已重新读取配置")
+            expect(page.get_by_role("combobox", name="来源 1 全文模式", exact=True)).to_have_value("auto")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.locator(".source-card").first.screenshot(
+                path=str(artifacts / f"new-workflow-{width}.png"),
+            )
             assert not errors, errors
             results.append({"viewport": [width, height], "auto_decisions_and_evidence": "passed",
                             "identity_edit_clears_evidence_and_revert_restores": "passed",
-                            "new_source_default_auto": "passed", "manual_override_saved": "passed",
+                            "new_source_default_auto_saved_and_reloaded": "passed",
+                            "new_workflow_default_auto_saved_and_reloaded": "passed",
+                            "followup_save_with_returned_etag": "passed",
+                            "no_migration_backups_on_save": "passed", "manual_override_saved": "passed",
                             "run_snapshot_evidence": "passed", "horizontal_overflow": False,
                             "console_errors": errors})
             context.close()

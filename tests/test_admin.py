@@ -195,6 +195,58 @@ def test_edit_keeps_action_reference_and_applies_without_restart(config_files, a
         assert "Updated feed title" in restarted.get("/feeds/tech.xml?token=feed-test-token").text
 
 
+@pytest.mark.parametrize("as_yaml", [False, True])
+@pytest.mark.parametrize("new_workflow", [False, True])
+def test_new_source_defaults_to_auto_without_migration_or_stale_etag(
+    config_files, as_yaml, new_workflow,
+):
+    _, destination = config_files
+    source = {"id": "new-source", "url": "https://example.org/brand-new.xml"}
+    fetcher = SourceResponses(**{url: [(304, {}, b"")] * 3 for url in (TECH, source["url"])})
+    endpoint = YAML_URL if as_yaml else CONFIG_URL
+    with admin_client(config_files, fetcher=fetcher) as client:
+        model, etag = read_model(client)
+        backups = set(destination.parent.glob("*.bak"))
+        assert model["workflows"][0]["sources"][0]["full_text"] == "off"
+        if new_workflow:
+            model["workflows"].append({
+                "id": "new-workflow", "interval": "30m", "sources": [source], "actions": [],
+            })
+        else:
+            model["workflows"][0]["sources"].append(source)
+        workflow_id = model["workflows"][-1]["id"]
+        saved = client.put(
+            endpoint, headers={**AUTH, "If-Match": etag},
+            **({"content": dump_yaml(model)} if as_yaml else {"json": model}),
+        )
+        assert saved.status_code == 200
+        assert saved.json()["applied"] is True
+        persisted = read_yaml(destination.read_text())
+        assert persisted["workflows"][-1]["sources"][-1]["full_text"] == "auto"
+        assert client.app.state.pollers[workflow_id].workflow.sources[-1].full_text == "auto"
+        sources = client.get(f"/admin/api/workflows/{workflow_id}/sources", headers=AUTH)
+        assert sources.json()["sources"][-1]["full_text"] == "auto"
+        assert saved.json()["restart_required"] is False
+        assert set(destination.parent.glob("*.bak")) == backups
+        reloaded, current_etag = read_model(client)
+        assert reloaded["workflows"][-1]["sources"][-1]["full_text"] == "auto"
+        assert current_etag == saved.headers["etag"]
+        assert reloaded["workflows"][0]["sources"][0]["full_text"] == "off"
+
+        # A real second edit must accept the revision returned by the first save.
+        reloaded["workflows"][-1]["title"] = "Saved a second time"
+        second = client.put(
+            endpoint, headers={**AUTH, "If-Match": saved.headers["etag"]},
+            **({"content": dump_yaml(reloaded)} if as_yaml else {"json": reloaded}),
+        )
+        assert second.status_code == 200
+        assert second.json()["applied"] is True
+        assert second.json()["restart_required"] is False
+        assert read_model(client)[1] == second.headers["etag"]
+        assert client.app.state.workflows[workflow_id].title == "Saved a second time"
+        assert set(destination.parent.glob("*.bak")) == backups
+
+
 @pytest.mark.parametrize(
     "base_url",
     ["http://cli-proxy-api:8317/v1", "http://localhost:8317/v1", "https://cpa.example.net/v1"],

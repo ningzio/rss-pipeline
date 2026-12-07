@@ -66,11 +66,11 @@ async def sample_source(
             if extracted_length < 100:
                 failures.append("extraction_too_short")
                 continue
-            feed_length = len(comparison_text(item.content, item.title))
+            feed_length = len(comparison_text(item.body, item.title))
             samples.append({
                 "feed_length": feed_length, "extracted_length": extracted_length,
                 "ratio": round(feed_length / extracted_length, 6),
-                "raw_feed_length": len(plain_text(item.content)),
+                "raw_feed_length": len(plain_text(item.body)),
                 "raw_extracted_length": len(plain_text(article or "")),
             })
         except Exception as exc:

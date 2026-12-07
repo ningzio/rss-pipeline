@@ -1,6 +1,6 @@
-import { runRecords } from "./runs.js?v=20261207.12";
-import { actionCanvas } from "./canvas.js?v=20261207.12";
-import { fullTextModes, fullTextStatus } from "./full_text.js?v=20261207.12";
+import { runRecords } from "./runs.js?v=20261207.14";
+import { actionCanvas } from "./canvas.js?v=20261207.14";
+import { fullTextModes, fullTextStatus } from "./full_text.js?v=20261207.14";
 
 const svgNamespace = "http://www.w3.org/2000/svg";
 const paths = {
@@ -323,7 +323,7 @@ export class VisualEditor {
     this.selected.workflow = this.draft.workflows.length;
     this.draft.workflows.push({
       id: `workflow-${index}`, interval: "30m", keep_latest: 50,
-      sources: [{ url: "" }], actions: [],
+      sources: [{ url: "", full_text: "auto" }], actions: [],
     });
     this.changed({ render: true });
     this.form.querySelector('[aria-label="工作流 ID"]')?.select();
@@ -665,7 +665,7 @@ export class VisualEditor {
     }
     if (!workflow.sources.length) list.append(element("p", "empty-note", "至少添加一个订阅来源。"));
     const add = button("添加来源", () => {
-      workflow.sources.push({ url: "" });
+      workflow.sources.push({ url: "", full_text: "auto" });
       this.changed({ render: true });
       this.form.querySelector(`[aria-label="来源 ${workflow.sources.length} URL"]`)?.focus();
     }, { glyph: "plus" });
