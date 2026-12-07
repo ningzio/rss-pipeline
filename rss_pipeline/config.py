@@ -59,12 +59,9 @@ class SourceConfig(StrictModel):
     label: str | None = None
     view: SourceView = SourceView.ARTICLE
     full_text: bool = False
-<<<<<<< Updated upstream
     enabled: bool = True
-=======
     full_text_mode: Literal["auto", "on", "off"] | None = None
     full_text_evidence: dict[str, Any] | None = None
->>>>>>> Stashed changes
     pubdate_offset_hours: float = Field(default=0, ge=-24, le=24, allow_inf_nan=False)
 
     _without_credentials = field_validator("url")(endpoint_url)
@@ -198,13 +195,9 @@ class ActionStep(StrictModel):
 class WorkflowConfig(StrictModel):
     id: Identifier
     title: str | None = None
-<<<<<<< Updated upstream
-    enabled: bool = True
-=======
     view: SourceView = SourceView.ARTICLE
     enabled: bool = True
     kind: Literal["aggregation", "direct"] = "aggregation"
->>>>>>> Stashed changes
     sources: list[SourceConfig] = Field(min_length=1)
     interval: str
     actions: list[ActionStep] = Field(default_factory=list)

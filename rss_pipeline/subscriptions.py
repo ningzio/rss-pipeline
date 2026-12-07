@@ -1,6 +1,7 @@
 """Reader subscriptions use the existing workflow, store and scheduler pipeline."""
 
 import asyncio
+import sqlite3
 from copy import deepcopy
 from uuid import uuid4
 
@@ -210,12 +211,14 @@ async def subscription_write(request: Request, identifier=None):
                                 workflow["sources"][0]["view"] = values["view"]
             Config.model_validate(data)
             document = ConfigDocument(dump_yaml(data))
-            await asyncio.to_thread(request.app.state.config_file.save, document, revision)
+            saved = await asyncio.to_thread(request.app.state.config_store.save, document, revision)
+            if isinstance(saved, ConfigDocument):
+                document = saved
         except (ValidationError, InvalidConfig):
             raise HTTPException(422, "订阅字段无效，请检查 RSS 地址、标题和阅读样式", headers=NO_STORE) from None
         except StaleConfig:
             raise HTTPException(412, "配置已被修改，请重新读取后再保存", headers=NO_STORE) from None
-        except OSError:
+        except (OSError, UnicodeError, sqlite3.Error):
             raise HTTPException(503, "无法保存订阅，请重试", headers=NO_STORE) from None
         result = await apply_saved_config(request)
         saved = await asyncio.to_thread(snapshot_from, request, document, snapshot.stored_keys)

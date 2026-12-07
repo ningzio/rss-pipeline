@@ -215,7 +215,7 @@ def create_app(
         application.state.active_stored_secrets = stored_secrets
         application.state.active_credentials = credentials
         providers = {provider.id: provider for provider in settings.ai.providers}
-        workflows = {workflow.id: workflow for workflow in settings.workflows if workflow.enabled}
+        workflows = {workflow.id: workflow for workflow in settings.workflows}
         pollers: dict[str, Poller] = {}
         database_lock = asyncio.Lock()
         state_lock = asyncio.Lock()
@@ -319,9 +319,7 @@ def create_app(
                 }
                 updated_providers = {provider.id: provider for provider in updated.ai.providers}
                 updated_models = ai or AIClients(updated_credentials)
-                updated_workflows = {
-                    workflow.id: workflow for workflow in updated.workflows if workflow.enabled
-                }
+                updated_workflows = {workflow.id: workflow for workflow in updated.workflows}
                 updated_pollers = {}
                 for workflow in updated_workflows.values():
                     previous = pollers.get(workflow.id)
@@ -373,13 +371,8 @@ def create_app(
                     tasks.update(
                         {
                             wf.id: register(wf, updated_pollers[wf.id], models, providers)
-<<<<<<< Updated upstream
                             for wf in updated_workflows.values()
-                            if wf.id not in tasks
-=======
-                            for wf in updated.workflows
                             if wf.enabled and wf.id not in tasks
->>>>>>> Stashed changes
                         }
                     )
                     application.state.workflows = workflows

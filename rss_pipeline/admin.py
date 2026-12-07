@@ -241,12 +241,6 @@ async def save_config(request: Request) -> JSONResponse:
         if snapshot.document.etag != revision:
             raise HTTPException(412, "配置已被修改，请重新读取后再保存", headers=NO_STORE)
         try:
-<<<<<<< Updated upstream
-            document = await asyncio.to_thread(prepare_draft, draft, snapshot, as_yaml=as_yaml)
-            saved = await asyncio.to_thread(request.app.state.config_file.save, document, revision)
-            if isinstance(saved, ConfigDocument):
-                document = saved
-=======
             document = await asyncio.to_thread(
                 prepare_draft, draft, snapshot, as_yaml=as_yaml,
                 saved_workflow_id=request.headers.get("x-saved-aggregation"),
@@ -255,8 +249,9 @@ async def save_config(request: Request) -> JSONResponse:
                 snapshot.data, read_yaml(document.text),
                 set(filter(None, request.headers.get("x-confirm-subscriptions", "").split(","))),
             )
-            await asyncio.to_thread(request.app.state.config_file.save, document, revision)
->>>>>>> Stashed changes
+            saved = await asyncio.to_thread(request.app.state.config_store.save, document, revision)
+            if isinstance(saved, ConfigDocument):
+                document = saved
         except InvalidConfig as exc:
             raise HTTPException(
                 422, redact_config(exc.issues, snapshot.known_keys), headers=NO_STORE

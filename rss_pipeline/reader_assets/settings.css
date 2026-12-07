@@ -1,4 +1,4 @@
-@import url('/reader/assets/fonts.css?v=20261207.13');
+@import url('/reader/assets/fonts.css?v=20261207.14');
 .settings-root, #settings-root {
   --page:#f5f1e8;--paper:#faf7ef;--side:#eee9df;--ink:#37392f;--text:#37392f;--muted:#616557;--line:#d9d6cb;--edge:#808373;--hover:#eae5da;--selected:#eae6db;--accent:#78634b;--on-accent:#faf7ef;--focus:#78634b;--danger:#973f35;--danger-bg:#f5e9e1;--warning:#785a28;--success:#4c6550;--field:#fcfaf5;--mono:ui-monospace,SFMono-Regular,Consolas,monospace;--song:'Reader Song','Songti SC',serif;--sans:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Noto Sans CJK SC','Microsoft YaHei',sans-serif;
   position:fixed;inset:0;z-index:50;overflow:auto;overscroll-behavior:contain;color:var(--ink);background:var(--page);font:14px/1.6 var(--sans);font-synthesis:none;color-scheme:light;scrollbar-width:thin;scrollbar-color:var(--edge) var(--page);-webkit-font-smoothing:antialiased;
@@ -164,8 +164,9 @@ body.settings-active {overflow:hidden}
 #settings-root .canvas-legend {display:flex;gap:15px;padding:12px;font-size:11px;color:var(--muted)}
 #settings-root #settings-yaml {font:12px/1.9 var(--mono);min-height:65dvh;white-space:pre;overflow:auto}
 body.settings-active dialog.provider-dialog {
+  box-sizing:border-box;
   --page:#f5f1e8;--paper:#faf7ef;--side:#eee9df;--ink:#37392f;--text:#37392f;--muted:#616557;--line:#d9d6cb;--edge:#808373;--hover:#eae5da;--selected:#eae6db;--accent:#78634b;--on-accent:#faf7ef;--focus:#78634b;--danger:#973f35;--danger-bg:#f5e9e1;--field:#fcfaf5;--sans:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;--song:'Reader Song','Songti SC',serif;--mono:ui-monospace,SFMono-Regular,Consolas,monospace;
-  width:min(640px,calc(100vw - 48px));max-width:none;max-height:calc(100dvh - 64px);margin:auto;padding:26px 28px;color:var(--ink);background:var(--paper);border:1px solid var(--edge);border-radius:3px;font:14px/1.6 var(--sans);box-shadow:none;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--edge) var(--paper)
+  width:min(640px,calc(100vw - 48px));max-width:none;max-height:calc(100dvh - 64px);margin:auto;padding:26px 28px;color:var(--ink);background:var(--paper);border:1px solid var(--edge);border-radius:3px;font:14px/1.6 var(--sans);box-shadow:none;overflow:auto;overflow-wrap:anywhere;scrollbar-width:thin;scrollbar-color:var(--edge) var(--paper)
 }
 body.settings-active dialog.provider-dialog::backdrop {background:rgb(27 29 23 / 45%)}
 body.settings-active dialog.provider-dialog>.section-head {display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:22px}

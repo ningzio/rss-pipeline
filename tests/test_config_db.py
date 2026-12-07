@@ -195,7 +195,8 @@ def test_missing_revision_cannot_overwrite_existing_configuration(source):
     with pytest.raises(InvalidConfig, match="缺少版本"):
         repo.initialize(source[0])
     with closing(repo.database.connect()) as db, db:
-        db.execute("INSERT INTO config_state(id, revision) VALUES(1, ?)", (document.revision,))
+        db.execute("INSERT INTO config_state(id, revision, reader_version) VALUES(1, ?, 1)",
+                   (document.revision,))
     assert repo.load() == (document, settings)
 
 
@@ -288,7 +289,8 @@ def test_source_modes_views_enabled_and_secret_references_are_sql_fields(source,
         provider = db.execute("SELECT secret_name, legacy_api_key_env FROM config_ai_providers").fetchone()
         assert tuple(provider) == ("CHAT_API_KEY", "OLD_CHAT_KEY")
         assert secret_value not in "\n".join(db.iterdump())
-        # Auto is reserved structurally, but cannot silently acquire behavior before T-68.
+        # T-68 interprets the formerly reserved auto mode conservatively.
         db.execute("UPDATE config_sources SET full_text='auto' WHERE position=0")
-    with pytest.raises(InvalidConfig, match="auto"):
-        repo.load()
+    auto = repo.load()[1].workflows[0].sources[0]
+    assert auto.full_text_mode == "auto"
+    assert auto.extract_full_text is False  # No evidence to enable extraction yet.

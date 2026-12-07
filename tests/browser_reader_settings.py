@@ -127,8 +127,10 @@ def main(base, output):
                 capture(page, output, prefix + "-login-error")
                 login(page)
                 if width == 390:
+                    expect(page.get_by_role("navigation", name="设置目录", exact=True)).to_be_visible()
                     capture(page, output, prefix + "-settings-home")
                     navigate(page, "subscriptions")
+                expect(page.locator(".settings-sub-row").nth(6)).to_be_visible()
                 capture(page, output, prefix + "-subscriptions")
                 assert page.locator(".settings-sub-row").count() >= 7
                 expect(page.locator("#settings-root")).to_contain_text("准备中")

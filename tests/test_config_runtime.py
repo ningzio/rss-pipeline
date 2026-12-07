@@ -75,6 +75,11 @@ def test_six_workflow_migration_preserves_ordered_feed_titles_and_roundtrips(
         with TestClient(create_app(state_dir=directory, fetcher=FixtureFeeds(), ai=UnusedAI())) as app:
             wait_for_initial_feeds(app)
             before = feed_titles(app)
+    # File-backend fallback also performs the idempotent T-68 reader migration.
+    backup, = configuration.parent.glob("config.yaml.*.reader.bak")
+    assert backup.read_bytes() == original
+    assert backup.stat().st_mode & 0o777 == 0o600
+    original = configuration.read_bytes()
     database = Database(directory / "_pipeline.sqlite3")
     with closing(database.connect()) as connection:
         original_entries = [tuple(row) for row in connection.execute("SELECT * FROM entries ORDER BY id")]
@@ -170,7 +175,8 @@ def test_out_of_band_db_save_hot_applies_workflow_and_source_enabled_flags(
         assert counts[disabled_source] == previous_counts[disabled_source]
         for source in draft["workflows"][1]["sources"]:
             assert counts[source["url"]] == previous_counts[source["url"]]
-        assert app.get("/feeds/fixture-1.xml").status_code == 404
+        # Pausing stops production while the last published feed remains readable.
+        assert app.get("/feeds/fixture-1.xml").status_code == 200
         assert not app.app.state.workflows["fixture-0"].sources[0].enabled
         assert Config.model_validate(draft) == repository.load()[1]
         assert parse_config(configuration.read_text()).workflows[0].title != "Edited directly in DB"
