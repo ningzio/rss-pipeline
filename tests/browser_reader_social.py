@@ -13,11 +13,14 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from browser_reader_design import contrast
-from browser_reader_views import no_overflow
+from browser_reader_views import no_overflow, source
 from playwright.sync_api import expect, sync_playwright
 from reader_views_fixture import fixture_guid
 
 ROOT = Path(__file__).resolve().parents[1]
+LONG_TITLE = "很长的社区真实标题用于验证两行截断。" * 15
+LONG_NAME = "很长的作者姓名用于验证省略与完整阅读。" * 15
+TOTAL = 20
 FEEDS = [
     {"id": "x-subscriptions", "title": "X 订阅", "sources": [
         {"id": "x", "title": "测试作者", "view": "social"},
@@ -50,7 +53,7 @@ def fixtures(base):
                  '<p><strong>AI 翻译</strong></p><p>合成译文内容。</p>' + quote
                  + '<hr><p><strong>原文</strong></p>' + original)
     x = [
-        item("short", "[测试作者] 这是被硬切的假标题", '<p>短帖正文，只出现一次。<a href="https://example.org/read">正文链接</a></p>'),
+        item("short", "[测试作者] 这是被硬切的假标题", '短帖正文，只出现一次。<a href="https://example.org/read">正文链接</a>'),
         item("quote", "[测试作者] 重复的假标题", published),
         item("long", "[测试作者] 长帖假标题", "<p>" + "长帖子需要按真实行数截断，同时保留完整的阅读入口。" * 45 + "</p>"),
         item("gallery", "[测试作者] 图库假标题", '<p><strong>AI 翻译</strong></p><p>译文。</p>' + image(1)
@@ -63,6 +66,9 @@ def fixtures(base):
         item("plain-quote", "[测试作者] 普通引文", '<p>普通引文前。</p><blockquote>没有社交引用语义的文字。</blockquote><p>普通引文后。</p>'),
         item("unsafe", "[测试作者] 安全预览", '<p>可阅读的内容。</p><script>window.badFeed=true</script><img src="javascript:alert(1)"><a href="javascript:alert(1)">不安全链接</a>'),
         item("sections", "[测试作者] 原文在前", '<p><strong>原文</strong></p><p>仅此原文。</p><hr><p><strong>AI 翻译</strong></p><p>后续译文不可混入列表。</p>'),
+        item("nested", "[测试作者] 嵌套引用", '<div class="rsshub-quote"><p>第一层引用。</p><blockquote class="rsshub-quote"><p class="rsshub-quote-author">仅属于内层的作者</p><p>更深引用。</p></blockquote></div>'
+             '<div class="rsshub-reply-context"><blockquote><a href="https://example.org/author">第二引用作者</a><p>第二引用正文。</p></blockquote></div>'),
+        item("video", "[测试作者] 没有视频封面", '<video><source src="https://example.org/video.mp4"></video>'),
     ]
     community = [
         item("community", "[V2EX 最热主题] 社区的真实标题", "<p>" + "这是社区长文，保留真实标题并控制时间线的文字预算。" * 35 + "</p>",
@@ -75,6 +81,8 @@ def fixtures(base):
              link="https://www.v2ex.com/t/author"),
         item("broken", "[LINUX DO 热门话题] 图片失败仍可阅读", f'<p>图片失败保留正文。</p><img src="{base}/fixtures/missing.jpg" alt="失败配图">',
              source="LINUX DO 热门话题", sid="linux", link="https://linux.do/t/broken"),
+        item("long-name", "[V2EX 最热主题] " + LONG_TITLE, '<p>长名称也不撑宽时间线。</p>', source="V2EX 最热主题", sid="v2ex", author=LONG_NAME,
+             link="https://www.v2ex.com/t/long-name"),
     ]
     return {"x-subscriptions": x, "community": community}
 
@@ -113,7 +121,7 @@ def row(page, identity, feed="x-subscriptions"):
 def choose_social(page):
     nav = "#view-bottom" if page.viewport_size["width"] < 768 else "#view-rail"
     page.locator(nav + ' [data-view="social"]').click()
-    expect(page.locator(".social-entry")).to_have_count(17)
+    expect(page.locator(".social-entry")).to_have_count(TOTAL)
     page.evaluate("document.fonts.ready")
 
 
@@ -143,6 +151,7 @@ def walk(page, context, base, out, width, theme):
     expect(page.locator("#article-title")).to_have_class("social-accessible-title")
     expect(page.locator("#reading-meta")).to_be_hidden()
     expect(page.locator("#social-reading-meta .social-identity")).to_have_text("测试作者")
+    expect(page.locator("#article-content")).to_contain_text("短帖正文，只出现一次。")
     expect(short).to_have_class(re.compile("read"))
     close_reader(page)
     expect(short).to_be_focused()
@@ -157,7 +166,8 @@ def walk(page, context, base, out, width, theme):
     assert page.locator("#article-content .content-label").all_text_contents() == ["AI 摘要", "AI 翻译", "原文"]
     assert page.locator("#article-content .social-reader-quote").count() == 2
     last_quote = page.locator(".social-reader-quote").last
-    assert last_quote.bounding_box()["y"] < 180
+    expect(last_quote).to_be_in_viewport()
+    page.wait_for_function("document.querySelectorAll('.social-reader-quote')[1].getBoundingClientRect().y < 180")
     close_reader(page)
 
     long = row(page, "long")
@@ -180,9 +190,13 @@ def walk(page, context, base, out, width, theme):
     thirteen = row(page, "thirteen", "community")
     expect(thirteen.locator(".social-media .social-image")).to_have_count(4)
     expect(thirteen.locator(".social-more-images")).to_have_text("+9")
-    thirteen.scroll_into_view_if_needed()
-    before = page.locator("#timeline-scroll").evaluate("e=>e.scrollTop")
+    thirteen.locator(".social-image").last.scroll_into_view_if_needed()
+    thirteen.locator(".social-image img").last.evaluate("e=>e.decode()")
+    thirteen.locator(".social-image").last.evaluate("""e=>e.addEventListener('pointerdown', () => {
+      window.socialClickTop = document.querySelector('#timeline-scroll').scrollTop;
+    }, {once:true})""")
     thirteen.locator(".social-image").last.click()
+    before = page.evaluate("window.socialClickTop")
     expect(page.locator("#image-lightbox")).to_be_visible()
     expect(page.locator("#reader-layer")).not_to_be_visible()
     expect(page.locator("#lightbox-position")).to_have_text("4 / 13")
@@ -212,16 +226,33 @@ def walk(page, context, base, out, width, theme):
     cover = row(page, "cover", "community")
     expect(cover.locator(".social-time")).to_have_text("时间未提供")
     expect(cover.locator(".social-body")).to_have_count(0)
-    expect(cover.locator(".social-cover-caption")).to_have_text("视频封面 · 前往原文 ↗")
+    expect(cover.locator(".social-cover-caption")).to_have_text("视频封面 · 前往原文")
     expect(row(page, "unknown").locator(".social-identity")).to_have_text("作者未提供")
     expect(row(page, "author", "community").locator(".social-identity")).to_have_text("真实字段作者")
     expect(row(page, "empty").locator(".social-body-empty")).to_be_visible()
     expect(row(page, "fallback").locator(".social-more")).to_be_visible()
     expect(row(page, "two").locator(".social-image")).to_have_count(2)
     expect(row(page, "plain-quote").locator(".social-quote")).to_have_count(0)
+    expect(row(page, "plain-quote").locator("blockquote")).to_have_count(1)
     expect(row(page, "unsafe").locator("script, img[src^='javascript:'], a[href^='javascript:']")).to_have_count(0)
     assert not page.evaluate("Boolean(window.badFeed)")
     assert "后续译文" not in row(page, "sections").inner_text()
+    long_name = row(page, "long-name", "community")
+    expect(long_name.locator(".social-identity")).to_have_attribute("title", LONG_NAME)
+    expect(long_name.locator(".social-more")).to_be_visible()
+    title_size = long_name.locator(".social-title").evaluate("e=>({height:e.clientHeight,line:parseFloat(getComputedStyle(e).lineHeight)})")
+    assert 1.9 < title_size["height"] / title_size["line"] < 2.1, title_size
+    expect(row(page, "video").locator("video")).to_have_count(0)
+    expect(row(page, "video").locator(".social-original-link")).to_have_attribute("href", "https://x.com/fixture/status/video")
+    nested = row(page, "nested")
+    expect(nested.locator(".social-quote")).to_have_count(2)
+    expect(nested.locator(".social-quote-author").first).to_have_text("引用内容")
+    expect(nested.locator(".social-quote-author").last).to_have_text("第二引用作者")
+    expect(nested.locator(".social-more-quote").first).to_be_visible()
+    nested.locator(".social-more-quote").first.click()
+    expect(page.locator("#article-content .social-reader-quote")).to_have_count(3)
+    expect(page.locator("#article-content")).to_contain_text("更深引用。")
+    close_reader(page)
     broken = row(page, "broken", "community")
     broken.scroll_into_view_if_needed()
     expect(broken.locator(".social-image-error")).to_have_text("图片未能加载")
@@ -231,19 +262,46 @@ def walk(page, context, base, out, width, theme):
     # Both themes, long-name stress, text enlargement and all-read remain legible.
     colors = contrast(page, [".social-body", ".social-title", ".social-identity", ".social-time", ".social-origin"])
     assert min(v["ratio"] for v in colors) >= 4.5, colors
+    page.locator("#timeline-scroll").evaluate("e=>e.scrollTop=0")
+    expect(page.locator("#list-meta")).to_have_attribute("aria-hidden", "false")
     page.locator("#mark-workflow-read").click()
     expect(page.locator(".social-entry.unread")).to_have_count(0)
-    expect(page.locator(".social-entry")).to_have_count(17)
+    expect(page.locator(".social-entry")).to_have_count(TOTAL)
     expect(page.locator("#unread-summary")).to_have_text("0 篇未读")
     page.locator("#undo-read").click()
     assert page.locator(".social-entry.unread").count() > 0
     page.locator("#timeline-scroll").evaluate("e=>e.scrollTop=0")
     page.screenshot(path=str(out / f"timeline-{width}-{theme}.png"))
-    page.add_style_tag(content=".social-body{font-size:200%}.social-title{font-size:200%}")
+    page.locator(".social-body, .social-title").evaluate_all("nodes=>nodes.forEach(e=>e.style.fontSize=(parseFloat(getComputedStyle(e).fontSize)*2)+'px')")
     no_overflow(page)
+
+    # Refresh failures keep old posts, and empty sources differ from no sources.
+    def failed_feed(route):
+        route.fulfill(status=503, body="fixture unavailable")
+    context.route("**/feeds/community.xml", failed_feed)
+    page.locator("#refresh").click()
+    expect(page.locator("#refresh")).to_be_enabled()
+    expect(page.locator(".social-entry")).to_have_count(TOTAL)
+    expect(page.locator("#feed-status")).to_contain_text("已保留")
+    context.unroute("**/feeds/community.xml", failed_feed)
+    page.locator("#refresh").click()
+    expect(page.locator("#refresh")).to_be_enabled()
+    expect(row(page, "short")).to_have_class(re.compile("read"))
+    source(page, "空来源")
+    expect(page.locator(".social-entry")).to_have_count(0)
+    expect(page.locator("#empty-title")).to_have_text("这里还没有帖子")
+    page.screenshot(path=str(out / f"empty-source-{width}-{theme}.png"))
+    page.locator("#empty-action").click()
+    expect(page.locator(".social-entry")).to_have_count(TOTAL)
+    context.route("**/reader/api/feeds", lambda r: r.fulfill(json=[]))
+    page.locator("#refresh").click()
+    expect(page.locator("#refresh")).to_be_enabled()
+    expect(page.locator("#empty-title")).to_have_text("还没有社媒订阅")
+    page.screenshot(path=str(out / f"no-sources-{width}-{theme}.png"))
     return {"shape_checks": True, "links_do_not_open_reader": True, "original_section_and_published_order": True,
             "clamps_6_3_2": True, "gallery_4_plus9_full13": True, "history_focus_scroll": True,
-            "read_and_undo": True, "safe_html": True, "contrast_min": min(v["ratio"] for v in colors), "text_200_percent": True}
+            "read_and_undo": True, "safe_html": True, "contrast_min": min(v["ratio"] for v in colors), "text_200_percent": True,
+            "partial_failure_retains_posts": True, "distinct_empty_states": True, "nested_quotes": True}
 
 
 def main():

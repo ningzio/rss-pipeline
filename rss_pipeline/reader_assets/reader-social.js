@@ -10,6 +10,56 @@ function element(tag, className, text) {
   return node;
 }
 
+function smallIcon(path) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 20 20");
+  svg.setAttribute("aria-hidden", "true");
+  const shape = document.createElementNS(svg.namespaceURI, "path");
+  shape.setAttribute("d", path);
+  svg.append(shape);
+  return svg;
+}
+
+function normalizeWhitespace(fragment) {
+  const walker = document.createTreeWalker(fragment, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  let newlines = 0;
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    nodes.push(node);
+    let value = "";
+    for (const char of node.nodeValue.replace(/\r\n?/gu, "\n").replace(/[\t\f ]+/gu, " ")) {
+      if (char === "\n") { if (newlines < 2) value += char; newlines++; }
+      else if (char !== " " || !newlines) { value += char; newlines = 0; }
+    }
+    node.nodeValue = value;
+  }
+  for (const node of nodes) {
+    node.nodeValue = node.nodeValue.trimStart();
+    if (node.nodeValue) break;
+  }
+  for (const node of nodes.reverse()) {
+    node.nodeValue = node.nodeValue.trimEnd();
+    if (node.nodeValue) break;
+  }
+}
+
+function compactQuote(node) {
+  const fragment = document.createDocumentFragment();
+  for (const child of node.childNodes) {
+    if (child.nodeType === Node.TEXT_NODE) fragment.append(child.nodeValue.replace(/\s+/gu, " "));
+    else if (child.nodeType === Node.ELEMENT_NODE) {
+      if (BLOCKS.has(child.tagName)) fragment.append(" ", compactQuote(child), " ");
+      else {
+        const inline = child.cloneNode();
+        inline.append(compactQuote(child));
+        fragment.append(inline);
+      }
+    }
+  }
+  return fragment;
+}
+
 function platform(entry) {
   const host = new URL(entry.baseURL).hostname;
   if (entry.workflowId === "x-subscriptions" || /(^|\.)(x|twitter)\.com$/iu.test(host)) return "X";
@@ -69,6 +119,7 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
     let text = document.createDocumentFragment();
     let mediaAdded = false;
     const flush = () => {
+      normalizeWhitespace(text);
       if (text.textContent.trim()) segments.push({ type: "text", fragment: text });
       text = document.createDocumentFragment();
     };
@@ -78,7 +129,8 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
       if (node.matches(QUOTES)) {
         flush();
         const quote = node.cloneNode(true);
-        const authorNode = quote.querySelector(".rsshub-quote-author")
+        const authorNode = Array.from(quote.querySelectorAll(".rsshub-quote-author"))
+          .find((author) => author.parentElement.closest("blockquote, .rsshub-quote, .quote") === quote)
           || (node.parentElement?.matches(".rsshub-reply-context") ? quote.querySelector(":scope > a:first-child") : null);
         const quoteAuthor = authorNode?.textContent.trim() || "";
         authorNode?.remove();
@@ -87,9 +139,8 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
         const nested = quote.querySelectorAll(QUOTES).length > 0;
         quote.querySelectorAll(QUOTES).forEach((q) => q.remove());
         quote.querySelectorAll("img, video, figcaption, .image-caption").forEach((m) => m.remove());
-        const body = document.createDocumentFragment();
-        // Keep the text's links and emphasis, without a second quote hierarchy.
-        for (const child of quote.childNodes) body.append(child.cloneNode(true));
+        const body = compactQuote(quote);
+        normalizeWhitespace(body);
         segments.push({ type: "quote", author: quoteAuthor, fragment: body, media, videos, nested });
         return;
       }
@@ -102,10 +153,11 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
       }
       if (node.matches("video")) {
         flush();
-        if (node.getAttribute("poster")) segments.push({ type: "video", poster: node.poster });
+        segments.push({ type: "video", poster: node.getAttribute("poster") ? node.poster : "" });
         return;
       }
       if (node.matches("figcaption, .image-caption, source")) return;
+      if (node.tagName === "BR") { text.append("\n"); return; }
       if (node.matches("blockquote") && !node.querySelector("img, video, " + QUOTES)) {
         text.append(node.cloneNode(true));
         return;
@@ -161,6 +213,7 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
 
   function moreButton(className, text) {
     const button = element("button", className, text);
+    button.append(smallIcon("m8 4 6 6-6 6"));
     button.type = "button";
     button.hidden = true;
     return button;
@@ -199,7 +252,9 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
       image.hidden = true;
       link.prepend(element("span", "social-image-error", "图片未能加载"));
     }, { once: true });
-    link.append(image, element("span", "social-cover-caption", "视频封面 · 前往原文 ↗"));
+    const caption = element("span", "social-cover-caption", "视频封面 · 前往原文");
+    caption.append(smallIcon("M11 3h6v6m0-6-9 9M8 4H3v13h13v-5"));
+    link.append(image, caption);
     return link;
   }
 
@@ -210,7 +265,7 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
     row.tabIndex = 0;
     const content = element("div", "social-post-content");
     if (info.title) content.append(element("h2", "social-title", info.title));
-    const more = moreButton("social-more", "阅读全文 ›");
+    const more = moreButton("social-more", "阅读全文");
     let quoteIndex = 0;
     for (const segment of info.segments) {
       if (segment.type === "text") {
@@ -232,27 +287,45 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
           grid.append(button);
         }
         content.append(grid);
-      } else if (segment.type === "video") content.append(cover(entry, segment.poster));
+      } else if (segment.type === "video") {
+        if (segment.poster) content.append(cover(entry, segment.poster));
+        else if (entry.link) {
+          const original = element("a", "social-original-link", "前往原文查看视频");
+          original.href = entry.link;
+          original.target = "_blank";
+          original.rel = "noopener noreferrer";
+          content.append(original);
+        }
+      }
       else if (segment.type === "quote") {
         const quote = element("blockquote", "social-quote");
         const head = element("div", "social-quote-head");
-        head.append(element("span", "social-quote-author", segment.author || "引用内容"), element("span", "", "引用"));
+        head.append(smallIcon("M8 4H3v7h5V4ZM3 11v3l3-3M17 4h-5v7h5V4Zm-5 7v3l3-3"), element("span", "social-quote-author", segment.author || "引用内容"), element("span", "", "引用"));
         const layout = element("div", "social-quote-layout");
         const copy = element("div", "social-quote-copy");
         const body = element("div", "social-quote-body");
         body.append(segment.fragment.cloneNode(true));
-        const expand = moreButton("social-more-quote", "查看引用 ›");
+        const expand = moreButton("social-more-quote", "查看引用");
         expand.dataset.quoteIndex = quoteIndex++;
         expand.dataset.nested = String(segment.nested);
         copy.append(body, expand);
         layout.append(copy);
-        if (segment.videos.length) layout.append(cover(entry, segment.videos[0]));
+        let posterLink;
+        if (segment.videos.length) {
+          const poster = cover(entry, segment.videos[0]);
+          const caption = poster.querySelector(".social-cover-caption");
+          posterLink = poster.cloneNode();
+          posterLink.className = "social-poster-link";
+          posterLink.append(caption);
+          layout.append(poster);
+        }
         else if (segment.media.length) layout.append(imageButton(segment.media[0], info.images.length));
         quote.append(head, layout);
+        if (posterLink) quote.append(posterLink);
         content.append(quote);
       }
     }
-    if (!info.segments.length) content.append(element("p", "social-body-empty", "这条帖子没有正文，可以前往原文继续阅读。"));
+    if (!info.segments.length) content.append(element("div", "social-body-empty", "这条帖子没有正文，可以前往原文继续阅读。"));
     content.append(more);
     row.append(byline(entry), content);
     return row;
@@ -289,8 +362,19 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
     }
   }
 
-  function prepareReader(container) {
+  function prepareReader(entry, container) {
     for (const quote of container.querySelectorAll(QUOTES)) quote.classList.add("social-reader-quote");
+    for (const video of container.querySelectorAll("video")) {
+      const link = entry.link || video.getAttribute("src") || video.querySelector("source[src]")?.src;
+      if (video.getAttribute("poster")) video.replaceWith(cover({ link }, video.poster));
+      else if (link) {
+        const original = element("a", "social-original-link", "前往原文查看视频");
+        original.href = link;
+        original.target = "_blank";
+        original.rel = "noopener noreferrer";
+        video.replaceWith(original);
+      }
+    }
     for (const image of container.querySelectorAll("img")) {
       image.addEventListener("error", () => {
         if (image.nextElementSibling?.classList.contains("social-image-error")) return;

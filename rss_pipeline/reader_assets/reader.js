@@ -1,6 +1,6 @@
-import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261207.18";
-import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261207.18";
-import { createSocialRenderer } from "./reader-social.js?v=20261207.18";
+import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261207.19";
+import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261207.19";
+import { createSocialRenderer } from "./reader-social.js?v=20261207.19";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
@@ -1072,7 +1072,7 @@ function showArticle(entry) {
   if (contentChanged) {
     $("article-content").replaceChildren(safeArticleFragment(entry.html, entry.baseURL));
     prepareArticleImages();
-    if (isSocial) social.prepareReader($("article-content"));
+    if (isSocial) social.prepareReader(entry, $("article-content"));
     for (const paragraph of $("article-content").querySelectorAll(":scope > p")) {
       if (paragraph.children.length === 1 && paragraph.firstElementChild.tagName === "STRONG"
           && ["AI 摘要", "AI 翻译", "原文"].includes(paragraph.textContent.trim())) paragraph.classList.add("content-label");
@@ -1281,7 +1281,8 @@ function closeReader() {
 
 async function showOriginalQuote(entry, index) {
   const content = $("article-content");
-  const quotes = Array.from(content.querySelectorAll(".social-reader-quote"));
+  const quotes = Array.from(content.querySelectorAll(".social-reader-quote"))
+    .filter((node) => !node.parentElement.closest(".social-reader-quote"));
   const original = Array.from(content.querySelectorAll(".content-label")).findLast((node) => node.textContent.trim() === "原文");
   const originals = original ? quotes.filter((node) => original.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) : quotes;
   const target = originals[index];
@@ -1586,7 +1587,7 @@ new ResizeObserver(() => {
 }).observe($("read-undo-toast"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.18", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.19", { scope: "/reader" }).catch(() => {}));
 }
 
 initializeShell();
