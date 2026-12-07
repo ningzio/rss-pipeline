@@ -97,7 +97,7 @@ class Poller:
             parsed.items,
             headers,
             self.workflow.actions,
-            full_text=source.full_text,
+            full_text=source.extract_full_text,
             run_id=self._run_id,
             feed_title=parsed.title,
             fetched_at=fetched_at,

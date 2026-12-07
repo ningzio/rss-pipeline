@@ -51,6 +51,7 @@ const state = {
   loading: false,
   failures: 0,
   feedErrors: new Set(),
+  loadedFeeds: new Set(),
   pendingFeeds: new Set(),
   directoryError: false,
   listScrollY: 0,
@@ -68,6 +69,81 @@ const chrome = createReaderChrome({
 });
 let shareBusy = false;
 let sidebarWidth = 248;
+let settingsUI, settingsBookmark, settingsActive = false, settingsDepth = 0;
+let preparationTimer;
+let refreshAfterSettings = false, settingsReturnAuthorized = false, settingsDirtyBack = false;
+
+async function openSettings(path = "/reader/settings", fromHistory = false) {
+  if (!settingsActive) {
+    clearTimeout(preparationTimer);
+    settingsReturnAuthorized = false;
+    saveReadingPosition();
+    settingsBookmark = { url: location.href, history: history.state, list: snapshotList(),
+      readerOpen: $("reader-layer").open, readTop: $("article-view").scrollTop,
+      focus: document.activeElement };
+    if ($("reader-layer").open) $("reader-layer").close();
+    settingsActive = true;
+    $("shell-root").inert = true;
+    $("shell-root").hidden = true;
+    $("settings-root").hidden = false;
+    if (!fromHistory) {
+      settingsDepth = 1;
+      history.pushState({ settings: true, settingsDepth }, "", path);
+    }
+  }
+  try {
+    if (!settingsUI) {
+      const style = document.createElement("link");
+      style.rel = "stylesheet";
+      style.href = "/reader/assets/settings.css?v=20261207.13";
+      document.head.append(style);
+      const { mountSettings } = await import("./settings.js?v=20261207.13");
+      settingsUI = await mountSettings($("settings-root"), {
+        onReturn: () => {
+          settingsReturnAuthorized = true;
+          history.go(-Math.max(1, history.state?.settingsDepth || settingsDepth));
+        },
+        onNavigate: (next) => {
+          if (!settingsActive || location.pathname === next) return;
+          settingsDepth = (history.state?.settingsDepth || settingsDepth) + 1;
+          history.pushState({ settings: true, settingsDepth }, "", next);
+        },
+      });
+      return;
+    }
+    await settingsUI.navigate(path);
+  } catch {
+    $("settings-root").replaceChildren();
+    const message = document.createElement("p");
+    message.textContent = "设置暂时无法载入，请返回阅读后重试。";
+    const back = document.createElement("button");
+    back.textContent = "返回阅读";
+    back.onclick = () => history.back();
+    $("settings-root").append(message, back);
+  }
+}
+
+function returnFromSettings() {
+  settingsUI?.suspend?.();
+  settingsActive = false;
+  document.body.classList.remove("settings-active");
+  $("settings-root").hidden = true;
+  $("shell-root").hidden = false;
+  $("shell-root").inert = false;
+  const bookmark = settingsBookmark;
+  if (bookmark) {
+    restoreList(bookmark.list);
+    if (bookmark.readerOpen) {
+      $("reader-layer").showModal();
+      $("article-view").scrollTop = bookmark.readTop;
+    }
+    bookmark.focus?.focus({ preventScroll: true });
+  }
+  document.title = state.activeArticle && state.readerOpen
+    ? state.activeArticle.title + " · RSS 阅读" : "阅读 · RSS Pipeline";
+  refreshAfterSettings = state.loading;
+  void refreshFeeds();
+}
 let sidebarCollapsed = false;
 
 function persistSidebar() {
@@ -374,8 +450,8 @@ function parseFeed(xmlText, feed) {
         workflowId: feed.id,
         workflowTitle: feed.title,
         sourceTitle: sourceNode?.textContent?.trim() || "",
-        sourceId: sourceIdentity(feed, sourceNode),
-        view: normalizeView(sourceNode?.getAttribute("view")),
+        sourceId: subscriptionIdentity(feed),
+        view: normalizeView(feed.view),
         title: childText(item, "title") || "未命名文章",
         link,
         baseURL: link || sourceURL,
@@ -638,6 +714,41 @@ function sourceIdentity(feed, node) {
   return JSON.stringify([feed.id, matches.length === 1 ? matches[0].id : "legacy:" + title]);
 }
 
+function subscriptionIdentity(feed) {
+  return JSON.stringify([feed.id, "subscription:" + feed.subscriptionId]);
+}
+
+function reconcileSubscriptions() {
+  const selected = state.feeds.find((feed) => subscriptionIdentity(feed) === state.activeSource);
+  const articleFeed = state.activeArticle && state.feeds.find((feed) => feed.id === state.activeArticle.workflowId);
+  const removedArticle = state.readerOpen && state.activeArticle && !articleFeed;
+  const removedSource = state.activeSource !== "*" && !selected;
+  if (removedSource || removedArticle) {
+    state.activeSource = "*";
+    if (state.baseSnapshot) state.baseSnapshot.source = "*";
+    if (removedArticle) {
+      // Keep the original reading view and finish at its directory. A removed
+      // subscription cannot leave a stale hash or send Back into settings.
+      history.replaceState({ readerVersion: 2, list: state.baseSnapshot || snapshotList() }, "", baseURL());
+      state.navigationKeys = [];
+      showTimeline();
+    }
+    $("reader-notice").textContent = "原订阅已移除。你可以从当前列表继续阅读。";
+    $("reader-notice").hidden = false;
+  }
+  const target = articleFeed || selected;
+  if (target && normalizeView(target.view) !== state.activeView) {
+    state.activeView = normalizeView(target.view);
+    if (state.baseSnapshot) state.baseSnapshot.view = state.activeView;
+    const list = { ...(history.state?.list || snapshotList()), view: state.activeView, source: state.activeSource };
+    history.replaceState({ ...history.state, list }, "");
+    state.navigationKeys = state.entries.filter((entry) => entry.view === state.activeView
+      && (state.activeSource === "*" || entry.sourceId === state.activeSource)).map((entry) => entry.key);
+    $("reader-notice").textContent = "订阅的阅读样式已更改，已返回它所属的栏目。";
+    $("reader-notice").hidden = false;
+  }
+}
+
 function viewEntries(view = state.activeView) {
   return state.entries.filter((entry) => entry.view === view);
 }
@@ -659,11 +770,9 @@ function displayTitle(entry) {
 function sourcesForView() {
   const sources = new Map();
   for (const feed of state.feeds) {
-    for (const source of feed.sources || []) {
-      if (normalizeView(source.view) !== state.activeView) continue;
-      const id = JSON.stringify([feed.id, source.id]);
-      sources.set(id, { id, title: source.title, workflowTitle: feed.title });
-    }
+    if (normalizeView(feed.view) !== state.activeView) continue;
+    const id = subscriptionIdentity(feed);
+    sources.set(id, { id, title: feed.title, status: feed.status });
   }
   for (const entry of viewEntries()) {
     if (!sources.has(entry.sourceId)) sources.set(entry.sourceId, {
@@ -715,7 +824,17 @@ function renderFilters() {
       button.append(name, count);
     }
     button.firstElementChild.textContent = source.title;
-    button.title = source.title + (source.workflowTitle ? " · " + source.workflowTitle : "");
+    const status = { preparing: "准备中", paused: "暂停中", invalid: "订阅失效（聚合已删除）" }[source.status];
+    let statusLabel = button.querySelector(".source-state");
+    if (!statusLabel) {
+      statusLabel = document.createElement("small");
+      statusLabel.className = "source-state";
+      button.firstElementChild.after(statusLabel);
+    }
+    statusLabel.textContent = status || "";
+    statusLabel.hidden = !status;
+    button.dataset.status = source.status || "ready";
+    button.title = source.title + (status ? " · " + status : "");
     const unread = unreadCount(entries);
     button.lastElementChild.textContent = unread;
     button.classList.toggle("current", state.activeSource === source.id);
@@ -738,6 +857,11 @@ function renderTimeline() {
   const entries = filteredEntries();
   const view = VIEWS.find((view) => view.id === state.activeView);
   const source = sourcesForView().find((source) => source.id === state.activeSource);
+  const sourceMessage = {
+    preparing: "第一次抓取正在进行，内容准备好后会自动出现。",
+    paused: "暂停中，暂停前的内容仍可阅读。",
+    invalid: "订阅失效：聚合已删除。已有内容仍可阅读，可在设置中移除此订阅。",
+  }[source?.status];
   $("timeline-heading").textContent = state.activeView === "article" ? "留待慢读" : view.title;
   $("list-title").textContent = source?.title || "全部" + view.title;
   const unread = unreadCount(entries);
@@ -753,17 +877,17 @@ function renderTimeline() {
   list.setAttribute("aria-busy", String(state.loading));
   const failed = state.directoryError || state.failures > 0;
   $("loading-state").hidden = entries.length > 0 || !state.loading;
-  $("feed-status").hidden = !failed && !(state.loading && entries.length);
+  $("feed-status").hidden = !sourceMessage && !failed && !(state.loading && entries.length);
   $("feed-status").textContent = failed
     ? (entries.length ? "部分订阅读取失败，已保留可阅读的内容。可点击刷新重试。" : "订阅读取失败，请点击刷新重试。")
-    : "正在刷新，已显示的文章可以继续阅读。";
+    : sourceMessage || "正在刷新，已显示的文章可以继续阅读。";
   const empty = !entries.length && !state.loading;
   $("empty-state").hidden = !empty;
   const noSources = !sourcesForView().length;
   $("empty-title").textContent = failed ? "订阅暂时不可用" : noSources ? "这里还没有订阅源" : source ? source.title + "暂时没有条目" : "暂时没有条目";
-  $("empty-copy").textContent = failed ? "请点击刷新重试，已发布的内容会继续保留。"
+  $("empty-copy").textContent = sourceMessage || (failed ? "请点击刷新重试，已发布的内容会继续保留。"
     : noSources ? view.title + "视图尚未分配订阅源。现有内容仍可从对应的视图阅读。"
-      : "当前公开订阅中还没有这个源的条目。新内容发布后会出现在这里。";
+      : "当前公开订阅中还没有这个源的条目。新内容发布后会出现在这里。");
   $("empty-action").hidden = failed || (!noSources && !source);
   $("empty-action").textContent = noSources ? "查看文章" : "查看全部" + view.title;
   updateArticleNavigation();
@@ -923,6 +1047,7 @@ function snapshotList(focusKey = null) {
 function baseURL() { return location.pathname + location.search; }
 
 function saveReadingPosition() {
+  if (settingsActive) return;
   if (!state.readerOpen || !history.state?.readerBack) return;
   history.replaceState({ ...history.state, readTop: $("article-view").scrollTop }, "");
 }
@@ -1058,6 +1183,23 @@ function ensureReaderHistory() {
 }
 
 function routeFromHash(event) {
+  if (location.pathname.startsWith("/reader/settings")) {
+    settingsDepth = history.state?.settingsDepth || settingsDepth;
+    if (settingsDirtyBack) {
+      settingsDirtyBack = false;
+      settingsUI?.returnReading?.();
+      return;
+    }
+    void openSettings(location.pathname, true);
+    return;
+  }
+  if (settingsActive) {
+    if (!settingsReturnAuthorized && settingsUI?.hasChanges?.()) {
+      if (!settingsDirtyBack) { settingsDirtyBack = true; history.go(Math.max(1, settingsDepth)); }
+      return;
+    }
+    returnFromSettings(); return;
+  }
   if (event?.type === "popstate" || event?.type === "hashchange") state.exitPending = false;
   const match = location.hash.match(/^#entry=(.*)$/);
   if (!match) {
@@ -1154,34 +1296,63 @@ async function fetchReader(url) {
 }
 
 async function refreshFeeds() {
-  if (state.loading) return;
+  if (state.loading || settingsActive) return;
   state.loading = true;
   $("refresh").disabled = true;
   $("refresh").setAttribute("aria-busy", "true");
   $("sync-status").textContent = "正在刷新";
   renderTimeline();
   try {
-    const directoryResponse = await fetchReader("/reader/api/feeds");
-    const feeds = await directoryResponse.json();
-    if (!Array.isArray(feeds)) throw new Error("工作流列表暂不可用");
-    state.feeds = feeds.filter((feed) => typeof feed.id === "string" && typeof feed.title === "string");
+    const directoryResponse = await fetchReader("/reader/api/subscriptions");
+    const { subscriptions } = await directoryResponse.json();
+    if (settingsActive) return;
+    if (!Array.isArray(subscriptions)) throw new Error("订阅列表暂不可用");
+    state.feeds = subscriptions.filter((feed) => typeof feed.id === "string" && typeof feed.title === "string")
+      .map((feed) => ({ ...feed, subscriptionId: feed.id, id: feed.workflow_id || feed.id }));
+    for (const feed of state.feeds) {
+      const oldIds = (feed.source_ids || []).map((id) => JSON.stringify([feed.id, id]));
+      let legacySource = false;
+      try {
+        const [workflowId, sourceId] = JSON.parse(state.activeSource);
+        legacySource = workflowId === feed.id && typeof sourceId === "string"
+          && !sourceId.startsWith("subscription:");
+      } catch { /* The all-sources selection is intentionally not JSON. */ }
+      if (oldIds.includes(state.activeSource) || legacySource) {
+        const originalSource = state.activeSource;
+        state.activeSource = subscriptionIdentity(feed);
+        if (state.baseSnapshot?.source === originalSource) state.baseSnapshot.source = state.activeSource;
+        if (history.state?.list?.source === originalSource) {
+          history.replaceState({ ...history.state, list: { ...history.state.list, source: state.activeSource } }, "");
+        }
+      }
+    }
     state.directoryError = false;
 
     state.entries = state.entries.filter((entry) => state.feeds.some((feed) => feed.id === entry.workflowId));
+    state.loadedFeeds = new Set([...state.loadedFeeds].filter((id) => state.feeds.some((feed) => feed.id === id)));
     state.failures = 0;
     state.feedErrors.clear();
-    state.pendingFeeds = new Set(state.feeds.map((feed) => feed.id));
+    const available = state.feeds.filter((feed) => feed.status !== "invalid"
+      && feed.status !== "preparing" && (feed.status !== "paused"
+        || !state.loadedFeeds.has(feed.id)));
+    state.pendingFeeds = new Set(available.map((feed) => feed.id));
+    state.entries = state.entries.map((entry) => {
+      const feed = state.feeds.find((candidate) => candidate.id === entry.workflowId);
+      return feed ? { ...entry, sourceId: subscriptionIdentity(feed), view: normalizeView(feed.view), workflowTitle: feed.title } : entry;
+    });
+    reconcileSubscriptions();
     renderTimeline();
     // Independent subscriptions become readable as soon as they arrive. A stalled
     // source has a deadline and cannot keep the whole reader waiting indefinitely.
-    const queue = [...state.feeds];
+    const queue = [...available];
     const worker = async () => {
       while (queue.length) {
         const feed = queue.shift();
         try {
-          const response = await fetchReader("/feeds/" + encodeURIComponent(feed.id) + ".xml");
+          const response = await fetchReader(feed.url);
           const entries = parseFeed(await response.text(), feed);
           state.entries = state.entries.filter((entry) => entry.workflowId !== feed.id).concat(entries);
+          state.loadedFeeds.add(feed.id);
         } catch {
           state.failures += 1;
           state.feedErrors.add(feed.id);
@@ -1206,7 +1377,7 @@ async function refreshFeeds() {
     if (window.location.hash.startsWith("#entry=")) routeFromHash();
   } catch {
     state.directoryError = true;
-    $("sync-status").textContent = "工作流列表暂不可用，可点击刷新重试";
+    $("sync-status").textContent = "订阅列表暂不可用，可点击刷新重试";
     if (state.entries.length === 0) state.failures += 1;
     state.loading = false;
     state.loaded = true;
@@ -1221,7 +1392,16 @@ async function refreshFeeds() {
     $("refresh").setAttribute("aria-busy", "false");
     $("article-list").setAttribute("aria-busy", "false");
     if (location.hash.startsWith("#entry=")) routeFromHash();
+    clearTimeout(preparationTimer);
+    if (!settingsActive && (refreshAfterSettings || state.feeds.some((feed) => feed.status === "preparing"))) {
+      preparationTimer = setTimeout(refreshFeeds, refreshAfterSettings ? 0 : 5000);
+      refreshAfterSettings = false;
+    }
   }
+}
+
+for (const control of document.querySelectorAll(".rail-settings, .mobile-settings")) {
+  control.addEventListener("click", () => void openSettings());
 }
 
 $("feed-filters").addEventListener("click", (event) => {
@@ -1354,7 +1534,7 @@ $("share-article").addEventListener("click", shareArticle);
 $("previous-article").addEventListener("click", () => switchArticle(-1));
 $("next-article").addEventListener("click", () => switchArticle(1));
 document.addEventListener("keydown", (event) => {
-  if ($("image-lightbox").open || !desktop.matches || !state.activeArticle || event.defaultPrevented
+  if (settingsActive || $("image-lightbox").open || !desktop.matches || !state.activeArticle || event.defaultPrevented
       || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
       || event.target.closest("input, textarea, select, [contenteditable], [role='textbox']")) return;
   const offset = event.key === "j" ? 1 : event.key === "k" ? -1 : 0;

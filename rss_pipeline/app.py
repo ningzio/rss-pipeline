@@ -23,16 +23,18 @@ from fastapi.staticfiles import StaticFiles
 from .admin import ASSETS
 from .admin import router as admin_router
 from .ai import AIClients
+from .auth import router as auth_router
 from .config import AIProvider, Config, SourceView, WorkflowConfig, public_source_id
 from .config_db import ConfigDB
 from .config_file import ConfigFile
 from .config_secrets import SecretStore, resolve_secret
 from .items import Artifact, Item, plain_text, xml_text
-from .network import Fetcher, PublicFetcher, public_connector
+from .network import Fetcher, LimitedFetcher, PublicFetcher, public_connector
 from .poller import Poller
 from .rsshub_html import normalize_rsshub_quotes
 from .scheduler import TimingWheel
 from .store import Database, FeedEntry, Store
+from .subscriptions import router as subscriptions_router
 
 logger = logging.getLogger(__name__)
 READER_ASSETS = Path(__file__).with_name("reader_assets")
@@ -221,6 +223,7 @@ def create_app(
         application.state.state_lock = state_lock
         application.state.config_lock = config_lock
         application.state.workflows = workflows
+        application.state.subscriptions = settings.subscriptions
         application.state.pollers = pollers
         async with (
             aiohttp.ClientSession(
@@ -231,7 +234,8 @@ def create_app(
             httpx.AsyncClient(timeout=20, follow_redirects=False) as model_http,
         ):
             application.state.model_http = model_http
-            public_fetcher = fetcher or PublicFetcher(public_http)
+            public_fetcher = LimitedFetcher(fetcher or PublicFetcher(public_http))
+            application.state.public_fetcher = public_fetcher
             models = ai or AIClients(credentials)
 
             async def build_poller(
@@ -274,7 +278,13 @@ def create_app(
                             pollers[workflow.id] = poller
                     await poller.run_once(scheduled_at, run_id)
 
-                return scheduler.add(workflow.id, workflow.interval_seconds, cycle)
+                # Stable per-workflow phase spreads subsequent fetches while a new
+                # subscription still gets its first pull immediately.
+                spread = min(30, workflow.interval_seconds * 0.1)
+                phase = int(hashlib.sha256(workflow.id.encode()).hexdigest()[:8], 16) / 2**32
+                return scheduler.add(
+                    workflow.id, workflow.interval_seconds, cycle, phase=phase * spread,
+                )
 
             async def start(workflow: WorkflowConfig) -> None:
                 if workflow.token_env and not credentials.get(workflow.token_env):
@@ -291,7 +301,7 @@ def create_app(
             await asyncio.gather(*(start(wf) for wf in workflows.values()))
             tasks = {
                 wf.id: register(wf, pollers.get(wf.id), models, providers)
-                for wf in workflows.values()
+                for wf in workflows.values() if wf.enabled
             }
             scheduler.start()
             # Compatibility name: values now represent wheel registrations, not sleep tasks.
@@ -341,7 +351,8 @@ def create_app(
                 replaced = {
                     name
                     for name in tasks
-                    if name not in updated_pollers or updated_pollers[name] is not pollers.get(name)
+                    if name not in updated_pollers or not updated_workflows[name].enabled
+                    or updated_pollers[name] is not pollers.get(name)
                 }
                 stopped = [tasks[name] for name in replaced]
                 for timer in stopped:
@@ -362,11 +373,17 @@ def create_app(
                     tasks.update(
                         {
                             wf.id: register(wf, updated_pollers[wf.id], models, providers)
+<<<<<<< Updated upstream
                             for wf in updated_workflows.values()
                             if wf.id not in tasks
+=======
+                            for wf in updated.workflows
+                            if wf.enabled and wf.id not in tasks
+>>>>>>> Stashed changes
                         }
                     )
                     application.state.workflows = workflows
+                    application.state.subscriptions = updated.subscriptions
                     application.state.pollers = pollers
                     application.state.tasks = tasks
                     application.state.active_credentials = credentials
@@ -409,6 +426,8 @@ def create_app(
 
     application = FastAPI(title="RSS Pipeline", lifespan=lifespan)
     application.include_router(admin_router)
+    application.include_router(auth_router)
+    application.include_router(subscriptions_router)
     application.mount("/admin/assets", _AdminAssets(directory=ASSETS), name="admin-assets")
     application.mount("/reader/assets", _ReaderAssets(directory=READER_ASSETS), name="reader-assets")
 
@@ -424,6 +443,23 @@ def create_app(
                     "connect-src 'self'; img-src 'self' https: http:; media-src https: http:; "
                     "font-src 'self'; "
                     "manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+                ),
+                "Referrer-Policy": "no-referrer",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+    @application.get("/reader/settings", include_in_schema=False)
+    @application.get("/reader/settings/{settings_path:path}", include_in_schema=False)
+    async def settings_page(settings_path: str = "") -> FileResponse:
+        return FileResponse(
+            READER_ASSETS.with_name("settings_page.html"),
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Security-Policy": (
+                    "default-src 'none'; script-src 'self'; style-src 'self'; "
+                    "connect-src 'self'; img-src 'self'; font-src 'self'; "
+                    "base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
                 ),
                 "Referrer-Policy": "no-referrer",
                 "X-Content-Type-Options": "nosniff",

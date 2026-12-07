@@ -51,11 +51,13 @@ class TimingWheel:
         self.entries: dict[str, Timer] = {}
         self.driver: asyncio.Task | None = None
 
-    def add(self, key: str, interval: float, callback: Callback) -> Timer:
+    def add(self, key: str, interval: float, callback: Callback, *, phase: float = 0) -> Timer:
         if interval < self.tick or key in self.entries:
             raise ValueError("unique key and interval >= tick required")
         now = self.clock()
-        timer = Timer(key, interval, now + interval, self.wall_clock() - now, callback)
+        if not 0 <= phase < interval:
+            raise ValueError("phase must be within one interval")
+        timer = Timer(key, interval, now + interval + phase, self.wall_clock() - now, callback)
         self.entries[key] = timer
         self._enqueue(timer)
         self._dispatch(timer, now)  # Startup/new or replaced workflow: immediate first round.

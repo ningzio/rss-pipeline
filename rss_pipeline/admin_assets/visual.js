@@ -44,6 +44,7 @@ let fieldId = 0;
 
 function modal(title) {
   const dialog = element("dialog", "provider-dialog");
+  if (document.body.classList.contains("settings-active")) dialog.classList.add("settings-dialog");
   const heading = element("div", "section-head");
   const caption = element("h2", "", title);
   caption.id = "provider-dialog-title";
@@ -54,6 +55,9 @@ function modal(title) {
   document.body.append(dialog);
   return dialog;
 }
+
+export { element, button, input, select, field, checkField, section, modal,
+  actionDescription, setValue, schemaProperty, schemaControl, fieldLabels };
 
 const units = { s: "秒", m: "分钟", h: "小时", d: "天" };
 

@@ -39,14 +39,17 @@ docker build --secret id=pip_ca,src=/etc/ssl/certs/ca-certificates.crt -t rss-pi
 
 ## Web UI
 
-在 `.env` 设置独立的 `RSS_PIPELINE_ADMIN_TOKEN`，可用 `openssl rand -hex 32` 生成。首次设置令牌后执行 `docker compose up -d --build`，访问本机的 `http://127.0.0.1:8089/admin` 并用该令牌解锁。经反向代理访问时，为 `/admin` 及其子路径启用 HTTPS 并转发 `Authorization` 请求头。
+在 `.env` 设置独立的 `RSS_PIPELINE_ADMIN_TOKEN`，可用 `openssl rand -hex 32` 生成。首次设置令牌后执行 `docker compose up -d --build`。通过 HTTPS 打开 `/reader`，桌面 rail 底部或手机右上齿轮进入设置。输入一次令牌换取 30 天绝对有效的 HttpOnly / Secure / SameSite 登录 cookie；阅读和公开 RSS 不需要登录。到期后进入设置才要求重新输入，不中断阅读。连续输错会限速并按 `Retry-After` 提示重试。反向代理须保留 `--proxy-headers`；cookie 写请求校验同源 Origin。脚本客户端可继续使用 Bearer 管理令牌。
 
-管理页按领域分为四个页签。
+设置采用三个竖排分类，手机先进入全屏设置目录。
 
-- **工作流**用于编辑轮询间隔、来源和订阅输出。
-- **动作链**先选工作流，再添加、排序和配置该工作流的动作。AI 动作依次选择提供商和该提供商目录中的模型。
-- **AI 配置**管理提供商注册表。内置目录包含 OpenAI、Anthropic、Google Gemini、DeepSeek、Kimi、OpenRouter、xAI、Mistral、Amazon Bedrock；自定义提供商支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 和 Gemini API。可拉取模型后搜索、勾选，或手动填写模型 ID 和显示名称。删除有引用的提供商或模型前，需先修改动作引用。
-- **高级**提供脱敏的 YAML 编辑。保留 URL 原位置的脱敏占位符时，服务端会回填现有值。保存时会重新序列化 YAML。
+- **订阅**粘贴 RSS/Atom 地址、自动读取可改标题、选择文章/社媒/图片/视频/通知。直订使用单源零动作聚合，立即首次抓取，再由本站输出标准 RSS；列表支持编辑、暂停/恢复、复制本站地址和删除。准备中等待首次成功抓取；暂停保留已有内容；聚合删除后关联订阅保留为失效。删除聚合产出的订阅不删除聚合。暂停聚合产出的订阅只暂停阅读侧更新，聚合页启停控制公开输出的生产。
+- **聚合**保留多源、间隔、保留条数、动作链、公开输出、完整运行记录与高级 YAML。每条聚合指定一个 view，保存同步其订阅；已发布 ID 和 `/feeds/<id>.xml` 保持稳定。来源与动作弹窗先改草稿，保存聚合后生效。来源全文支持自动/开/关；自动比较 RSS 与原文样本，无法判断时不伪造成功，仍须在链中显式添加 `full_text`。运行记录独立成页，返回配置保留草稿与滚动。
+- **密钥**管理 LiteLLM 提供商注册表和模型目录。内置及自定义提供商、四类协议、模型拉取/手动添加、引用保护沿用现有能力。密钥只写不读，空白表示不变，保存后输入清空。
+
+旧 `/admin` 暂以 302 跳转 `/reader/settings/aggregations`，`?workflow=<id>` 可映射详情；原管理 API 继续受认证保护。设置的校验、保存、模型获取、规则优化与密钥接口均拒绝匿名写入。配置保存保留 ETag / If-Match（兼容弱 ETag），冲突须重读后处理。
+
+旧配置首次加载自动备份为 `0600` 的 `.<hash>.reader.bak` 并补充 view 和订阅映射，重复加载不重复创建。已知六条聚合保留原 ID 与 URL；软件更新中的博客拆分由 Wally 部署时依据真实配置执行，本程序不会猜测地址、搬移或删除历史。迁移可编辑配置后热应用，生产迁移与部署不由本任务自动执行。
 
 新建 AI 筛选动作会预填通用中文规则，可编辑或「恢复默认」；「AI 优化」使用已保存的对话模型整理原意与结构，预览后点击「采用」写入草稿，再保存配置生效（专用决策模型不参与优化）。接口 `POST /admin/api/ai/optimize-prompt` 接受 `{provider, model, text}`，返回 `{text}`，需要管理令牌，失败或超时返回明确错误。
 

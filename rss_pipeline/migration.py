@@ -174,3 +174,45 @@ def migrate_ai_configs(raw: object, cpa_base_url: str | None = None) -> dict | N
             if isinstance(reference, str) and reference in references:
                 action["ai_config"] = deepcopy(references[reference])
     return migrated
+
+
+READER_VIEWS = {
+    "x-subscriptions": "social", "photography": "picture", "articles-zh": "article",
+    "articles-en": "article", "community": "social", "software-updates": "notification",
+}
+
+
+def migrate_reader_subscriptions(raw: object) -> dict | None:
+    """Add the reader mapping without changing stable workflow/source identities.
+
+    Software/blog splitting is deliberately a deployment operation: this migration
+    never guesses a private source URL, moves history, or renames an existing ID.
+    """
+    if not isinstance(raw, dict) or not isinstance(raw.get("workflows"), list):
+        return None
+    if "subscriptions" in raw:
+        return None
+    migrated = deepcopy(raw)
+    subscriptions = []
+    for workflow in migrated["workflows"]:
+        if not isinstance(workflow, dict) or not isinstance(workflow.get("id"), str):
+            return None
+        identifier = workflow["id"]
+        sources = workflow.get("sources", [])
+        if not isinstance(sources, list) or any(
+            not isinstance(source, dict) or not isinstance(source.get("view", "article"), str)
+            for source in sources
+        ):
+            return None
+        source_views = {source.get("view", "article") for source in sources}
+        default_view = next(iter(source_views)) if len(source_views) == 1 else "article"
+        workflow.setdefault("view", READER_VIEWS.get(identifier, default_view))
+        workflow.setdefault("enabled", True)
+        workflow.setdefault("kind", "aggregation")
+        subscriptions.append({
+            "id": identifier, "workflow_id": identifier,
+            "title": workflow.get("title") or identifier, "view": workflow["view"],
+            "enabled": True, "kind": workflow["kind"],
+        })
+    migrated["subscriptions"] = subscriptions
+    return migrated

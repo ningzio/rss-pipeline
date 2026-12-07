@@ -1,0 +1,561 @@
+import { icon, element, button, input, select, field, modal } from "/admin/assets/visual.js?v=20261207.13";
+import { settingsIcon } from "./settings-icons.js?v=20261207.13";
+import { SettingsEditor, VIEWS } from "./settings-editor.js?v=20261207.13";
+
+const SETTINGS = [["subscriptions", "订阅", "rss", "添加 RSS，安排阅读样式"], ["aggregations", "聚合", "layers", "组合来源与处理动作"], ["keys", "密钥", "key", "管理提供商、模型与密钥"]];
+const BASE = "/reader/settings";
+const SUBSCRIPTIONS = "/reader/api/settings/subscriptions";
+const AUTH = "/reader/api/auth";
+const CONFIG = "/admin/api/config";
+const STATUS = { ready: "更新正常", preparing: "准备中", paused: "暂停中", invalid: "订阅失效" };
+const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
+const clone = (value) => structuredClone(value);
+
+
+export function mountSettings(root, { onReturn = () => { location.href = "/reader"; }, onNavigate = (path) => { history.pushState({}, "", path); } } = {}) {
+  try { localStorage.removeItem("rss-pipeline-admin-token"); } catch { /* Storage may be unavailable. */ }
+  document.body.classList.add("settings-active");
+  try { localStorage.removeItem("rss-pipeline-admin-token"); } catch { /* Legacy token storage may be unavailable. */ }
+  root.classList.add("settings-root");
+  root.hidden = false;
+  let active = true;
+  let path = location.pathname.startsWith(BASE) ? location.pathname.slice(BASE.length).replace(/^\/+|\/+$/g, "") : "";
+  let authenticated = false;
+  let expired = false;
+  let csrf = "";
+  let etag = null;
+  let subscriptionETag = null;
+  let subscriptions = [];
+  let dirty = false;
+  let yamlDirty = false;
+  let savedYaml = "";
+  let yamlDraft = "";
+  let yamlETag = null;
+  let busy = false;
+  let editor;
+  let lastSaved = null;
+  let initialized = false;
+  let authTimer;
+  let preparationTimer;
+  const frames = new Map();
+  let panel;
+  let content;
+  let notice;
+  let savebar;
+  let controls;
+
+  function showNotice(message, kind = "info", details = []) {
+    if (!notice) return;
+    notice.replaceChildren(element("p", "", message));
+    if (details.length) {
+      const list = element("ul");
+      for (const issue of details) list.append(element("li", "", typeof issue === "string" ? issue : issue.msg || issue.message || "配置无效"));
+      notice.append(list);
+    }
+    notice.dataset.kind = kind;
+    notice.hidden = false;
+  }
+
+  function clearSecrets() {
+    editor?.pendingSecrets.clear();
+    for (const control of document.querySelectorAll('#settings-root input[type="password"],dialog input[type="password"]')) control.value = "";
+    for (const dialog of document.querySelectorAll("dialog.provider-dialog[open]")) dialog.close();
+  }
+
+  function lock(expiration = false) {
+    clearTimeout(preparationTimer);
+    authenticated = false;
+    expired = expiration;
+    csrf = "";
+    clearSecrets();
+    if (panel) panel.hidden = true;
+    renderWall();
+  }
+
+  async function request(url, options = {}) {
+    const response = await fetch(url, {
+      ...options, credentials: "same-origin", cache: "no-store",
+      headers: { ...(csrf && options.method && !["GET", "HEAD"].includes(options.method) ? { "X-CSRF-Token": csrf } : {}), ...options.headers },
+    });
+    let data; try { data = await response.json(); } catch { data = {}; }
+    if (!response.ok) {
+      const error = new Error(response.status === 401 ? "登录已到期，请重新输入管理令牌。" : response.status === 409 || response.status === 412 ? "已保存的配置发生变化。请重新读取，再应用当前编辑。" : typeof data.detail === "string" ? data.detail : "操作失败，请检查输入后重试。");
+      error.status = response.status;
+      error.details = Array.isArray(data.detail) ? data.detail : data.issues || [];
+      error.retryAfter = Number(response.headers.get("Retry-After")) || 0;
+      if (response.status === 401 && !url.startsWith(AUTH)) lock(true);
+      throw error;
+    }
+    return { data, etag: response.headers.get("ETag") };
+  }
+
+  const json = (method, data, headers = {}) => ({ method, headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(data) });
+
+  function changed() { dirty = true; if (notice) notice.hidden = true; updateControls(); }
+  function updateControls() {
+    if (!controls || !editor) return;
+    const isYaml = path.endsWith("/advanced");
+    const runs = path.endsWith("/runs");
+    controls.save.disabled = busy || !(isYaml ? yamlDirty : dirty);
+    controls.save.textContent = busy ? "正在保存…" : isYaml ? "保存高级配置" : path.startsWith("keys") ? "保存密钥配置" : "保存聚合";
+    controls.validate.disabled = controls.reload.disabled = busy;
+    controls.status.textContent = dirty || yamlDirty ? "有未保存的更改" : "所有更改已保存";
+    savebar.hidden = runs || !path || path === "subscriptions" || path === "keys" || path === "aggregations" && !dirty;
+    editor.setBusy(busy);
+  }
+
+  function route(target, { replace = false, external = true } = {}) {
+    if (content) frames.set(path, root.scrollTop);
+    path = target.replace(new RegExp(`^${BASE}`), "").replace(/^\/+|\/+$/g, "");
+    if (external) onNavigate(`${BASE}${path ? `/${path}` : ""}`, { replace });
+    if (authenticated) renderRoute();
+  }
+
+  async function attempt(operation) {
+    if (busy) return false;
+    busy = true; if (notice) notice.hidden = true; updateControls();
+    try { await operation(); return true; }
+    catch (error) { if (authenticated) showNotice(error.message || "无法连接设置服务，请重试。", "error", error.details); return false; }
+    finally { busy = false; updateControls(); }
+  }
+
+  async function loadConfiguration() {
+    const [configuration, schema, secretState] = await Promise.all([request(CONFIG), request("/admin/api/schema"), request("/admin/api/secrets")]);
+    const data = configuration.data;
+    if (data.issues?.length) showNotice("当前配置需要修正，可打开高级配置。", "error", data.issues);
+    etag = configuration.etag;
+    lastSaved = clone({ ai: data.ai || { providers: [] }, workflows: data.workflows || [], subscriptions: data.subscriptions || [] });
+    editor.setSchemas(schema.data);
+    editor.load(clone(lastSaved));
+    editor.setSecrets(secretState.data.secrets || [], secretState.data.providers || []);
+    dirty = false;
+  }
+
+  async function refreshSubscriptions() {
+    const snapshot = await request(SUBSCRIPTIONS);
+    subscriptionETag = snapshot.etag;
+    subscriptions = snapshot.data.subscriptions || [];
+    if (editor?.draft && !dirty) editor.draft.subscriptions = subscriptions.map(({ id, workflow_id, title, view, enabled, kind }) => ({ id, workflow_id, title, view, enabled, kind }));
+  }
+
+  async function loadYaml() {
+    const snapshot = await request(`${CONFIG}/yaml`);
+    yamlETag = snapshot.etag; savedYaml = snapshot.data.text || ""; yamlDraft = savedYaml; yamlDirty = false;
+    return savedYaml;
+  }
+
+  async function saveConfiguration() {
+    const isYaml = path.endsWith("/advanced");
+    const savedAggregation = path.startsWith("aggregations/") && !isYaml ? editor.detailID : null;
+    let snapshot;
+    if (isYaml) {
+      if (dirty && !window.confirm("保存高级配置将替换未保存的表单草稿。放弃表单草稿并保存高级配置？")) throw new Error("已保留两份草稿，请确认要保存的配置。");
+      const value = root.querySelector("#settings-yaml")?.value ?? yamlDraft;
+      const options = { method: "PUT", headers: { "Content-Type": "application/yaml; charset=utf-8", "If-Match": yamlETag }, body: value };
+      snapshot = await request(`${CONFIG}/yaml`, options);
+      savedYaml = snapshot.data.text || value; yamlDraft = savedYaml; yamlETag = snapshot.etag; yamlDirty = false;
+      await loadConfiguration();
+    } else {
+      await request(`${CONFIG}/validate`, json("POST", editor.draft));
+      for (const [providerID, value] of editor.pendingSecrets) {
+        const name = `${providerID.toUpperCase().replaceAll("-", "_")}_API_KEY`;
+        const provider = editor.draft.ai.providers.find((entry) => entry.id === providerID);
+        await request(`/admin/api/secrets/${encodeURIComponent(name)}`, json("PUT", { value, provider, defer_apply: true }, { "If-Match": etag }));
+      }
+      snapshot = await request(CONFIG, json("PUT", editor.draft, { "If-Match": etag, "X-Confirm-Subscriptions": [...editor.removedSubscriptions].join(","), ...(path.startsWith("aggregations/") && !path.endsWith("/advanced") ? { "X-Saved-Aggregation": savedAggregation } : {}) }));
+      etag = snapshot.etag;
+      const data = snapshot.data;
+      lastSaved = clone({ ai: data.ai || { providers: [] }, workflows: data.workflows || [], subscriptions: data.subscriptions || [] });
+      editor.load(clone(lastSaved));
+      editor.removedSubscriptions.clear();
+      if (savedAggregation && path.split("/")[1] !== savedAggregation) { path = `aggregations/${encodeURIComponent(savedAggregation)}`; onNavigate(`${BASE}/${path}`, { replace: true }); }
+      dirty = false;
+    }
+    clearSecrets();
+    await refreshSubscriptions();
+    const status = await request("/admin/api/secrets");
+    editor.setSecrets(status.data.secrets || [], status.data.providers || []);
+    renderRoute();
+    showNotice(snapshot.data.applied === false ? "配置已保存，热应用尚未完成；请重新读取并检查。" : "配置已保存并生效。聚合订阅已同步。", snapshot.data.applied === false ? "error" : "info");
+  }
+
+  function returnReading() {
+    if (!dirty && !yamlDirty) { close(); return; }
+    const dialog = modal("返回阅读");
+    dialog.append(element("p", "", "有未保存的更改。请先保存，或放弃本次编辑。"));
+    const actions = element("div", "dialog-actions");
+    actions.append(button("继续编辑", () => dialog.close()), button("放弃更改", () => {
+      dirty = yamlDirty = false; clearSecrets(); if (lastSaved) editor.load(clone(lastSaved)); savedYaml = ""; yamlETag = null; dialog.close(); close();
+    }), button("保存并返回", async () => {
+      dialog.close();
+      if (yamlDirty && !path.endsWith("/advanced")) {
+        route(`${path.startsWith("keys") ? "keys" : "aggregations"}/advanced`);
+        showNotice("高级配置还有未保存的草稿，请确认并保存后返回阅读。", "info");
+        return;
+      }
+      if (await attempt(saveConfiguration)) {
+        if (!dirty && !yamlDirty) close();
+        else showNotice("另一份配置草稿仍有修改，请确认后再返回阅读。", "info");
+      }
+    }, { style: "primary" }));
+    dialog.append(actions); dialog.showModal();
+  }
+
+  function close() {
+    clearTimeout(preparationTimer);
+    active = false; clearTimeout(authTimer); clearSecrets(); root.hidden = true;
+    document.body.classList.remove("settings-active");
+    onReturn();
+  }
+
+  function navLink(id, label, glyph, description = "") {
+    const link = element("a", "settings-nav-link"); link.href = `${BASE}/${id}`;
+    link.dataset.route = id;
+    if (path === id || path.startsWith(`${id}/`)) link.setAttribute("aria-current", "page");
+    const caption = element("span"); caption.append(element("strong", "", label));
+    if (description) caption.append(element("small", "", description));
+    link.append(icon(glyph), caption);
+    if (description) link.append(icon("arrow"));
+    return link;
+  }
+
+  function buildShell() {
+    root.replaceChildren();
+    const rail = element("aside", "settings-rail"); rail.setAttribute("aria-label", "阅读视图");
+    const brand = element("a", "settings-brand"); brand.href = "/reader"; brand.dataset.return = "";
+    brand.setAttribute("aria-label", "返回阅读"); brand.innerHTML = '<img src="/reader/assets/icon.svg?v=20261207.13" alt="书间" width="28" height="28">';
+    rail.append(brand);
+    VIEWS.forEach(([view, label]) => {
+      const link = element("a", "settings-rail-link"); link.href = `/reader?view=${view}`; link.dataset.return = "";
+      link.append(settingsIcon(view), element("span", "", label)); rail.append(link);
+    });
+    const selected = element("a", "settings-rail-link settings-rail-current"); selected.href = BASE; selected.dataset.route = "";
+    selected.append(settingsIcon("settings"), element("span", "", "设置")); rail.append(selected);
+    const workspace = element("div", "settings-workspace");
+    const header = element("header", "settings-topbar");
+    const left = element("div", "settings-header-left");
+    const back = element("a", "settings-back-reading"); back.href = "/reader"; back.dataset.return = ""; back.append(settingsIcon("back"), element("span", "", "返回阅读"));
+    const heading = element("a", "settings-root-link"); heading.href = BASE; heading.dataset.route = ""; heading.textContent = "设置";
+    left.append(back, heading);
+    const session = element("div", "settings-session");
+    session.append(element("span", "", "登录有效 · 30 天内免输令牌"), button("退出登录", () => void logout(), { style: "quiet" }));
+    header.append(left, session);
+    panel = element("div", "settings-frame");
+    const nav = element("nav", "settings-nav"); nav.setAttribute("aria-label", "设置分类");
+    for (const [id, label, glyph] of SETTINGS) nav.append(navLink(id, label, glyph));
+    content = element("div", "settings-content");
+    notice = element("div", "settings-notice"); notice.hidden = true; notice.setAttribute("role", "status");
+    const stage = element("div", "settings-stage"); stage.id = "settings-stage";
+    const editorShell = element("div", "settings-editor-shell");
+    editorShell.innerHTML = '<aside id="settings-entity-panel" class="settings-entity-panel"><div class="settings-list-heading"><h2 id="list-heading">聚合</h2><button id="add-entity" class="button button-icon" type="button" aria-label="新建聚合"></button></div><ul id="entity-list" class="entity-list"></ul></aside><fieldset id="detail" class="settings-detail"></fieldset>';
+    editorShell.querySelector("#add-entity").append(icon("plus"));
+    stage.append(editorShell);
+    savebar = element("div", "settings-savebar");
+    const status = element("span", "field-hint");
+    const save = button("保存聚合", () => void attempt(saveConfiguration), { style: "primary" });
+    const validate = button("校验", () => void attempt(async () => {
+      const options = path.endsWith("/advanced") ? { method: "POST", headers: { "Content-Type": "application/yaml" }, body: root.querySelector("#settings-yaml").value } : json("POST", editor.draft);
+      await request(`${CONFIG}${path.endsWith("/advanced") ? "/yaml" : ""}/validate`, options); showNotice("配置校验通过。");
+    }));
+    const reload = button("重新读取", () => {
+      if ((dirty || yamlDirty) && !window.confirm("放弃未保存的更改，重新读取？")) return;
+      void attempt(async () => { await loadConfiguration(); await refreshSubscriptions(); if (path.endsWith("/advanced")) await loadYaml(); renderRoute(); showNotice("已重新读取。"); });
+    }, { style: "quiet" });
+    controls = { save, validate, reload, status };
+    const tools = element("div", "settings-save-tools"); tools.append(reload, validate, save);
+    savebar.append(status, tools); content.append(notice, stage, savebar); panel.append(nav, content); workspace.append(header, panel); root.append(rail, workspace);
+    editor = new SettingsEditor({
+      onChange: changed,
+      onRoute: route,
+      onNavigate: () => {},
+      onRuns: async (url) => (await request(url)).data,
+      onModels: async (provider, apiKey) => (await request("/admin/api/ai/models", json("POST", { provider, ...(apiKey ? { api_key: apiKey } : {}) }))).data,
+      onOptimize: async (payload, signal) => (await request("/admin/api/ai/optimize-prompt", { ...json("POST", payload), signal })).data,
+      inspect: async (url, fullText) => (await request("/reader/api/settings/inspect", json("POST", { url, sample_full_text: fullText }))).data,
+      validate: async (draft) => request(`${CONFIG}/validate`, json("POST", draft)),
+    });
+    editor.add.addEventListener("click", () => { updateControls(); });
+  }
+
+  function intro(title, copyText, action) {
+    const heading = element("div", "settings-page-intro");
+    const text = element("div"); text.append(element("h2", "", title), element("p", "field-hint", copyText));
+    heading.append(text); if (action) heading.append(action); return heading;
+  }
+
+  function renderRoute() {
+    clearTimeout(preparationTimer);
+    if (!authenticated || !active) return;
+    for (const link of root.querySelectorAll(".settings-nav-link")) {
+      if (path === link.dataset.route || path.startsWith(`${link.dataset.route}/`)) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
+    }
+    root.dataset.section = path.split("/")[0] || "home";
+    const stage = root.querySelector("#settings-stage");
+    const editorShell = stage.querySelector(".settings-editor-shell");
+    stage.querySelectorAll(":scope > :not(.settings-editor-shell)").forEach((entry) => entry.remove());
+    editorShell.hidden = true;
+    notice.hidden = true;
+    if (!path) {
+      const home = element("div", "settings-mobile-home");
+      home.append(intro("管理阅读", "订阅与连接，都在这里。"));
+      const directory = element("nav", "settings-directory"); directory.setAttribute("aria-label", "设置目录");
+      for (const [id, label, glyph, description] of SETTINGS) directory.append(navLink(id, label, glyph, description));
+      home.append(directory, button("退出登录", () => void logout(), { style: "quiet" })); stage.prepend(home);
+      if (!matchMedia("(max-width:760px)").matches) { path = "subscriptions"; renderRoute(); return; }
+    } else if (path === "subscriptions") {
+      stage.prepend(intro("我的订阅", "把想读的内容，放在合适的地方。", button("添加订阅", () => subscriptionDialog(), { style: "primary", glyph: "plus" })));
+      const list = element("div", "settings-subscriptions");
+      const columns = element("div", "settings-sub-head"); for (const label of ["订阅 / 来源", "阅读样式", "状态", "本站输出地址", ""]) columns.append(element("span", "", label)); list.append(columns);
+      if (!subscriptions.length) list.append(element("div", "settings-empty", "还没有订阅。添加 RSS 地址，开始阅读。"));
+      for (const entry of subscriptions) list.append(subscriptionRow(entry));
+      stage.append(list, element("p", "settings-sub-footnote field-hint", `${subscriptions.length} 条订阅 · 本站输出地址也可供外部阅读器订阅。`));
+      schedulePreparationRefresh();
+    } else if (path.endsWith("/advanced")) {
+      stage.prepend(intro("高级配置", "敏感值沿用服务端占位符，原样保存可保留原值。"));
+      const yaml = input(yamlDraft, () => { yamlDraft = yaml.value; yamlDirty = yamlDraft !== savedYaml; if (notice) notice.hidden = true; updateControls(); }, { multiline: true, rows: 28, name: "YAML 配置" });
+      yaml.id = "settings-yaml"; yaml.spellcheck = false; stage.append(yaml);
+      if (!yamlETag) void attempt(async () => { yaml.value = await loadYaml(); });
+    } else {
+      const [category, encodedID, mode] = path.split("/");
+      const id = encodedID ? decodeURIComponent(encodedID) : null;
+      const isAI = category === "keys";
+      editor.tab = isAI ? "ai" : "workflows"; editor.detailID = id;
+      if (mode === "runs") {
+        const runs = element("div", "settings-runs-page"); editor.renderRuns(id, runs); stage.prepend(runs);
+      } else {
+        const parent = element("div", "settings-crumb");
+        if (id) {
+          const link = element("a"); link.href = `${BASE}/${category}`; link.dataset.route = category; link.textContent = isAI ? "密钥" : "聚合";
+          parent.append(link, element("span", "", " / "), element("span", "", isAI ? editor.draft.ai.providers.find((entry) => entry.id === id)?.name || id : editor.draft.workflows.find((entry) => entry.id === id)?.title || id));
+        }
+        stage.prepend(parent);
+        if (!id) stage.prepend(intro(isAI ? "密钥" : "聚合", isAI ? "提供商、模型和连接密钥。已有密钥只显示配置状态。" : "组合多个来源与处理动作，生成公开 RSS 订阅。"));
+        editorShell.hidden = false;
+        editorShell.classList.toggle("is-detail", Boolean(id));
+        editor.render();
+        const advanced = button("高级配置", () => void attempt(async () => { await loadYaml(); route(`${category}/advanced`); }), { style: "quiet", glyph: "code" });
+        advanced.classList.add("settings-advanced-link"); stage.append(advanced);
+      }
+    }
+    if (["subscriptions", "aggregations", "keys"].includes(path)) {
+      const session = element("div", "settings-mobile-session"); session.append(element("span", "field-hint", "此浏览器已登录"), button("退出登录", () => void logout(), { style: "quiet" })); stage.append(session);
+    }
+    updateControls();
+    requestAnimationFrame(() => { root.scrollTop = frames.get(path) ?? editor.scrollMarks.get(path.split("/")[1]) ?? 0; });
+  }
+
+  function schedulePreparationRefresh() {
+    clearTimeout(preparationTimer);
+    if (!active || !authenticated || path !== "subscriptions" || !subscriptions.some((entry) => entry.status === "preparing")) return;
+    preparationTimer = setTimeout(async () => {
+      if (!active || !authenticated || path !== "subscriptions") return;
+      const focused = document.activeElement;
+      if (document.querySelector("dialog[open]") || root.querySelector("details[open]") || root.querySelector(".settings-subscriptions")?.contains(focused) && focused.matches("button,a,input,select,textarea,summary")) { schedulePreparationRefresh(); return; }
+      try {
+        const previous = JSON.stringify(subscriptions);
+        await refreshSubscriptions();
+        if (!active || !authenticated || path !== "subscriptions") return;
+        if (previous !== JSON.stringify(subscriptions)) { frames.set(path, root.scrollTop); renderRoute(); }
+        else schedulePreparationRefresh();
+      } catch { if (authenticated) schedulePreparationRefresh(); }
+    }, 4000);
+  }
+
+  function subscriptionRow(entry) {
+    const row = element("div", "settings-sub-row");
+    const name = element("div", "settings-sub-identity");
+    name.append(element("strong", "", entry.title));
+    const origin = element("span", "settings-sub-origin");
+    origin.append(element("span", "settings-tag", entry.kind === "direct" ? "直订" : "聚合"));
+    if (entry.kind !== "direct" && entry.status !== "invalid") {
+      const link = element("a"); link.href = `${BASE}/aggregations/${encodeURIComponent(entry.workflow_id)}`; link.dataset.route = `aggregations/${encodeURIComponent(entry.workflow_id)}`; link.textContent = "查看聚合"; origin.append(link);
+    } else if (entry.status === "invalid") origin.append(element("span", "", "聚合已删除"));
+    name.append(origin);
+    const view = element("span", "settings-sub-view", VIEWS.find(([id]) => id === entry.view)?.[1] || "文章");
+    const status = element("span", `settings-status settings-status-${entry.status}`); status.append(settingsIcon(entry.status || "ready"), element("span", "", STATUS[entry.status] || STATUS.ready));
+    const address = element("code", "settings-sub-url", entry.url || new URL(`/feeds/${encodeURIComponent(entry.workflow_id)}.xml`, location.origin).href);
+    const tools = element("div", "settings-row-tools");
+    tools.append(button("编辑", () => subscriptionDialog(entry), { style: "quiet" }));
+    const more = element("details", "settings-more");
+    const summary = element("summary", "button button-icon"); summary.setAttribute("aria-label", `更多操作 ${entry.title}`); summary.append(settingsIcon("more"));
+    const menu = element("div", "settings-more-menu");
+    menu.append(button("复制地址", async () => {
+      const value = address.textContent;
+      try { await navigator.clipboard.writeText(value); showNotice("订阅地址已复制。"); }
+      catch { const selection = window.getSelection(); const range = document.createRange(); range.selectNodeContents(address); selection.removeAllRanges(); selection.addRange(range); showNotice("已选中地址，请手动复制。"); }
+      more.open = false;
+    }, { style: "quiet" }), button(entry.enabled === false ? "恢复订阅" : "暂停订阅", () => {
+      more.open = false;
+      if (!subscriptionGuard()) return;
+      void attempt(async () => { const snapshot = await request(`${SUBSCRIPTIONS}/${encodeURIComponent(entry.id)}`, json("PATCH", { enabled: entry.enabled === false }, { "If-Match": subscriptionETag })); subscriptionETag = snapshot.etag; subscriptions = snapshot.data.subscriptions || []; await loadConfiguration(); renderRoute(); });
+    }, { style: "quiet" }), button("删除订阅", () => { more.open = false; deleteSubscription(entry); }, { style: "danger" }));
+    more.append(summary, menu); tools.append(more); row.append(name, view, status, address, tools); return row;
+  }
+
+  function subscriptionGuard() {
+    if (!dirty && !yamlDirty) return true;
+    if (!window.confirm("有未保存的聚合或密钥更改。放弃这些更改，继续管理订阅？")) return false;
+    clearSecrets(); dirty = yamlDirty = false; if (lastSaved) editor.load(clone(lastSaved)); return true;
+  }
+
+  function subscriptionDialog(entry = null) {
+    if (!subscriptionGuard()) return;
+    const dialog = modal(entry ? "编辑订阅" : "添加订阅");
+    dialog.classList.add("settings-subscription-dialog");
+    const form = element("form", "settings-dialog-form");
+    const body = element("div", "settings-dialog-body");
+    const footer = element("div", "settings-dialog-footer");
+    const error = element("p", "field-error"); error.setAttribute("role", "alert");
+    let titleEdited = false;
+    let currentURL = "";
+    const title = input(entry?.title || "", () => { titleEdited = true; }, { name: "订阅标题" });
+    title.required = true;
+    const url = input("", null, { type: "url", name: "RSS 地址", placeholder: "https://example.com/feed.xml" });
+    url.required = !entry;
+    const message = element("p", "field-hint"); message.setAttribute("role", "status");
+    const read = button("读取标题", () => void inspect());
+    const inspect = async () => {
+      const requestedURL = url.value.trim();
+      if (!requestedURL || requestedURL === currentURL) return;
+      currentURL = requestedURL; read.disabled = true; message.textContent = "正在读取 RSS 标题…";
+      try {
+        const result = await request("/reader/api/settings/inspect", json("POST", { url: requestedURL }));
+        if (!dialog.open || url.value.trim() !== requestedURL) return;
+        if (!titleEdited && result.data.title) title.value = result.data.title;
+        message.textContent = "标题已读取，可继续修改。";
+      } catch (failure) { currentURL = ""; message.textContent = "标题读取失败，可手填标题后保存。"; if (failure.status === 401) dialog.close(); }
+      finally { read.disabled = false; }
+    };
+    url.addEventListener("blur", () => void inspect());
+    const viewField = element("fieldset", "settings-view-choices"); viewField.append(element("legend", "", "阅读样式（必选一项）"));
+    for (const [id, label] of VIEWS) {
+      const choice = element("label", "settings-view-choice"); const radio = element("input");
+      radio.type = "radio"; radio.name = "subscription-view"; radio.value = id; radio.checked = id === (entry?.view || "article");
+      choice.append(radio, element("span", "", label)); viewField.append(choice);
+    }
+    if (!entry) body.append(field("RSS / Atom 地址", url), read, message);
+    body.append(field("标题", title), viewField, error);
+    const save = button(entry ? "保存订阅" : "添加订阅", () => {}, { style: "primary" }); save.type = "submit";
+    footer.append(button("取消", () => dialog.close()), save); form.append(body, footer); dialog.append(form);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault(); save.disabled = true;
+      const view = form.querySelector('[name="subscription-view"]:checked').value;
+      try {
+        const snapshot = await request(entry ? `${SUBSCRIPTIONS}/${encodeURIComponent(entry.id)}` : SUBSCRIPTIONS, json(entry ? "PATCH" : "POST", { title: title.value.trim(), view, ...(!entry ? { url: url.value.trim() } : {}) }, { "If-Match": subscriptionETag }));
+        subscriptionETag = snapshot.etag; subscriptions = snapshot.data.subscriptions || [];
+        dialog.close(); await loadConfiguration(); renderRoute(); showNotice(entry ? "订阅已更新。" : "订阅已添加，第一次抓取正在进行。", "info");
+      } catch (failure) { error.textContent = failure.message; }
+      finally { save.disabled = false; }
+    });
+    dialog.showModal(); (entry ? title : url).focus();
+  }
+
+  function deleteSubscription(entry) {
+    if (!subscriptionGuard()) return;
+    const dialog = modal("删除订阅");
+    dialog.append(element("p", "", `从阅读列表移除「${entry.title}」？${entry.kind === "direct" ? "此直订将停止抓取。" : "聚合和公开 RSS 输出会保留。"}`));
+    const actions = element("div", "dialog-actions");
+    actions.append(button("取消", () => dialog.close()), button("删除订阅", () => void attempt(async () => {
+      const snapshot = await request(`${SUBSCRIPTIONS}/${encodeURIComponent(entry.id)}`, { method: "DELETE", headers: { "If-Match": subscriptionETag } });
+      subscriptionETag = snapshot.etag; subscriptions = snapshot.data.subscriptions || []; dialog.close(); await loadConfiguration(); renderRoute(); showNotice("订阅已移除。");
+    }), { style: "danger" }));
+    dialog.append(actions); dialog.showModal();
+  }
+
+  function renderWall(message = "") {
+    root.querySelector(".settings-auth-wall")?.remove();
+    root.dataset.auth = "locked";
+    const wall = element("div", "settings-auth-wall");
+    wall.innerHTML = '<header class="settings-auth-top"><h1>设置</h1><span>书间</span></header><section class="settings-auth-content"><div class="settings-auth-form"><div class="settings-auth-emblem"></div><h2>' + (expired ? "登录已到期" : "进入设置") + '</h2><p>' + (expired ? `请重新输入管理令牌。${dirty || yamlDirty ? "未保存的编辑已暂存。" : "阅读不受影响。"}` : "订阅与连接设置，需要管理令牌。") + '</p><form id="settings-login"><label for="settings-token">管理令牌</label><input id="settings-token" class="form-input" type="password" autocomplete="current-password" required spellcheck="false"><p class="field-hint">登录后，此浏览器 30 天内无需再次输入。</p><p id="settings-login-error" class="field-error" role="alert" hidden></p><button class="button button-primary" type="submit">解锁设置</button></form><a href="/reader" data-return class="settings-auth-return">返回阅读</a></div></section>';
+    wall.querySelector(".settings-auth-emblem").append(icon("lock"));
+    const error = wall.querySelector("#settings-login-error");
+    if (message) { error.textContent = message; error.hidden = false; }
+    const form = wall.querySelector("form");
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const password = form.querySelector("input"); const submit = form.querySelector("button");
+      submit.disabled = true; error.hidden = true; submit.textContent = "正在解锁…";
+      form.setAttribute("aria-busy", "true");
+      try {
+        const result = await request(`${AUTH}/login`, json("POST", { token: password.value }));
+        password.value = ""; password.removeAttribute("aria-invalid");
+        csrf = result.data.csrf_token || result.data.csrf || "";
+        await unlock();
+      } catch (failure) {
+        password.value = ""; password.setAttribute("aria-invalid", "true");
+        error.textContent = failure.status === 401 ? "令牌不正确，请重新输入。" : failure.status === 429 ? "尝试次数过多，请稍后重试。" : failure.message || "连接失败，请重试。"; error.hidden = false;
+        if (failure.status === 429 && failure.retryAfter) {
+          let remaining = failure.retryAfter;
+          const tick = () => {
+            if (!active || !wall.isConnected) return;
+            error.textContent = `尝试次数过多，请 ${remaining} 秒后重试。`;
+            if (remaining-- > 0) authTimer = setTimeout(tick, 1000);
+            else { submit.disabled = false; submit.textContent = "解锁设置"; }
+          }; tick();
+        } else submit.disabled = false;
+        password.focus();
+      } finally { form.setAttribute("aria-busy", "false"); if (!submit.disabled) submit.textContent = "解锁设置"; }
+    });
+    root.append(wall); wall.querySelector("input").focus();
+  }
+
+  async function unlock() {
+    authenticated = true; expired = false; root.dataset.auth = "unlocked";
+    root.querySelector(".settings-auth-wall")?.remove();
+    if (!initialized) {
+      buildShell(); initialized = true;
+      try { await loadConfiguration(); await refreshSubscriptions(); }
+      catch (failure) { if (!authenticated) return; showNotice(failure.message || "无法读取设置。", "error", failure.details); }
+    }
+    if (!path) path = matchMedia("(max-width:760px)").matches ? "" : "subscriptions";
+    panel.hidden = false; renderRoute();
+  }
+
+  async function logout() {
+    if ((dirty || yamlDirty) && !window.confirm("放弃未保存的更改并退出登录？")) return;
+    try { await request(`${AUTH}/logout`, { method: "POST" }); }
+    catch (failure) { if (failure.status !== 401) { showNotice(failure.message, "error"); return; } }
+    clearSecrets(); dirty = yamlDirty = false; initialized = false; etag = yamlETag = null; lastSaved = null; editor = null;
+    root.replaceChildren(); lock(false);
+  }
+
+  root.addEventListener("click", (event) => {
+    const target = event.target.closest("[data-return],a[data-route]");
+    if (!target || !root.contains(target)) return;
+    event.preventDefault();
+    if (target.hasAttribute("data-return")) returnReading();
+    else route(target.dataset.route);
+  });
+
+  const unload = (event) => { if (active && (dirty || yamlDirty)) { event.preventDefault(); event.returnValue = ""; } };
+  window.addEventListener("beforeunload", unload);
+
+  void (async () => {
+    renderWall();
+    try { const result = await request(`${AUTH}/session`); csrf = result.data.csrf_token || result.data.csrf || ""; await unlock(); }
+    catch (failure) { if (failure.status !== 401) renderWall(failure.message || "暂时无法连接认证服务，请重试。"); }
+  })();
+
+  return {
+    navigate(nextPath) {
+      const reopening = !active; active = true; root.hidden = false; document.body.classList.add("settings-active");
+      if (!reopening) { route(nextPath, { external: false }); return; }
+      path = nextPath.replace(new RegExp(`^${BASE}`), "").replace(/^\/+|\/+$/g, "");
+      renderWall();
+      void (async () => {
+        try { const result = await request(`${AUTH}/session`); csrf = result.data.csrf_token || result.data.csrf || ""; await unlock(); }
+        catch (failure) { lock(failure.status === 401); if (failure.status !== 401) renderWall(failure.message); }
+      })();
+    },
+    returnReading,
+    hasChanges() { return dirty || yamlDirty; },
+    suspend() { active = false; clearTimeout(preparationTimer); clearTimeout(authTimer); clearSecrets(); root.hidden = true; document.body.classList.remove("settings-active"); },
+    destroy() { active = false; clearTimeout(preparationTimer); clearTimeout(authTimer); clearSecrets(); window.removeEventListener("beforeunload", unload); root.replaceChildren(); },
+  };
+}
+
+const standalone = document.querySelector('#settings-root[data-standalone="true"]');
+if (standalone) {
+  const settings = mountSettings(standalone);
+  window.addEventListener("popstate", () => settings.navigate(location.pathname));
+}

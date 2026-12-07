@@ -43,6 +43,13 @@ workflows:
       - type: ai_summary
         ai_config: {provider: cpa-main, model: gpt-6.1-sol}
         params: {}
+subscriptions:
+  - id: tech
+    workflow_id: tech
+    title: Original feed title
+    view: article
+    enabled: true
+    kind: aggregation
 """
 
 
@@ -386,7 +393,9 @@ def test_add_and_remove_workflows_preserves_unchanged_polling_and_cached_output(
         added_task = state.tasks["added"]
         model, etag = read_model(client)
         model["workflows"] = [added]
-        removed = client.put(CONFIG_URL, json=model, headers={**AUTH, "If-Match": etag})
+        removed = client.put(CONFIG_URL, json=model, headers={
+            **AUTH, "If-Match": etag, "X-Confirm-Subscriptions": "tech",
+        })
         assert removed.json()["applied"] is True
         assert client.get("/feeds/tech.xml?token=feed-test-token").status_code == 404
         assert original_task.cancelled()
@@ -843,12 +852,15 @@ def test_schema_drives_new_action_and_unknown_actions_remain_editable(config_fil
         schema_data.cache_clear()
 
 
-def test_admin_serves_page_only_with_script_policy(config_files):
+def test_admin_redirects_to_authenticated_reader_settings(config_files):
     with admin_client(config_files) as client:
-        page = client.get("/admin")
-        assert page.status_code == 200
-        assert 'id="config-editor"' in page.text
-        assert "script-src 'self'" in page.headers["content-security-policy"]
+        page = client.get("/admin", follow_redirects=False)
+        assert page.status_code == 302
+        assert page.headers["location"] == "/reader/settings/aggregations"
+        mapped = client.get("/admin?workflow=tech", follow_redirects=False)
+        assert mapped.headers["location"] == "/reader/settings/aggregations/tech"
+        invalid = client.get("/admin?workflow=https://outside.example", follow_redirects=False)
+        assert invalid.headers["location"] == "/reader/settings/aggregations"
         assert client.get("/admin/assets/index.html").status_code == 404
         assert client.get("/admin/assets/admin.css").status_code == 200
         script = client.get("/admin/assets/admin.js")

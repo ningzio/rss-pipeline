@@ -2,7 +2,6 @@ import asyncio
 import json
 import logging
 import os
-import secrets
 import sqlite3
 from dataclasses import dataclass
 from functools import cache
@@ -11,13 +10,14 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import Field, ValidationError, field_validator
 
 from .actions import registry
 from .ai import AIClients, ResolvedAI
 from .ai_catalog import NON_CHAT_MODEL_PATTERN, catalog_data, supports_chat
 from .ai_models import ModelCatalogError, fetch_models
+from .auth import require_admin
 from .config import AIProvider, AIReference, Config, SourceConfig, SourceView
 from .config_file import (
     ConfigDocument,
@@ -28,6 +28,7 @@ from .config_file import (
     validate_config,
 )
 from .config_secrets import redact_config, resolve_secret, restore_config
+from .subscriptions import guard_deleted_aggregations, sync_aggregate_subscriptions
 
 ASSETS = Path(__file__).with_name("admin_assets")
 NO_STORE = {"Cache-Control": "no-store"}
@@ -35,17 +36,6 @@ MAX_CONFIG_BYTES = 1024 * 1024
 PROMPT_OPTIMIZE_TIMEOUT = 20
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin")
-
-
-def require_admin(request: Request) -> None:
-    token = os.getenv("RSS_PIPELINE_ADMIN_TOKEN")
-    if not token:
-        raise HTTPException(503, "管理功能尚未启用", headers=NO_STORE)
-    scheme, _, credential = request.headers.get("authorization", "").partition(" ")
-    if scheme.lower() != "bearer" or not secrets.compare_digest(
-        credential.encode(), token.encode()
-    ):
-        raise HTTPException(401, "管理令牌无效", headers={**NO_STORE, "WWW-Authenticate": "Bearer"})
 
 
 admin_api = APIRouter(prefix="/api", dependencies=[Depends(require_admin)])
@@ -124,7 +114,11 @@ def config_response(
     if as_yaml:
         payload = {"text": dump_yaml(data) if data else ""}
     else:
-        payload = {"ai": data.get("ai", {"providers": []}), "workflows": data.get("workflows", [])}
+        payload = {
+            "ai": data.get("ai", {"providers": []}),
+            "workflows": data.get("workflows", []),
+            "subscriptions": data.get("subscriptions", []),
+        }
     payload.update(
         restart_required=pending_restart(request, snapshot),
         issues=redact_config(snapshot.issues, snapshot.known_keys),
@@ -155,30 +149,36 @@ async def apply_saved_config(request: Request) -> dict:
     return {"applied": True}
 
 
-def prepare_draft(text: str, previous: Snapshot, *, as_yaml: bool) -> ConfigDocument:
+def prepare_draft(
+    text: str, previous: Snapshot, *, as_yaml: bool, saved_workflow_id: str | None = None
+) -> ConfigDocument:
     draft = read_yaml(text) if as_yaml else request_json(text)
     try:
         restored = restore_config(draft, previous.data, previous.known_keys)
     except ValueError as exc:
         raise InvalidConfig([str(exc)]) from None
     validate_config(restored)
+    restored = sync_aggregate_subscriptions(previous.data, restored, saved_workflow_id)
+    validate_config(restored)
     return ConfigDocument(dump_yaml(restored))
 
 
 @router.get("", include_in_schema=False)
-async def admin_page() -> FileResponse:
-    return FileResponse(
-        ASSETS.with_name("admin_page.html"),
-        headers={
-            **NO_STORE,
-            "Content-Security-Policy": (
-                "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
-                "img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
-            ),
-            "Referrer-Policy": "no-referrer",
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
+async def admin_page(request: Request) -> RedirectResponse:
+    from pydantic import TypeAdapter
+
+    from .config import Identifier
+
+    target = "/reader/settings/aggregations"
+    selected = request.query_params.get("workflow") or request.query_params.get("id")
+    if selected:
+        try:
+            TypeAdapter(Identifier).validate_python(selected)
+        except ValidationError:
+            pass
+        else:
+            target += f"/{selected}"
+    return RedirectResponse(target, status_code=302, headers=NO_STORE)
 
 
 @cache
@@ -241,10 +241,22 @@ async def save_config(request: Request) -> JSONResponse:
         if snapshot.document.etag != revision:
             raise HTTPException(412, "配置已被修改，请重新读取后再保存", headers=NO_STORE)
         try:
+<<<<<<< Updated upstream
             document = await asyncio.to_thread(prepare_draft, draft, snapshot, as_yaml=as_yaml)
             saved = await asyncio.to_thread(request.app.state.config_file.save, document, revision)
             if isinstance(saved, ConfigDocument):
                 document = saved
+=======
+            document = await asyncio.to_thread(
+                prepare_draft, draft, snapshot, as_yaml=as_yaml,
+                saved_workflow_id=request.headers.get("x-saved-aggregation"),
+            )
+            guard_deleted_aggregations(
+                snapshot.data, read_yaml(document.text),
+                set(filter(None, request.headers.get("x-confirm-subscriptions", "").split(","))),
+            )
+            await asyncio.to_thread(request.app.state.config_file.save, document, revision)
+>>>>>>> Stashed changes
         except InvalidConfig as exc:
             raise HTTPException(
                 422, redact_config(exc.issues, snapshot.known_keys), headers=NO_STORE

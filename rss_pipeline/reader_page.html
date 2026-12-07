@@ -21,7 +21,7 @@
     <aside class="rail" aria-label="阅读视图">
       <a class="rail-brand" href="/reader" aria-label="RSS 阅读首页"><img class="brand-icon" src="/reader/assets/icon.svg?v=20261207.13" width="28" height="28" alt=""></a>
       <nav id="view-rail" class="view-links" aria-label="视图"></nav>
-      <button class="rail-settings icon" type="button" disabled aria-label="设置（暂未开放）" title="设置（暂未开放）"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 2-.5 2-2 .9-1.8-.6-2 3.4L3 9v2l-1.3 1.3 2 3.4 1.8-.6 2 .9.5 2h4l.5-2 2-.9 1.8.6 2-3.4L17 11V9l1.3-1.3-2-3.4-1.8.6-2-.9-.5-2Z"/><circle cx="10" cy="10" r="3"/></svg><span>设置</span></button>
+      <button class="rail-settings icon" type="button" aria-label="设置" title="设置"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 2-.5 2-2 .9-1.8-.6-2 3.4L3 9v2l-1.3 1.3 2 3.4 1.8-.6 2 .9.5 2h4l.5-2 2-.9 1.8.6 2-3.4L17 11V9l1.3-1.3-2-3.4-1.8.6-2-.9-.5-2Z"/><circle cx="10" cy="10" r="3"/></svg><span>设置</span></button>
     </aside>
     <aside id="workflow-navigation" class="sources" aria-label="当前视图的订阅源">
       <div class="sources-head"><span class="sources-brand">RSS 阅读</span><button id="collapse-sources" class="icon" type="button" aria-label="收起来源栏"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h14v14H3zM7 3v14m7-11-4 4 4 4"/></svg></button></div>
@@ -33,12 +33,17 @@
     <section id="timeline-view" class="list-pane" aria-labelledby="timeline-heading">
       <header class="list-header">
         <div class="list-heading"><button id="expand-sources" class="icon" type="button" aria-label="展开来源栏" aria-expanded="false" aria-controls="workflow-navigation"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h14v14H3zM7 3v14m3-11 4 4-4 4"/></svg></button><h1 id="timeline-heading" tabindex="-1">留待慢读</h1></div>
+<<<<<<< Updated upstream
         <div class="header-tools"><span class="mobile-brand-label"><img src="/reader/assets/icon.svg?v=20261207.13" width="20" height="20" alt="">RSS 阅读</span><span id="sync-status" class="sync-status" role="status"></span><button id="refresh" class="text-button" type="button" aria-label="刷新订阅"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 7a6.5 6.5 0 0 0-11-2L3 7m0-4v4h4m-3 6a6.5 6.5 0 0 0 11 2l2-2m0 4v-4h-4"/></svg><span>刷新</span></button></div>
         <div class="header-bottom">
           <span class="list-summary"><span id="list-title">全部文章</span> / <span id="unread-summary"></span></span>
           <button id="toggle-workflows" class="source-picker" type="button" aria-label="选择来源：全部，0 篇未读" aria-haspopup="dialog" aria-expanded="false" aria-controls="workflow-navigation"><span id="source-picker-name">全部</span><span id="source-picker-count">0</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7 5 5 5-5"/></svg></button>
           <button id="mark-workflow-read" class="text-button" type="button" hidden>全部标为已读</button>
         </div>
+=======
+        <div class="header-tools"><span class="mobile-brand-label"><img src="/reader/assets/icon.svg?v=20261207.13" width="20" height="20" alt="">RSS 阅读</span><span id="sync-status" class="sync-status" role="status"></span><button class="mobile-settings icon" type="button" aria-label="设置" title="设置"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 2-.5 2-2 .9-1.8-.6-2 3.4L3 9v2l-1.3 1.3 2 3.4 1.8-.6 2 .9.5 2h4l.5-2 2-.9 1.8.6 2-3.4L17 11V9l1.3-1.3-2-3.4-1.8.6-2-.9-.5-2Z"/><circle cx="10" cy="10" r="3"/></svg></button><button id="refresh" class="text-button" type="button" aria-label="刷新订阅"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 7a6.5 6.5 0 0 0-11-2L3 7m0-4v4h4m-3 6a6.5 6.5 0 0 0 11 2l2-2m0 4v-4h-4"/></svg><span>刷新</span></button></div>
+        <div class="header-bottom"><span><span id="list-title">全部文章</span> / <span id="unread-summary"></span></span><button id="mark-workflow-read" class="text-button" type="button" hidden>全部标为已读</button></div>
+>>>>>>> Stashed changes
       </header>
       <div id="timeline-scroll" class="list-scroll" tabindex="0" aria-label="条目列表">
         <p id="feed-status" class="feed-status" role="status" hidden></p>
@@ -114,5 +119,6 @@
       </div>
     </div>
   </dialog>
+  <div id="settings-root" hidden></div>
 </body>
 </html>

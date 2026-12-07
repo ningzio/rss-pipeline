@@ -374,3 +374,15 @@ Code uses shelf paper, square edges, 22px padding on desktop and 18px on phones,
 - **Don't** add manual theme or font-size controls that the reader does not implement.
 - **Don't** fetch runtime fonts or decorative resources from outside the application origin.
 - **Don't** apply these reader tokens to the admin or change publishing behavior as a visual decision.
+
+## Reader settings (T-68)
+
+The approved R3 settings extension keeps the reader's warm paper/dark ink and bundled Reader Song/Literata. Desktop keeps the 80px reading rail, adds a 184px vertical settings menu, and uses an 86px solid top bar. At 390px, the reading header gear opens a full-screen settings directory; category and detail pages retain a direct return to reading. The five reading views remain in the reader bottom bar.
+
+Subscriptions, aggregations and keys are the three categories. Subscription rows show a title, one view, a local output URL and text/icon status. Preparing waits for first successful ingestion; paused preserves content; invalid explains the deleted producer and has no dead aggregation link. Settings data and credentials never enter the service-worker cache.
+
+The authentication wall is opaque and full screen, with one return link below the token form. Errors are inline, rate limits follow Retry-After, and expired sessions preserve only non-sensitive in-memory drafts. Reading continues independently.
+
+Aggregation details use four independently collapsible sections: basic information, sources, actions and output. Section headers stick below the top bar only within their section. A compact structure overview jumps to the related section or action. A single radio group with five view tiles selects classification. Sources and actions use focused desktop dialogs (600/640px), full-screen on mobile, with fixed action footers. Running history and its action canvas have a separate route and restore the configuration draft/scroll on return. Provider/model forms reuse the restrained admin form language.
+
+Controls use a 3px radius, 44px minimum targets and a separate accessible boundary token: #808373 light, #808573 dark. The editable field is #fcfaf5 light; solid surfaces and system theme remain mandatory. Status colors add restrained success, warning and error roles without replacing labels/icons. All secret status uses only configured/unconfigured; no masked length, suffix or reveal control.

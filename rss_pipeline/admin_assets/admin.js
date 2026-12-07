@@ -1,3 +1,4 @@
+<<<<<<< Updated upstream
 import { icon, VisualEditor } from "./visual.js?v=20261207.13";
 
 const configURL = "/admin/api/config";
@@ -473,3 +474,7 @@ updateNavigationOrientation();
 
 const rememberedToken = readRememberedToken();
 if (rememberedToken) void unlock(rememberedToken, { remember: true, restoring: true });
+=======
+// Compatibility entry for cached legacy admin documents.
+location.replace("/reader/settings/aggregations");
+>>>>>>> Stashed changes

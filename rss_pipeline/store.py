@@ -507,6 +507,12 @@ class Store:
             ).fetchall()
         return {row["source_key"]: row["feed_title"] for row in rows if row["feed_title"]}
 
+    def initialized(self) -> bool:
+        with closing(self.database.connect()) as db:
+            return db.execute(
+                "SELECT 1 FROM source_state WHERE workflow_id=? LIMIT 1", (self.workflow_id,),
+            ).fetchone() is not None
+
     def latest_entries(self, limit: int) -> list[FeedEntry]:
         with closing(self.database.connect()) as db:
             rows = db.execute(
