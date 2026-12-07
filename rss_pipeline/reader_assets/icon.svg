@@ -1,5 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
-  <rect width="192" height="192" rx="48" fill="#4f46d8"/>
-  <circle cx="50" cy="142" r="13" fill="#fff"/>
-  <path d="M50 91a51 51 0 0 1 51 51M50 48a94 94 0 0 1 94 94" fill="none" stroke="#fff" stroke-linecap="round" stroke-width="16"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 26 26">
+  <style>
+    :root { --ink: #242427; --paper: #fff; }
+    @media (prefers-color-scheme: dark) {
+      :root { --ink: #ededf0; --paper: #1e1e21; }
+    }
+  </style>
+  <!-- Geometry extracted from the reader's original 26px CSS brand mark. -->
+  <defs>
+    <clipPath id="mark"><rect width="26" height="26" rx="6"/></clipPath>
+    <clipPath id="outer"><path d="M0 0h26v6.635682H0z"/></clipPath>
+    <clipPath id="inner"><path d="M0 0h26v11.58543H0z"/></clipPath>
+  </defs>
+  <rect width="26" height="26" rx="6" fill="var(--ink)"/>
+  <g clip-path="url(#mark)" fill="var(--paper)">
+    <g clip-path="url(#outer)">
+      <path d="M6 1a19 19 0 0 1 19 19h-1A18 18 0 0 0 6 2z" transform="rotate(-45 6 20)"/>
+    </g>
+    <g clip-path="url(#inner)">
+      <path d="M6 8a12 12 0 0 1 12 12h-1A11 11 0 0 0 6 9z" transform="rotate(-45 6 20)"/>
+    </g>
+    <circle cx="7.5" cy="18.5" r="1.5"/>
+  </g>
 </svg>
