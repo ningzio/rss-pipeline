@@ -1,3 +1,53 @@
+// The shared list header yields space to the queue, keeping its brand row fixed.
+export function createListMeta({ meta, scroller, isProtected }) {
+  let previous = 0, previousMax = 0, travelled = 0, hidden = false;
+  const protectedNow = () => isProtected() ||
+    (meta.contains(document.activeElement) && document.activeElement.matches(":focus-visible"));
+
+  function visible(show) {
+    if (!show && protectedNow()) show = true;
+    if (hidden === !show) return;
+    // Pointer focus must not be stranded in a collapsed, inert row.
+    if (!show && meta.contains(document.activeElement)) scroller.focus({ preventScroll: true });
+    hidden = !show;
+    meta.classList.toggle("is-collapsed", hidden);
+    meta.inert = hidden;
+    meta.setAttribute("aria-hidden", String(hidden));
+  }
+
+  function show() {
+    travelled = 0;
+    visible(true);
+  }
+
+  scroller.addEventListener("scroll", () => {
+    const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    const top = Math.max(0, Math.min(scroller.scrollTop, max));
+    // Collapsing the row grows the viewport and clamps scrollTop at the end.
+    // That layout adjustment is not an upward gesture (nor is its reverse).
+    const anchored = previousMax > 0 && max !== previousMax && previous >= previousMax - 1 && top >= max - 1;
+    const delta = anchored ? 0 : top - previous;
+    previous = top;
+    previousMax = max;
+    if (top <= 0 || protectedNow()) return show();
+    if (delta < 0) return show();
+    travelled += delta;
+    // Leave barely overflowing queues expanded: removing all overflow would
+    // force scrollTop to zero and immediately reopen the row.
+    if (top > 16 && travelled >= 16 && max > meta.getBoundingClientRect().height) visible(false);
+  }, { passive: true });
+  meta.addEventListener("focusin", show);
+
+  return {
+    show,
+    reset() {
+      previous = Math.max(0, scroller.scrollTop);
+      previousMax = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      show();
+    },
+  };
+}
+
 // T-65 chrome, measured inside T-67's independent reading scroller.
 export function createReaderChrome({ layer, scroller, dock, hotspot, wake, close, isProtected, isShort }) {
   const desktop = matchMedia("(min-width: 768px)");

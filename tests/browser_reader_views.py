@@ -141,6 +141,10 @@ def walk(page, context, base, out, width, theme):
 
     row = page.locator(".entry").nth(5)
     row.scroll_into_view_if_needed()
+    # The scroll now animates the list header. Settle its geometry before
+    # recording the position; otherwise Playwright's click scrolls again.
+    expect(page.locator("#list-meta")).to_have_attribute("aria-hidden", "true")
+    page.wait_for_function("() => document.querySelector('#list-meta').getAnimations().length === 0")
     row.focus()
     key = row.get_attribute("data-entry")
     snapshot = page.locator("#timeline-scroll").evaluate("e => e.scrollTop")
@@ -417,10 +421,10 @@ def supplemental(context, base, out):
     page.evaluate("navigator.serviceWorker.ready")
     page.wait_for_function("navigator.serviceWorker.controller !== null")
     cached = page.evaluate("""async () => {
-      const cache = await caches.open('rss-reader-shell-20261207.13');
+      const cache = await caches.open('rss-reader-shell-20261207.14');
       return (await cache.keys()).map(r => r.url);
     }""")
-    assert any("reader-chrome.js?v=20261207.13" in url for url in cached)
+    assert any("reader-chrome.js?v=20261207.14" in url for url in cached)
     context.set_offline(True)
     page.reload()
     expect(page.locator("#view-rail [data-view]")).to_have_count(5)

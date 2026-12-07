@@ -1,4 +1,4 @@
-@import url("fonts.css?v=20261207.13");
+@import url("fonts.css?v=20261207.14");
 
 :root {
   --page:#f5f1e8;
@@ -1024,10 +1024,14 @@ button { text-align: start; }
 .sources-collapsed .sources, .sources-collapsed .source-resizer { display: none; }
 body:not(.sources-collapsed) #expand-sources { display: none; }
 .list-pane { min-width: 0; }
-.list-header { position: relative; }
+.list-header { position: relative; flex-shrink: 0; min-height: 0; }
 .list-heading { display: flex; align-items: center; gap: 14px; min-width: 0; padding-right: 260px; }
 .header-tools { position: absolute; top: 43px; right: 64px; display: flex; align-items: center; gap: 14px; font-size: 11px; color: var(--muted); }
 .header-bottom { margin-top: 16px; }
+.list-meta { display: grid; grid-template-rows: 1fr; opacity: 1; transition: grid-template-rows 200ms cubic-bezier(.23, 1, .32, 1), opacity 160ms ease-out; }
+.list-meta-clip { min-height: 0; overflow: hidden; }
+.list-meta :focus-visible { outline-offset: -3px; }
+.list-meta.is-collapsed { grid-template-rows: 0fr; opacity: 0; transition-duration: 160ms, 140ms; }
 .header-bottom > span { min-width: 0; overflow-wrap: anywhere; }
 .sync-status { max-width: 210px; }
 .entry { border: 0; border-bottom: 1px solid var(--line); background: transparent; }
@@ -1107,7 +1111,7 @@ body:not(.sources-collapsed) #expand-sources { display: none; }
   .header-tools { position: static; justify-content: space-between; gap: 8px; min-height: 44px; }
   .header-tools .text-button { padding: 0; }
   .header-bottom { font-size: 11px; gap: 10px; margin-top: 2px; min-height: 44px; align-items: center; }
-  .header-bottom .text-button { font-size: 11px; padding: 0; }
+  .header-bottom .text-button { font-size: 11px; padding: 0 4px; }
   .header-bottom .list-summary { display: none; }
   .source-picker { display: inline-flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid var(--strong); border-radius: 999px; background: transparent; color: var(--ink); font: 12px/1.6 var(--ui); }
   .source-picker:hover, .source-picker:active { background: var(--hover); }
