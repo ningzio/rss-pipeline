@@ -1,18 +1,18 @@
-const CACHE_NAME = "rss-reader-shell-20261207.16";
+const CACHE_NAME = "rss-reader-shell-20261207.17";
 const SHELL = [
   "/reader",
   "/reader/",
   "/reader/manifest.webmanifest",
-  "/reader/manifest.webmanifest?v=20261207.16",
-  "/reader/assets/reader.css?v=20261207.16",
-  "/reader/assets/fonts.css?v=20261207.16",
-  "/reader/assets/reader.js?v=20261207.16",
-  "/reader/assets/reader-chrome.js?v=20261207.16",
-  "/reader/assets/reader-routes.js?v=20261207.16",
-  "/reader/assets/icon.svg?v=20261207.16",
-  "/reader/assets/icon-180.png?v=20261207.16",
-  "/reader/assets/fonts/song-common.woff2?v=20261207.16",
-  "/reader/assets/fonts/literata-latin.woff2?v=20261207.16",
+  "/reader/manifest.webmanifest?v=20261207.17",
+  "/reader/assets/reader.css?v=20261207.17",
+  "/reader/assets/fonts.css?v=20261207.17",
+  "/reader/assets/reader.js?v=20261207.17",
+  "/reader/assets/reader-chrome.js?v=20261207.17",
+  "/reader/assets/reader-routes.js?v=20261207.17",
+  "/reader/assets/icon.svg?v=20261207.17",
+  "/reader/assets/icon-180.png?v=20261207.17",
+  "/reader/assets/fonts/song-common.woff2?v=20261207.17",
+  "/reader/assets/fonts/literata-latin.woff2?v=20261207.17",
 ];
 
 self.addEventListener("install", (event) => {
