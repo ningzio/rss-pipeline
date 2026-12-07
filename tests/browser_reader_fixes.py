@@ -1,4 +1,4 @@
-"""Regress reader links, precise dates and narrow lists in real Chromium.
+"""Regress reader links, media, precise dates and narrow lists in real Chromium.
 
 Run: ~/agent/browser-venv/bin/python tests/browser_reader_fixes.py
 Use --base-url against this fixture server in an isolated staging process.
@@ -20,9 +20,11 @@ from xml.etree import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 12, 6, 12, tzinfo=UTC)
-VERSION = "20261207.2"
+VERSION = "20261207.3"
 LONG_TITLE = "标题开头：长标题应完整换行 " + "NoSpacesInThisLongToken" * 16
 LONG_URL = "https://outside.example.org/" + "longpath" * 48
+SIGNED_URL = "https://outside.example.org/story?signature=" + "fixture" * 60 + "#section"
+SIGNED_ANCHOR = "https://outside.example.org/linked?signature=" + "fixture" * 60
 DATES = [
     ("now", NOW - timedelta(seconds=20), "刚刚", "2026年12月6日 19:59:40"),
     ("minute", NOW - timedelta(minutes=1), "1分钟前", "2026年12月6日 19:59:00"),
@@ -84,6 +86,13 @@ https://outside.example.org/plain?q=1&amp;x=2，
 <p onclick="window.readerUnsafeRan=1" style="position:fixed">安全正文</p>
 <pre><code>https://outside.example.org/code</code></pre>
 """
+BODY += (
+    f'<p>签名链接：{SIGNED_URL}</p>'
+    f'<p><a href="{SIGNED_ANCHOR}">{SIGNED_ANCHOR}</a></p>'
+    f'<pre><code>{SIGNED_URL}</code></pre>'
+    '<video src="https://media.example.org/clip.mp4" width="640" height="360" '
+    'autoplay loop muted onplay="window.readerUnsafeRan=1"></video>'
+)
 
 
 def serve(state, host, port):
@@ -295,6 +304,8 @@ def assert_links(page, context, ingested=False):
             "https://outside.example.org/plain?q=1&x=2",
         "https://outside.example.org/guide_(intro)":
             "https://outside.example.org/guide_(intro)",
+        "https://outside.example.org/story?…#section": SIGNED_URL,
+        "https://outside.example.org/linked?…": SIGNED_ANCHOR,
     }
     if ingested:
         # Feedparser already resolves these against the source feed at ingestion.
@@ -343,6 +354,19 @@ def assert_links(page, context, ingested=False):
     content = page.locator("#article-content")
     expect(content.locator("script, style, svg, base, iframe, [onclick], [onload]")).to_have_count(0)
     expect(content.locator("pre a, code a, a a")).to_have_count(0)
+    expect(content.locator("pre code").last).to_have_text(SIGNED_URL)
+    for url in (SIGNED_URL, SIGNED_ANCHOR):
+        anchor = content.locator(f'a[href={json.dumps(url)}]')
+        expect(anchor).to_have_attribute("title", url)
+        assert len(anchor.inner_text()) < 60
+    video = content.locator("video")
+    expect(video).to_have_attribute("src", "https://media.example.org/clip.mp4")
+    expect(video).to_have_attribute("controls", "")
+    expect(video).to_have_attribute("preload", "none")
+    expect(content.locator("video[autoplay], video[loop], video[muted], video[onplay]")).to_have_count(0)
+    dimensions = video.bounding_box()
+    assert dimensions["width"] <= content.bounding_box()["width"]
+    assert abs(dimensions["width"] / dimensions["height"] - 640 / 360) < .01
     assert page.evaluate("window.readerUnsafeRan === undefined")
     assert page.url == before
     return expected_urls

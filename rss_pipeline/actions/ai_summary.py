@@ -19,6 +19,10 @@ async def run(item: Item, params: Params, context: ActionContext) -> ActionResul
     summary = await context.ai.summarize(
         context.ai_config, article[: params.max_input_chars], params.lang
     )
+    if summary.strip() == "NO_SUMMARY":
+        return ActionResult(item, metadata={"reason": "no_substantive_content"})
+    if " ".join(summary.split()) == article:
+        return ActionResult(item, metadata={"reason": "summary_repeats_body"})
     return ActionResult(
         item,
         artifacts=[ArtifactOutput(kind="summary", position="lead", format="text", body=summary)],

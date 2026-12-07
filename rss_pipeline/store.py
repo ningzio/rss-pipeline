@@ -13,7 +13,9 @@ from typing import Any
 from pydantic import TypeAdapter
 
 from .config import ActionStep
+from .github_images import normalize_github_images
 from .items import Artifact, Item
+from .legacy_content import recover_inline_artifacts
 
 PLAN = TypeAdapter(list[ActionStep])
 ARTIFACTS = TypeAdapter(list[Artifact])
@@ -152,6 +154,84 @@ class Database:
                     db.execute("ALTER TABLE source_state ADD COLUMN feed_title TEXT")
         # Schema upgrades must commit before backing up this data migration.
         self._migrate_translation_lead()
+        self._migrate_inline_artifacts()
+        self._migrate_github_images()
+
+    def _migrate_github_images(self) -> None:
+        with closing(self.connect()) as db, db:
+            updates = []
+            for table, column in (("entries", "item"), ("action_runs", "artifacts")):
+                for row in db.execute(
+                    f"SELECT id, {column} FROM {table} "
+                    f"WHERE instr(lower({column}), 'private-user-images.githubusercontent.com')>0"
+                ):
+                    payload = json.loads(row[column])
+                    previous = json.dumps(payload, ensure_ascii=False)
+                    if table == "entries":
+                        for field in ("content", "summary"):
+                            payload[field] = normalize_github_images(payload[field])
+                        artifacts = payload.get("artifacts", [])
+                    else:
+                        artifacts = payload
+                    for artifact in artifacts:
+                        if artifact["format"] == "html":
+                            artifact["body"] = normalize_github_images(artifact["body"])
+                    updated = json.dumps(payload, ensure_ascii=False)
+                    if updated != previous:
+                        updates.append((table, column, row["id"], updated))
+            if not updates:
+                return
+            self._backup(db, self.path, ".pre-github-images.bak")
+            db.execute("BEGIN IMMEDIATE")
+            for table, column, row_id, updated in updates:
+                db.execute(f"UPDATE {table} SET {column}=? WHERE id=?", (updated, row_id))
+
+    def _migrate_inline_artifacts(self) -> None:
+        # Require persisted action evidence as well as the old HTML envelope.
+        # Never infer translated prose from its language or rewrite source HTML.
+        with closing(self.connect()) as db, db:
+            updates = []
+            for row in db.execute("""
+                SELECT id, item FROM entries
+                WHERE state='published'
+                  AND COALESCE(json_array_length(item, '$.artifacts'), 0)=0
+                  AND instr(json_extract(item, '$.content'),
+                            '<p><strong>AI 摘要</strong></p>')=1
+            """):
+                actions = db.execute(
+                    "SELECT id, action_index, action, outcome, metadata FROM action_runs "
+                    "WHERE entry_id=? ORDER BY action_index, id", (row["id"],),
+                ).fetchall()
+                if len(actions) < 2:
+                    continue
+                summary, translation = actions[-2:]
+                if (
+                    summary["action"] != "ai_summary" or summary["outcome"] != "completed"
+                    or translation["action"] != "ai_translate"
+                    or translation["outcome"] != "completed"
+                    or translation["action_index"] != summary["action_index"] + 1
+                    or json.loads(translation["metadata"]).get("mode") != "bilingual"
+                ):
+                    continue
+                item = recover_inline_artifacts(
+                    Item.model_validate_json(row["item"]),
+                    summary["action_index"], translation["action_index"],
+                )
+                if item is not None:
+                    updates.append((row["id"], item, summary["id"], translation["id"]))
+            if not updates:
+                return
+            self._backup(db, self.path, ".pre-inline-artifacts.bak")
+            db.execute("BEGIN IMMEDIATE")
+            for entry_id, item, summary_id, translation_id in updates:
+                db.execute("UPDATE entries SET item=? WHERE id=?", (item.model_dump_json(), entry_id))
+                for audit_id, artifact in zip(
+                    (summary_id, translation_id), item.artifacts, strict=True,
+                ):
+                    db.execute(
+                        "UPDATE action_runs SET artifacts=? WHERE id=?",
+                        (ARTIFACTS.dump_json([artifact]).decode(), audit_id),
+                    )
 
     def _migrate_translation_lead(self) -> None:
         # The old position is the migration predicate: subsequent startups do
