@@ -16,7 +16,7 @@ rss-pipeline polls RSS/Atom sources, applies configured action chains to new ite
 
 ## Operating Context
 
-FastAPI serves static HTML, CSS, and browser JavaScript. The reader fetches the published feed directory and RSS feeds. Desktop uses a two-pane master-detail view; phone uses a single pane with return navigation. Read state lives in localStorage. The system color scheme determines light or dark appearance.
+FastAPI serves static HTML, CSS, and browser JavaScript. The reader fetches the published feed directory and RSS feeds. Wide desktop uses workflow navigation, an article list, and a reading pane in three columns; medium widths use two columns with workflow navigation above them. Phone uses a single pane with return navigation. Read state lives in localStorage. The system color scheme determines light or dark appearance.
 
 ## Capabilities and Constraints
 

@@ -73,7 +73,7 @@ def check_matrix(browser, base, output):
             targets(page, [".brand", "#refresh", ".filter-tab"])
             checks = contrast(page, [
                 ".entry-title", ".entry-excerpt", ".entry-source", ".source-workflow",
-                ".entry-time", ".filter-tab", ".filter-count", ".intro-copy",
+                ".entry-time", ".filter-tab", ".filter-count", ".filter-total", ".intro-copy",
                 "#unread-summary", ".sync-status", ".site-footer",
             ])
             focus_inside_scroller(page, ".entry:first-child")
@@ -107,7 +107,7 @@ def check_reflow(browser, base):
     page = context.new_page()
     load(page, base)
     page.locator(".entry").first.click()
-    widths = (320, 390, 768, 1023, 1024, 1440)
+    widths = (320, 390, 767, 768, 1024, 1199, 1200, 1440)
     for width in widths:
         page.set_viewport_size({"width": width, "height": 900})
         for scale in ("100%", "200%"):
@@ -219,7 +219,7 @@ def main():
         ROOT / "rss_pipeline/reader_page.html", ROOT / "rss_pipeline/reader_assets/reader.css",
         ROOT / "rss_pipeline/reader_assets/reader.js",
     )}
-    assert sum(sizes.values()) <= 47288, sizes
+    assert sum(sizes.values()) <= 52000, sizes
     result["bootstrap_bytes"] = {"before": 47288, "after": sum(sizes.values()), "files": sizes}
     (args.artifacts / "design-results.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))
     print(json.dumps(result, ensure_ascii=False, indent=2))

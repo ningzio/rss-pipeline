@@ -244,13 +244,15 @@ The palette moves from white and near-white to charcoal, with gray text and boun
 
 ## Layout
 
-At a viewport width of 1024px and above, a fixed-height app shell uses a 60px header, a 400px queue, a flexible detail pane, and a compact footer with a 36px minimum height. The queue has 20px horizontal padding and a single right divider. Its filters and toolbar stay above the independently scrolling list. The detail pane scrolls independently, has 32px horizontal padding, and centers article navigation and reading content at a maximum width of 704px. The navigation bar is sticky at the top of that pane.
+At a viewport width of 1200px and above, a fixed-height app shell uses a 60px header, a 224px workflow sidebar, a 360px queue, a flexible detail pane, and a compact footer with a 36px minimum height. The sidebar keeps the introduction above an independently scrolling vertical workflow list. The queue has 20px horizontal padding and a single right divider, with its toolbar above the independently scrolling article list. The detail pane scrolls independently, has 32px horizontal padding, and centers article navigation and reading content at a maximum width of 704px. The navigation bar is sticky at the top of that pane.
 
-Below 1024px, the existing list/detail state selects a single visible pane and the document scrolls. The centered main width is `min(100% - 40px, 808px)`. Below 560px, safe-area-aware 20px main gutters produce a 350px reading width at a 390px viewport; article content has no second inset. The header becomes 56px high with safe-area-aware 16px horizontal padding, and article navigation sticks below it. Body minimum width is 320px. The refresh label is visually hidden on phones while its accessible label remains available.
+From 768px to 1199px, workflow navigation spans the top of two columns. The queue width is `clamp(260px, 32vw, 360px)` and the detail pane takes the remaining width with 20px horizontal padding. Workflow buttons return to a horizontally scrolling row so the navigation does not take width from the article.
+
+Below 768px, the existing list/detail state selects a single visible pane and the document scrolls. Workflow navigation appears above the list and hides while reading. The centered main width is `min(100% - 40px, 808px)`. Below 560px, safe-area-aware 20px main gutters produce a 350px reading width at a 390px viewport; article content has no second inset. The header becomes 56px high with safe-area-aware 16px horizontal padding, and article navigation sticks below it. Body minimum width is 320px. The refresh label is visually hidden on phones while its accessible label remains available.
 
 Spacing uses the extracted steps in frontmatter. Large sections breathe through 32px and 64px spaces; the queue uses smaller gaps without compressing control targets. Workflow headings and toolbars can wrap, article titles and prose can break long strings, and source labels truncate within the row. Code and tables scroll locally, while images and video retain aspect ratio and fit the reading width. Existing feed images are content; no decorative assets are added.
 
-Workflow filters scroll horizontally with a visible scrollbar. A right-facing CSS chevron appears while more filters remain to the right; `has-more` is presentation state updated on render, scroll, and resize. It does not add a button or change filtering behavior.
+Below 1200px, workflow filters scroll horizontally with a visible scrollbar. A right-facing CSS chevron appears while more filters remain to the right; `has-more` is presentation state updated on render, scroll, and resize. It does not add a button or change filtering behavior. Wide-screen navigation scrolls vertically and wraps long workflow names while keeping both counts visible.
 
 ## Elevation & Depth
 
@@ -262,7 +264,7 @@ The only repeating motion is the existing refresh icon's 900ms linear rotation w
 
 ## Shapes
 
-Rows, filters, and the reading surface have square corners. Controls and code blocks use the small control radius; inline code and keycaps use the smaller code radius. Feed media use the media radius. Unread dots are circular, while current selection uses a narrow, straight edge. Fine one-pixel rules divide rows and content; active filters have a two-pixel underline. There are no nested decorative cards or pill-shaped workflow count badges.
+Rows, horizontal filters, and the reading surface have square corners. Controls, sidebar filters, unread badges and code blocks use the small control radius; inline code and keycaps use the smaller code radius. Feed media use the media radius. Unread dots are circular, while current article selection uses a narrow, straight edge. Fine one-pixel rules divide rows and content; active horizontal filters have a two-pixel underline. There are no nested decorative cards.
 
 ## Components
 
@@ -274,7 +276,7 @@ Global keyboard focus uses a two-pixel focus outline with a two-pixel outside of
 
 ### Workflow filters
 
-Flat native buttons, not filled chips. Each has a label and unboxed unread count; the selected filter uses an ink underline and weight 600. Unread counts use ink and weight 600; zero counts use faint text. Pressed state remains expressed by `aria-pressed`. Scrolling and the visual overflow chevron preserve access to the existing workflow set.
+Flat native buttons. Wide-screen sidebar rows show a wrapping label, muted total count and an ink-filled unread badge; the selected row has neutral selected fill and weight 600. Below 1200px, the horizontal row retains its label and unboxed unread count, with an ink underline for selection. Zero unread counts use faint text. Accessible labels describe the workflow, total articles and unread count; pressed state remains expressed by `aria-pressed`. Scrolling and the horizontal overflow chevron preserve access to the existing workflow set.
 
 ### Article rows
 

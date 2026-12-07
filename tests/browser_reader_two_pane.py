@@ -1,4 +1,4 @@
-"""Exercise the reader in real Chromium against isolated, published RSS fixtures.
+"""Exercise the responsive reader in Chromium against isolated, published RSS fixtures.
 
 Run: ~/agent/browser-venv/bin/python tests/browser_reader_two_pane.py
 Use --base-url with an instance of this fixture server in staging.
@@ -106,6 +106,17 @@ def check_desktop(page, artifacts, color_scheme):
     expect(page.locator("#detail-empty")).to_be_visible()
     expect(article).to_be_hidden()
     expect(page.locator("#unread-summary")).to_have_text("27 篇未读")
+    navigation = page.locator("#workflow-navigation")
+    filters = page.locator("#feed-filters")
+    all_filter = page.locator('[data-feed="*"]')
+    expect(all_filter).to_have_attribute("aria-label", "全部，27 篇文章，27 篇未读")
+    expect(all_filter.locator(".filter-total")).to_have_text("27")
+    expect(all_filter.locator(".filter-count")).to_have_text("27")
+    assert filters.evaluate("e => getComputedStyle(e).flexDirection") == "column"
+    filter_boxes = [tab.bounding_box() for tab in filters.locator("button").all()]
+    assert all(box["height"] >= 44 for box in filter_boxes), filter_boxes
+    assert all(a["y"] + a["height"] <= b["y"] for a, b in
+               zip(filter_boxes, filter_boxes[1:])), filter_boxes
     expect(rows.first.locator(".source-workflow")).to_have_text("技术观察")
     expect(rows.first.locator(".source-name")).to_have_text("阅读实验室")
     page.screenshot(path=str(artifacts / f"reader-1440-{color_scheme}-overview.png"))
@@ -132,7 +143,9 @@ def check_desktop(page, artifacts, color_scheme):
     assert_artifacts(page)
     left = timeline.bounding_box()
     right = article.bounding_box()
-    assert left["width"] == 400 and left["x"] == 0, left
+    nav_box = navigation.bounding_box()
+    assert nav_box["x"] == 0 and nav_box["width"] == 224, nav_box
+    assert left["width"] == 360 and left["x"] == 224, left
     assert right["x"] == left["x"] + left["width"], (left, right)
     prose = page.locator("#article-content").bounding_box()
     assert 700 <= prose["width"] <= 780, prose
@@ -150,6 +163,8 @@ def check_desktop(page, artifacts, color_scheme):
     expect(page.locator("#unread-summary")).to_have_text("25 篇未读")
     expect(page.locator('[data-feed="*"] .filter-count')).to_have_text("25")
     expect(page.locator('[data-feed="reader-fixture"] .filter-count')).to_have_text("22")
+    expect(all_filter.locator(".filter-total")).to_have_text("27")
+    expect(page.locator('[data-feed="reader-fixture"] .filter-total')).to_have_text("24")
     assert page.evaluate("window.secondReaderRow === document.querySelectorAll('.entry')[1]")
     assert page.evaluate("window.readerDocumentMarker") == "same-document"
     assert page.url.split("#")[0] == before_url
@@ -202,6 +217,8 @@ def check_desktop(page, artifacts, color_scheme):
     expect(page.locator("#unread-summary")).to_have_text("23 篇未读")
     # Filtered navigation follows the left-hand order and stops at both ends.
     page.locator('[data-feed="reader-other"]').click()
+    expect(page.locator('[data-feed="reader-other"]')).to_have_attribute("aria-pressed", "true")
+    expect(page.locator('[data-feed="*"]')).to_have_attribute("aria-pressed", "false")
     expect(rows).to_have_count(3)
     expect(page.locator("#detail-empty")).to_be_visible()
     expect(article).to_be_hidden()
@@ -237,14 +254,36 @@ def check_desktop(page, artifacts, color_scheme):
     expect(page.locator("#article-title")).to_have_text(title)
     expect(selected).to_have_attribute("data-entry", first_key)
     expect(page.locator("#unread-summary")).to_have_text("0 篇未读")
-    # Cross the exact breakpoint with an article open, without a reload.
-    page.set_viewport_size({"width": 1024, "height": 900})
-    expect(timeline).to_be_visible()
-    expect(article).to_be_visible()
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.set_viewport_size({"width": 1023, "height": 900})
+    # Keep the same selection while moving between three and two columns.
+    article_key = selected.get_attribute("data-entry")
+    for width in (1200, 1199, 1024, 768, 1440):
+        page.set_viewport_size({"width": width, "height": 900})
+        expect(timeline).to_be_visible()
+        expect(article).to_be_visible()
+        expect(selected).to_have_attribute("data-entry", article_key)
+        nav_box = navigation.bounding_box()
+        list_box = timeline.bounding_box()
+        article_box = article.bounding_box()
+        if width >= 1200:
+            assert nav_box["width"] == 224 and list_box["x"] == 224
+            assert article_box["x"] == 584
+        else:
+            assert nav_box["width"] == width and list_box["x"] == 0
+            assert nav_box["y"] + nav_box["height"] <= article_box["y"]
+            assert article_box["x"] == list_box["width"]
+            assert article_box["width"] >= 500
+            assert filters.evaluate("e => getComputedStyle(e).flexDirection") == "row"
+            page.keyboard.press("j")
+            expect(page.locator("#previous-article")).to_be_enabled()
+            page.keyboard.press("k")
+            expect(selected).to_have_attribute("data-entry", article_key)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        if width in (1200, 1199, 768):
+            page.screenshot(path=str(artifacts / f"reader-{width}-{color_scheme}-article.png"))
+    page.set_viewport_size({"width": 767, "height": 900})
     expect(timeline).to_be_hidden()
     expect(article).to_be_visible()
+    expect(navigation).to_be_hidden()
     page.locator("#back-to-list").click()
     expect(timeline).to_be_visible()
     expect(article).to_be_hidden()
@@ -257,7 +296,8 @@ def check_desktop(page, artifacts, color_scheme):
     return {"same_document_switch": True, "independent_scroll": True,
             "persistent_read_state": True, "filtered_navigation": True,
             "bulk_read": True, "empty_and_protected_feeds": True,
-            "keyboard_and_editable_guard": True, "responsive_breakpoint": [1023, 1024]}
+            "total_and_unread_counts": True, "vertical_workflow_navigation": True,
+            "keyboard_and_editable_guard": True, "responsive_breakpoints": [767, 768, 1199, 1200]}
 
 
 def check_mobile(page, artifacts, color_scheme):
@@ -319,6 +359,80 @@ def check_mobile(page, artifacts, color_scheme):
             "browser_history": True, "filter_and_read_state": True}
 
 
+def check_sidebar_scroll(browser, base, artifacts):
+    from playwright.sync_api import expect
+
+    context = browser.new_context(viewport={"width": 1440, "height": 900},
+                                  service_workers="block")
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+
+    def directory(route):
+        feeds = route.fetch().json()
+        route.fulfill(json=feeds + [
+            {"id": f"overflow-{index}", "title": f"延伸阅读 {index + 1}：城市、建筑与公共空间研究札记"}
+            for index in range(30)
+        ])
+
+    page.route("**/reader/api/feeds", directory)
+    page.route("**/feeds/overflow-*.xml", lambda route: route.fulfill(
+        body="<rss><channel><title>空白测试工作流</title></channel></rss>",
+        content_type="application/rss+xml",
+    ))
+    page.goto(base + "/reader")
+    expect(page.locator("#refresh")).to_be_enabled()
+    expect(page.locator(".filter-tab")).to_have_count(35)
+    expect(page.locator(".entry")).to_have_count(ENTRY_COUNT)
+    page.locator(".entry").first.click()
+    rail = page.locator("#feed-filters")
+    timeline = page.locator("#timeline-scroll")
+    article = page.locator("#article-view")
+    timeline.evaluate("e => e.scrollTop = 250")
+    article.evaluate("e => e.scrollTop = 400")
+    rail.hover()
+    page.mouse.wheel(0, 900)
+    page.wait_for_function("() => document.querySelector('#feed-filters').scrollTop > 100")
+    assert timeline.evaluate("e => e.scrollTop") == 250
+    assert article.evaluate("e => e.scrollTop") == 400
+    assert page.evaluate("scrollY") == 0
+    assert rail.evaluate("e => e.scrollWidth <= e.clientWidth")
+    sidebar_position = rail.evaluate("e => e.scrollTop")
+    page.locator("#next-article").click()
+    assert rail.evaluate("e => e.scrollTop") == sidebar_position
+    page.screenshot(path=str(artifacts / "reader-1440-scrollable-workflows.png"))
+    # Refresh changes totals as well as unread counts, retaining the sidebar's place.
+    refreshed = "<rss><channel><title>刷新测试</title>" + "".join(
+        f"<item><guid>refreshed-{index}</guid><title>刷新文章 {index + 1}</title></item>"
+        for index in range(4)
+    ) + "</channel></rss>"
+    page.route("**/feeds/reader-other.xml", lambda route: route.fulfill(
+        body=refreshed, content_type="application/rss+xml",
+    ))
+    page.locator("#refresh").click()
+    expect(page.locator("#refresh")).to_be_enabled()
+    expect(page.locator('[data-feed="*"] .filter-total')).to_have_text("28")
+    other = page.locator('[data-feed="reader-other"]')
+    expect(other.locator(".filter-total")).to_have_text("4")
+    expect(other.locator(".filter-count")).to_have_text("4")
+    assert rail.evaluate("e => e.scrollTop") == sidebar_position
+    other.click()
+    expect(page.locator(".entry")).to_have_count(4)
+    page.locator("#mark-workflow-read").click()
+    expect(other.locator(".filter-count")).to_have_text("0")
+    expect(other.locator(".filter-total")).to_have_text("4")
+    page.locator('[data-feed="overflow-29"]').click()
+    expect(page.locator("#empty-state")).to_be_visible()
+    expect(page.locator("#detail-empty")).to_be_visible()
+    expect(page.locator('[data-feed="overflow-29"]')).to_have_attribute("aria-pressed", "true")
+    assert not errors, errors
+    context.close()
+    return {"many_workflows": 34, "long_names_wrap": True,
+            "independent_mouse_wheel_scroll": True, "counts_preserve_sidebar_scroll": True,
+            "refresh_updates_totals": True, "bulk_read_preserves_totals": True,
+            "last_workflow_reachable": True, "page_errors": errors}
+
+
 def check_browser(base, artifacts):
     from playwright.sync_api import expect, sync_playwright
 
@@ -363,18 +477,19 @@ def check_browser(base, artifacts):
                 # Actual PWA activation and shell resources use the new version.
                 pwa = page.evaluate("""async () => {
                     const registration = await navigator.serviceWorker.ready;
-                    const cache = await caches.open('rss-reader-shell-20261207.4');
+                    const cache = await caches.open('rss-reader-shell-20261207.5');
                     return {worker: registration.active.scriptURL,
                             keys: await caches.keys(),
                             urls: (await cache.keys()).map(request => request.url)};
                 }""")
-                assert pwa["worker"].endswith("/reader/sw.js?v=20261207.4"), pwa
-                assert pwa["keys"] == ["rss-reader-shell-20261207.4"], pwa
-                assert any("manifest.webmanifest?v=20261207.4" in url for url in pwa["urls"])
+                assert pwa["worker"].endswith("/reader/sw.js?v=20261207.5"), pwa
+                assert pwa["keys"] == ["rss-reader-shell-20261207.5"], pwa
+                assert any("manifest.webmanifest?v=20261207.5" in url for url in pwa["urls"])
                 results.append({"viewport": [width, height], "color_scheme": color_scheme,
                                 "console_errors": errors, "pwa": pwa, **result})
                 context.close()
-        results.append({"chromium": browser.version})
+        results.append({"sidebar_scroll": check_sidebar_scroll(browser, base, artifacts),
+                        "chromium": browser.version})
         browser.close()
     output = json.dumps(results, ensure_ascii=False, indent=2)
     (artifacts / "results.json").write_text(output)

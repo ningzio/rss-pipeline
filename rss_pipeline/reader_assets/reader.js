@@ -9,7 +9,7 @@ const ALLOWED_TAGS = new Set([
 const DROP_CONTENT = new Set(["iframe", "object", "script", "style", "svg", "template"]);
 
 const $ = (id) => document.getElementById(id);
-const desktop = window.matchMedia("(min-width: 1024px)");
+const desktop = window.matchMedia("(min-width: 768px)");
 const state = {
   feeds: [],
   entries: [],
@@ -249,10 +249,10 @@ function renderFilters() {
   for (const [index, feed] of feeds.entries()) {
     const entries = feed.id === "*" ? state.entries : state.entries.filter((entry) => entry.workflowId === feed.id);
     const unread = unreadCount(entries);
-    const tab = existing.get(feed.id) || makeFilter(feed.id, feed.title, unread);
+    const tab = existing.get(feed.id) || makeFilter(feed.id, feed.title);
     tab.firstElementChild.textContent = feed.title;
     tab.setAttribute("aria-pressed", String(state.activeFeed === feed.id));
-    updateFilterCount(tab, unread);
+    updateFilterCount(tab, entries.length, unread);
     if (nav.children[index] !== tab) nav.insertBefore(tab, nav.children[index] || null);
   }
   for (const [id, tab] of existing) if (!feeds.some((feed) => feed.id === id)) tab.remove();
@@ -264,26 +264,32 @@ function updateFilterOverflow() {
   nav.classList.toggle("has-more", nav.scrollWidth - nav.clientWidth - nav.scrollLeft > 2);
 }
 
-function updateFilterCount(tab, unread) {
+function updateFilterCount(tab, total, unread) {
+  const totalCount = tab.querySelector(".filter-total");
+  totalCount.textContent = String(total);
+  totalCount.title = total + " 篇文章";
+  tab.setAttribute("aria-label", tab.firstElementChild.textContent + "，" + total + " 篇文章，" + unread + " 篇未读");
   const count = tab.querySelector(".filter-count");
   count.textContent = String(unread);
+  count.title = unread + " 篇未读";
   count.setAttribute("aria-label", unread + " 篇未读");
   count.classList.toggle("has-unread", unread > 0);
 }
 
-function makeFilter(id, label, unread) {
+function makeFilter(id, label) {
   const button = document.createElement("button");
   button.className = "filter-tab";
   button.type = "button";
   button.dataset.feed = id;
   button.setAttribute("aria-pressed", String(state.activeFeed === id));
   const name = document.createElement("span");
+  name.className = "filter-name";
   name.textContent = label;
+  const total = document.createElement("span");
+  total.className = "filter-total";
   const count = document.createElement("span");
-  count.className = "filter-count" + (unread ? " has-unread" : "");
-  count.textContent = String(unread);
-  count.setAttribute("aria-label", unread + " 篇未读");
-  button.append(name, count);
+  count.className = "filter-count";
+  button.append(name, total, count);
   return button;
 }
 
@@ -345,7 +351,7 @@ function updateReadState() {
     const entries = tab.dataset.feed === "*" ? state.entries
       : state.entries.filter((entry) => entry.workflowId === tab.dataset.feed);
     const unread = unreadCount(entries);
-    updateFilterCount(tab, unread);
+    updateFilterCount(tab, entries.length, unread);
   }
   const unread = unreadCount(filteredEntries());
   $("unread-summary").textContent = unread + " 篇未读";
@@ -436,6 +442,7 @@ function showArticle(entry) {
 }
 
 function syncViews() {
+  $("workflow-navigation").hidden = !desktop.matches && Boolean(state.activeArticle);
   $("timeline-view").hidden = !desktop.matches && Boolean(state.activeArticle);
   $("article-view").hidden = !state.activeArticle;
   $("detail-empty").hidden = !desktop.matches || Boolean(state.activeArticle);
@@ -621,7 +628,7 @@ $("feed-filters").addEventListener("scroll", updateFilterOverflow, { passive: tr
 new ResizeObserver(updateFilterOverflow).observe($("feed-filters"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.4", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.5", { scope: "/reader" }).catch(() => {}));
 }
 
 syncViews();
