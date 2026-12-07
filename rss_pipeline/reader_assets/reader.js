@@ -256,6 +256,12 @@ function renderFilters() {
     if (nav.children[index] !== tab) nav.insertBefore(tab, nav.children[index] || null);
   }
   for (const [id, tab] of existing) if (!feeds.some((feed) => feed.id === id)) tab.remove();
+  updateFilterOverflow();
+}
+
+function updateFilterOverflow() {
+  const nav = $("feed-filters");
+  nav.classList.toggle("has-more", nav.scrollWidth - nav.clientWidth - nav.scrollLeft > 2);
 }
 
 function updateFilterCount(tab, unread) {
@@ -313,7 +319,6 @@ function renderTimeline() {
   const empty = entries.length === 0 && !pending;
   $("empty-state").hidden = !empty;
   $("empty-title").textContent = failed ? "订阅暂时不可用" : "暂时没有文章";
-  $("empty-state").querySelector(".empty-mark").textContent = failed ? "!" : "✓";
   $("empty-copy").textContent = failed
     ? "请点击刷新重试；受保护的订阅无法从公开阅读页读取。"
     : "刷新订阅后，新文章会显示在这里。";
@@ -612,8 +617,11 @@ window.addEventListener("storage", (event) => {
   if (event.key === null || event.key.startsWith(STORAGE_PREFIX)) updateReadState();
 });
 
+$("feed-filters").addEventListener("scroll", updateFilterOverflow, { passive: true });
+new ResizeObserver(updateFilterOverflow).observe($("feed-filters"));
+
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.3", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.4", { scope: "/reader" }).catch(() => {}));
 }
 
 syncViews();
