@@ -10,11 +10,11 @@
   <meta name="apple-mobile-web-app-title" content="RSS 阅读">
   <meta name="description" content="阅读 RSS Pipeline 发布的文章。">
   <title>阅读 · RSS Pipeline</title>
-  <link rel="manifest" href="/reader/manifest.webmanifest?v=20261207.9">
-  <link rel="apple-touch-icon" href="/reader/assets/icon-180.png?v=20261207.9">
-  <link rel="icon" href="/reader/assets/icon.svg?v=20261207.9" type="image/svg+xml">
-  <link rel="stylesheet" href="/reader/assets/reader.css?v=20261207.9">
-  <script type="module" src="/reader/assets/reader.js?v=20261207.9"></script>
+  <link rel="manifest" href="/reader/manifest.webmanifest?v=20261207.10">
+  <link rel="apple-touch-icon" href="/reader/assets/icon-180.png?v=20261207.10">
+  <link rel="icon" href="/reader/assets/icon.svg?v=20261207.10" type="image/svg+xml">
+  <link rel="stylesheet" href="/reader/assets/reader.css?v=20261207.10">
+  <script type="module" src="/reader/assets/reader.js?v=20261207.10"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -24,7 +24,7 @@
         <span>返回目录</span>
       </button>
       <a class="brand" href="/reader" aria-label="RSS 阅读首页">
-        <img class="brand-icon" src="/reader/assets/icon.svg?v=20261207.9" width="26" height="26" alt="" aria-hidden="true">
+        <img class="brand-icon" src="/reader/assets/icon.svg?v=20261207.10" width="26" height="26" alt="" aria-hidden="true">
         <span class="brand-name">RSS 阅读</span>
       </a>
       <div class="header-tools">
@@ -39,6 +39,20 @@
         </button>
       </div>
     </header>
+
+    <div id="read-undo-toast" class="read-undo-toast" hidden>
+      <div class="read-undo-content">
+        <p id="read-undo-message" role="status" aria-live="polite" aria-atomic="true"></p>
+        <button id="undo-read-countdown" class="icon-button read-undo-countdown" type="button" aria-label="撤销批量标为已读（6 秒内有效）">
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <circle class="read-undo-track" cx="16" cy="16" r="12"/>
+            <circle id="read-undo-progress" cx="16" cy="16" r="12" pathLength="1"/>
+          </svg>
+          <span id="read-undo-seconds" aria-hidden="true">6</span>
+        </button>
+        <button id="undo-read" class="text-button read-undo-button" type="button">撤销</button>
+      </div>
+    </div>
 
     <main class="reader-main">
       <aside id="workflow-navigation" class="workflow-navigation" aria-labelledby="timeline-heading">
