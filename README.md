@@ -29,7 +29,7 @@ docker compose logs -f rss-pipeline
 
 容器经宿主机的 `127.0.0.1:8089` 提供服务。把 HTTPS 反向代理上的 `/feeds/` 指向这个端口，再把 `https://rss.example.com/feeds/tech-news-cn.xml?token=你的令牌` 加入 Folo。订阅 URL 相当于访问凭据，反向代理日志也应避免存其查询参数。`/healthz` 可检查进程是否响应。
 
-改生效的 YAML 后执行 `docker compose restart rss-pipeline`。改 `.env` 后执行 `docker compose up -d --force-recreate`。状态集中保存在 `rss-data` 卷的 `_pipeline.sqlite3`。在线备份时使用 SQLite 的备份接口，或停容器后备份整个卷。旧版每个 workflow 单独的数据库文件会留在卷中，新版会初始化自己的共享数据库。
+首次启动会将 YAML 配置导入 `rss-data` 卷内的 `_pipeline.sqlite3`；之后通过管理页修改配置，原 YAML 保留为冷备，修改它或重启都不会覆盖 DB 配置。改 `.env` 后执行 `docker compose up -d --force-recreate`。工作流、来源、AI 提供商和内容共用这个数据库；密钥仍在 `secrets.json` 或环境变量中。在线备份时使用 SQLite 的备份接口，或停容器后备份整个卷。旧版每个 workflow 单独的数据库文件会留在卷中，新版会初始化自己的共享数据库。
 
 如果构建环境经受管代理访问 PyPI，可用 BuildKit 的 `pip_ca` secret 传入该环境的 CA 证书。证书只用于构建时的 pip 请求。
 
@@ -52,13 +52,27 @@ docker build --secret id=pip_ca,src=/etc/ssl/certs/ca-certificates.crt -t rss-pi
 
 可从 AI 配置页填写或替换密钥，密码框只写不回显，留空不修改。密钥通过 `/admin/api/secrets` 写入持久卷的 `secrets.json`，文件权限为 `0600`；配置文件只存连接信息和模型目录。密钥名由提供商 ID 大写并把 `-` 换成 `_` 后加 `_API_KEY`，例如 `cpa-main` 对应 `CPA_MAIN_API_KEY`。运行时依次检查派生名、迁移保留的原引用名、内置目录环境变量名；每个名字先读密钥库，再读环境变量。绿点表示存在可用密钥，红点表示未配置。保存表单时先暂存提供商密钥，配置保存成功后一起热应用，避免新动作先于密钥生效。从管理页保存配置或密钥后立即热应用，无需重启容器；未变更的工作流继续运行并保留缓存输出。热应用失败时保留旧活动配置，页面提示重启后生效，保存响应包含 `applied: false` 和 `apply_error`。
 
-Compose 首次从页面保存后，以 `rss-data` 卷内的 `/app/data/config.yaml` 为准。直接运行 FastAPI 时，编辑器默认写入 `RSS_PIPELINE_CONFIG` 指定的文件，目录需要对服务进程可写。
+### 配置存储、导出与回退
+
+默认配置后端为 SQLite。首次启动配置表为空时，优先导入 `RSS_PIPELINE_EDITABLE_CONFIG` 指定的现有文件，否则读取 `RSS_PIPELINE_CONFIG`（默认 `config.yaml`）。导入前在可写的数据目录保存原始 YAML 的 `config.yaml.<摘要>.pre-config-db.bak`（0600），首次增加配置表前通过 SQLite backup API 保存 `_pipeline.sqlite3.pre-config-db.bak`（0600，包含已提交 WAL）。原 YAML 不改写；配置行与初始化版本在一个事务内提交，失败不留下部分配置，后续启动可重试。初始化后的数据库成为配置事实源，即使原 YAML 缺失或变化也不重导。
+
+配置表为 `config_workflows`、`config_sources`、`config_ai_providers`，`config_state` 保存全局版本。来源的 `view` 保留五种视图，`full_text: true/false` 分别存为 `on/off`；表结构预留 `auto`，当前版本不启用此模式。工作流和来源支持 `enabled`（默认 `true`）；停用工作流撤销轮询和 feed，停用来源停止后续抓取，保留缓存。每轮轮询先检查 DB 版本，另每秒检查一次以发现新增、启用的工作流；无需文件监听。保存使用 SQLite 写事务和版本校验，未改变的配置保持版本，过期版本仍返回 412；入口继续归一化 Cloudflare 的 `W/` 弱 ETag。
+
+管理页「高级」及 `GET /admin/api/config/yaml` 保持现有脱敏编辑语义。完整备份/排障使用离线可用的导出命令（只读 DB，不启动 worker、不执行迁移），输出原子写入权限 0600 的 YAML，保留源地址和密钥引用名：
+
+```sh
+python -m rss_pipeline.export_config \
+  --database /app/data/_pipeline.sqlite3 \
+  --output /app/data/config-export.yaml
+```
+
+迁移失败可停止 worker，设置 `RSS_PIPELINE_CONFIG_BACKEND=file` 后使用原 YAML 回到文件模式；该模式保留原有管理接口和热应用。若需要回退已修改的 DB 配置，先导出，再将 `RSS_PIPELINE_CONFIG` 和 `RSS_PIPELINE_EDITABLE_CONFIG` 都指向导出副本。默认值 `db` 恢复数据库模式；文件模式期间的修改不会自动覆盖已经初始化的 DB。数据库不可读时默认启动失败，不自动使用可能过期的冷备。
 
 ### 旧 AI 配置迁移
 
-启动或热加载时，旧 `ai.configs` 自动转换为 `ai.providers`：`openai-compatible` 转为 `custom` + `openai-chat`，旧 `model` 进入单条模型目录；`gemini-decisions` 转为内置 Google，模型为 `gemini-decision-1`。动作改为引用 `{provider, model}`，筛选规则和阈值不变，原字段删除。
+首次导入时，旧 `ai.configs` 在内存中转换为 `ai.providers` 后写入 DB：`openai-compatible` 转为 `custom` + `openai-chat`，旧 `model` 进入单条模型目录；`gemini-decisions` 转为内置 Google，模型为 `gemini-decision-1`。动作改为引用 `{provider, model}`，筛选规则和阈值不变，原字段删除。
 
-迁移前在生效配置旁备份原始字节为 `config.yaml.<摘要>.ai-configs.bak`，权限为 `0600`。更早的 v1 配置会直接迁移到提供商结构，备份后缀仍为 `.v1.bak`。迁移用 `legacy_api_key_env` 保留旧密钥引用作为回退，不复制密钥明文到配置；特殊旧 ID 会规范化，并用 `legacy_id` 保留队列查找所需的原 ID。已有 SQLite 队列中的旧引用和 v1 模型参数继续解析。重复加载不会再次迁移或生成多份备份。
+更早的 v1 配置也直接导入提供商结构，原文件及其 `.pre-config-db.bak` 保持原始字节。迁移用 `legacy_api_key_env` 保留旧密钥引用作为回退，不复制密钥明文到配置；特殊旧 ID 会规范化，并用 `legacy_id` 保留队列查找所需的原 ID。已有 SQLite 队列中的旧引用和 v1 模型参数继续解析。重复启动不会再次迁移或生成多份备份。显式文件模式沿用旧的 `.ai-configs.bak` / `.v1.bak` 备份后改写文件的迁移方式。
 
 模型目录接口为 `POST /admin/api/ai/models`，需要管理令牌。可提交 `{provider_id: "google"}`，或提供商草稿字段 `source/builtin_id/api_base/protocol` 和可选 `api_key`。本次传入的密钥仅用于拉取，不落盘。接口返回 `[{id, name}]`，支持 OpenAI 兼容、Gemini、Anthropic 目录和分页；15 秒超时或远端错误会返回明确提示。Bedrock 目录暂不自动拉取，可手动添加模型。内置目录没有硬编码默认模型，因此不显示「恢复默认模型」。
 
@@ -117,9 +131,12 @@ sources:
 存量使用离线命令回填。先保存确认过的源偏移，再**停止 worker**（避免进行中的动作把旧条目快照写回），使用同一版本代码和生效配置预览：
 
 ```sh
+python -m rss_pipeline.export_config \
+  --database /app/data/_pipeline.sqlite3 \
+  --output /app/data/config-export.yaml
 python -m rss_pipeline.backfill_dates \
   --database /app/data/_pipeline.sqlite3 \
-  --config /app/data/config.yaml \
+  --config /app/data/config-export.yaml \
   --workflow articles-zh --source infoq-zh
 ```
 

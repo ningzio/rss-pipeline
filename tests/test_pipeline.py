@@ -353,6 +353,9 @@ def test_window_eviction_does_not_make_an_item_new_again(tmp_path):
 
 def test_unreadable_shared_database_returns_503_for_all_feeds(tmp_path, monkeypatch):
     monkeypatch.setenv("TEST_FEED_TOKEN", "sample-token")
+    # Explicit file rollback can start without the DB config repository, while
+    # unavailable content still produces the same per-feed 503 responses.
+    monkeypatch.setenv("RSS_PIPELINE_CONFIG_BACKEND", "file")
     tech = config(TECH).workflows[0]
     blog = config(BLOG).workflows[0].model_copy(update={"id": "blog"})
     (tmp_path / "_pipeline.sqlite3").write_text("damaged SQLite file")
