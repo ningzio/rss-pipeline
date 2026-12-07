@@ -1,5 +1,6 @@
-import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261207.17";
-import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261207.17";
+import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261207.18";
+import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261207.18";
+import { createSocialRenderer } from "./reader-social.js?v=20261207.18";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
@@ -62,6 +63,7 @@ const state = {
   filtersOpen: false,
 };
 const lightbox = { images: [], index: 0, trigger: null, fallback: false };
+const social = createSocialRenderer({ safeFragment: safeArticleFragment, displayTitle, relativeTime, exactTime });
 const chrome = createReaderChrome({
   layer: $("reader-layer"), scroller: $("article-view"), dock: $("reader-dock"),
   hotspot: $("dock-hotspot"), wake: $("wake-tools"), close: $("close-reader"),
@@ -403,6 +405,7 @@ function parseFeed(xmlText, feed) {
         sourceId: sourceIdentity(feed, sourceNode),
         view: normalizeView(sourceNode?.getAttribute("view")),
         title: childText(item, "title") || "未命名文章",
+        author: firstChildText(item, ["creator", "author"]),
         link,
         baseURL: link || sourceURL,
         guid,
@@ -556,7 +559,7 @@ function showLightboxImage(index) {
   image.alt = item.image.alt;
   $("lightbox-position").textContent = (lightbox.index + 1) + " / " + lightbox.images.length;
   $("lightbox-caption").textContent = item.caption;
-  if (history.state?.viewer) history.replaceState({ ...history.state, imageIndex: lightbox.index }, "");
+  if (history.state?.viewer || history.state?.timelineViewer) history.replaceState({ ...history.state, imageIndex: lightbox.index }, "");
   $("lightbox-navigation").hidden = lightbox.images.length < 2;
   $("lightbox-status").hidden = false;
   $("lightbox-status").textContent = "正在载入图片…";
@@ -592,6 +595,32 @@ function openLightbox(image) {
   restoreLightbox(index);
 }
 
+function restoreSocialLightbox(entry, index, trigger) {
+  if ($("image-lightbox").open) return;
+  const row = entryRow(entry.key);
+  lightbox.images = social.model(entry).images.map((item) => {
+    const image = row?.querySelector('[data-social-image="' + item.index + '"] img') || document.createElement("img");
+    image.alt = item.alt;
+    image.dataset.readerFullSrc = item.src;
+    return { image, src: item.src, caption: item.alt || "帖子图片，第 " + (item.index + 1) + " 张" };
+  });
+  if (!lightbox.images.length) return;
+  lightbox.trigger = trigger || row?.querySelector('[data-social-image="' + index + '"]') || row;
+  markRead(entry);
+  updateReadState();
+  showLightboxImage(index);
+  document.documentElement.classList.add("image-lightbox-open");
+  $("image-lightbox").showModal();
+  moveUndoToast();
+}
+
+function openSocialLightbox(entry, index, trigger) {
+  const snapshot = snapshotList(entry.key);
+  history.replaceState({ ...history.state, readerVersion: 2, list: snapshot }, "");
+  history.pushState({ readerVersion: 2, list: snapshot, timelineViewer: entry.key, imageIndex: index }, "");
+  restoreSocialLightbox(entry, index, trigger);
+}
+
 function disposeLightbox() {
   if (!$("image-lightbox").open) return;
   $("image-lightbox").close();
@@ -605,7 +634,7 @@ function disposeLightbox() {
 
 function closeLightbox() {
   if (!$("image-lightbox").open || state.exitPending) return;
-  if (history.state?.viewer) {
+  if (history.state?.viewer || history.state?.timelineViewer) {
     state.exitPending = true;
     history.back();
   } else disposeLightbox();
@@ -773,7 +802,9 @@ function renderTimeline() {
   const focusedKey = document.activeElement?.closest("[data-entry]")?.dataset.entry;
   const scrollTop = $("timeline-scroll").scrollTop;
   list.replaceChildren(...entries.map(renderEntry));
-  list.classList.toggle("legacy-list", state.activeView !== "article");
+  list.classList.toggle("legacy-list", !["article", "social"].includes(state.activeView));
+  list.classList.toggle("social-list", state.activeView === "social");
+  scheduleSocialClamps();
   if (focusedKey) entryRow(focusedKey)?.focus({ preventScroll: true });
   $("timeline-scroll").scrollTop = scrollTop;
   list.setAttribute("aria-busy", String(state.loading));
@@ -790,6 +821,10 @@ function renderTimeline() {
   $("empty-copy").textContent = failed ? "请点击刷新重试，已发布的内容会继续保留。"
     : noSources ? view.title + "视图尚未分配订阅源。现有内容仍可从对应的视图阅读。"
       : "当前公开订阅中还没有这个源的条目。新内容发布后会出现在这里。";
+  if (!failed && state.activeView === "social") {
+    $("empty-title").textContent = noSources ? "还没有社媒订阅" : "这里还没有帖子";
+    $("empty-copy").textContent = noSources ? "这里可以阅读已发布的社媒来源。" : "新内容发布后会出现在这里，可以稍后刷新或切换来源。";
+  }
   $("empty-action").hidden = failed || (!noSources && !source);
   $("empty-action").textContent = noSources ? "查看文章" : "查看全部" + view.title;
   updateArticleNavigation();
@@ -803,7 +838,9 @@ function updateEntryState(button, entry) {
   const read = isRead(entry);
   button.classList.toggle("read", read);
   button.classList.toggle("unread", !read);
-  button.setAttribute("aria-label", (read ? "已读：" : "未读：") + sourceLabel(entry) + "，" + displayTitle(entry));
+  const info = entry.view === "social" ? social.model(entry) : null;
+  button.setAttribute("aria-label", (read ? "已读：" : "未读：")
+    + (info ? (info.author || "作者未提供") + "，" + (info.title || "帖子") : sourceLabel(entry) + "，" + displayTitle(entry)));
   button.querySelector(".read-label")?.replaceChildren(read ? "已读" : "");
   if (state.activeArticle?.key === entry.key) button.setAttribute("aria-current", "true");
   else button.removeAttribute("aria-current");
@@ -827,6 +864,12 @@ function updateReadState() {
 }
 
 function renderEntry(entry) {
+  if (entry.view === "social") {
+    const row = social.render(entry);
+    if (social.model(entry).fallback) row.dataset.socialFallback = "true";
+    updateEntryState(row, entry);
+    return row;
+  }
   const button = document.createElement("button");
   button.type = "button";
   button.className = "entry";
@@ -1013,15 +1056,23 @@ function showArticle(entry) {
   state.activeArticle = entry;
   lockShell();
   markRead(entry);
-  $("article-title").textContent = displayTitle(entry);
+  const isSocial = entry.view === "social";
+  const info = isSocial ? social.model(entry) : null;
+  $("reader-layer").classList.toggle("reading-social", isSocial);
+  $("social-reading-meta").hidden = !isSocial;
+  $("social-reading-meta").replaceChildren(...(isSocial ? [social.byline(entry, true)] : []));
+  $("article-title").classList.toggle("social-accessible-title", isSocial && !info.title);
+  $("article-title").classList.toggle("community-reader-title", isSocial && Boolean(info.title));
+  $("article-title").textContent = isSocial ? info.title || (info.author || "作者未提供") + "的帖子" : displayTitle(entry);
   $("article-source").textContent = sourceLabel(entry);
   $("article-date").textContent = exactTime(entry.published);
   $("article-date").dateTime = Number.isFinite(Date.parse(entry.published)) ? new Date(entry.published).toISOString() : "";
-  $("reading-meta").hidden = false;
+  $("reading-meta").hidden = isSocial;
   $("reader-loading").hidden = true;
   if (contentChanged) {
     $("article-content").replaceChildren(safeArticleFragment(entry.html, entry.baseURL));
     prepareArticleImages();
+    if (isSocial) social.prepareReader($("article-content"));
     for (const paragraph of $("article-content").querySelectorAll(":scope > p")) {
       if (paragraph.children.length === 1 && paragraph.firstElementChild.tagName === "STRONG"
           && ["AI 摘要", "AI 翻译", "原文"].includes(paragraph.textContent.trim())) paragraph.classList.add("content-label");
@@ -1033,6 +1084,7 @@ function showArticle(entry) {
   $("article-body-empty").textContent = entry.link
     ? "这篇文章没有正文。订阅只提供了标题。可以前往原文继续阅读。"
     : "这篇文章没有正文。订阅只提供了标题，可返回列表继续阅读。";
+  if (isSocial) $("article-body-empty").textContent = "这条帖子没有正文，可以前往原文继续阅读。";
   const original = $("original-link");
   original.setAttribute("aria-disabled", String(!entry.link));
   if (entry.link) original.href = entry.link;
@@ -1042,7 +1094,7 @@ function showArticle(entry) {
   original.setAttribute("aria-label", entry.link ? "看原文" : "原文不可用：没有原文链接");
   if (changed) $("share-toast").hidden = true;
   $("reader-layer").classList.remove("loading");
-  document.title = displayTitle(entry) + " · RSS 阅读";
+  document.title = $("article-title").textContent + " · RSS 阅读";
   updateReadState();
   chrome.ignoreScroll();
   $("article-view").scrollTop = restoreTop;
@@ -1129,6 +1181,12 @@ function routeFromLocation(event) {
   if (event?.type === "popstate" || event?.type === "hashchange") state.exitPending = false;
   const route = currentRoute();
   if (route.kind === "list") {
+    const viewerEntry = state.entries.find((entry) => entry.key === history.state?.timelineViewer);
+    if (viewerEntry) {
+      restoreList(history.state.list);
+      restoreSocialLightbox(viewerEntry, history.state.imageIndex || 0);
+      return;
+    }
     showTimeline();
     syncSourceDrawer(Boolean(history.state?.drawer));
     history.replaceState({ ...history.state, readerVersion: 2, list: snapshotList() }, "");
@@ -1164,6 +1222,9 @@ function unavailableEntry(malformed) {
     lockShell();
     state.activeArticle = null;
     $("reader-layer").classList.add("loading");
+    $("reader-layer").classList.remove("reading-social");
+    $("social-reading-meta").hidden = true;
+    $("article-title").classList.remove("social-accessible-title", "community-reader-title");
     $("article-title").textContent = state.loading || !state.loaded ? "正在打开这篇文章" : "暂时无法载入这篇文章";
     $("reader-loading-message").textContent = state.loading || !state.loaded ? "正在读取已发布的订阅，请稍候。" : "部分订阅读取失败。可以重试，或关闭阅读层继续浏览。";
     $("reader-loading").hidden = false;
@@ -1216,6 +1277,37 @@ function closeReader() {
     history.replaceState({ readerVersion: 2 }, "", baseURL());
     showTimeline();
   }
+}
+
+async function showOriginalQuote(entry, index) {
+  const content = $("article-content");
+  const quotes = Array.from(content.querySelectorAll(".social-reader-quote"));
+  const original = Array.from(content.querySelectorAll(".content-label")).findLast((node) => node.textContent.trim() === "原文");
+  const originals = original ? quotes.filter((node) => original.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) : quotes;
+  const target = originals[index];
+  if (!target) return;
+  const controller = new AbortController();
+  let interrupted = false;
+  for (const name of ["wheel", "touchstart", "keydown"]) $("article-view").addEventListener(name, () => { interrupted = true; }, { once: true, passive: true, signal: controller.signal });
+  target.scrollIntoView({ block: "start" });
+  saveReadingPosition();
+  // Published translations can repeat media before the original. Their late
+  // intrinsic sizes must not leave the requested quote outside the viewport.
+  const preceding = Array.from(content.querySelectorAll("img, video[poster]"))
+    .filter((node) => node.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING);
+  await Promise.allSettled(preceding.map((node) => {
+    if (node.tagName === "IMG") return node.decode();
+    const poster = new Image();
+    poster.src = node.poster;
+    return poster.decode();
+  }).concat(document.fonts.ready));
+  requestAnimationFrame(() => {
+    controller.abort();
+    if (!interrupted && state.readerOpen && state.activeArticle?.key === entry.key && target.isConnected) {
+      target.scrollIntoView({ block: "start" });
+      saveReadingPosition();
+    }
+  });
 }
 
 async function fetchReader(url) {
@@ -1316,8 +1408,35 @@ $("article-list").addEventListener("click", (event) => {
   const row = event.target.closest("[data-entry]");
   if (!row) return;
   const entry = state.entries.find((candidate) => candidate.key === row.dataset.entry);
-  if (entry) openEntry(entry);
+  if (!entry) return;
+  if (entry.view === "social") {
+    if (event.target.closest("a[href]")) return;
+    if (event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const image = event.target.closest("[data-social-image]");
+    if (image) return openSocialLightbox(entry, Number(image.dataset.socialImage), image);
+    if (!window.getSelection().isCollapsed) return;
+    const quote = event.target.closest(".social-more-quote");
+    openEntry(entry);
+    if (quote) showOriginalQuote(entry, Number(quote.dataset.quoteIndex));
+    return;
+  }
+  openEntry(entry);
 });
+
+$("article-list").addEventListener("keydown", (event) => {
+  if (!event.target.matches(".social-entry") || !["Enter", " "].includes(event.key)) return;
+  event.preventDefault();
+  const entry = state.entries.find((entry) => entry.key === event.target.dataset.entry);
+  if (entry) openEntry(entry, true);
+});
+
+let socialClampFrame;
+function scheduleSocialClamps() {
+  cancelAnimationFrame(socialClampFrame);
+  socialClampFrame = requestAnimationFrame(() => social.updateClamps($("article-list")));
+}
+new ResizeObserver(scheduleSocialClamps).observe($("article-list"));
+document.fonts.ready.then(scheduleSocialClamps);
 
 $("mark-workflow-read").addEventListener("click", markWorkflowRead);
 $("undo-read").addEventListener("click", undoWorkflowRead);
@@ -1467,7 +1586,7 @@ new ResizeObserver(() => {
 }).observe($("read-undo-toast"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.17", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.18", { scope: "/reader" }).catch(() => {}));
 }
 
 initializeShell();

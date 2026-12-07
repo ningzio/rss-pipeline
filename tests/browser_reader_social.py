@@ -1,0 +1,290 @@
+"""T-70 social timeline regressions in Chromium against the isolated reader fixture.
+
+Run with --base-url for tests/reader_views_fixture.py and --artifacts outside git.
+All feed bodies below are synthetic; public design samples never enter the repo.
+"""
+
+import argparse
+import json
+import re
+from email.utils import format_datetime
+from html import escape
+from pathlib import Path
+from urllib.parse import urlparse
+
+from browser_reader_design import contrast
+from browser_reader_views import no_overflow
+from playwright.sync_api import expect, sync_playwright
+from reader_views_fixture import fixture_guid
+
+ROOT = Path(__file__).resolve().parents[1]
+FEEDS = [
+    {"id": "x-subscriptions", "title": "X 订阅", "sources": [
+        {"id": "x", "title": "测试作者", "view": "social"},
+    ]},
+    {"id": "community", "title": "社区", "sources": [
+        {"id": "linux", "title": "LINUX DO 热门话题", "view": "social"},
+        {"id": "v2ex", "title": "V2EX 最热主题", "view": "social"},
+        {"id": "bili", "title": "B站每周必看", "view": "social"},
+        {"id": "empty", "title": "空来源", "view": "social"},
+    ]},
+]
+
+
+def item(identity, title, body, source="测试作者", sid="x", link=None, author="", date=True):
+    return {
+        "id": identity, "title": title, "body": body, "source": source, "sid": sid,
+        "link": link or f"https://x.com/fixture/status/{identity}", "author": author, "date": date,
+    }
+
+
+def fixtures(base):
+    def image(i):
+        return f'<img src="{base}/fixtures/mountain.jpg?image={i}" alt="合成配图 {i}">'
+    quote = ('<blockquote class="rsshub-quote"><p class="rsshub-quote-author">引用作者</p><p>'
+             + "引用内容与独立的链接。" * 40 + '<a href="https://example.org/quote">引用原帖</a></p>'
+             f'<video poster="{base}/fixtures/mountain.jpg?poster=1"><source src="https://example.org/video.mp4"></video>'
+             '</blockquote>')
+    original = "<p>原帖正文，不重述标题。</p>" + quote + "<p>引用之后的正文。</p>"
+    published = ('<p><strong>AI 摘要</strong></p><p>合成摘要内容。</p><hr>'
+                 '<p><strong>AI 翻译</strong></p><p>合成译文内容。</p>' + quote
+                 + '<hr><p><strong>原文</strong></p>' + original)
+    x = [
+        item("short", "[测试作者] 这是被硬切的假标题", '<p>短帖正文，只出现一次。<a href="https://example.org/read">正文链接</a></p>'),
+        item("quote", "[测试作者] 重复的假标题", published),
+        item("long", "[测试作者] 长帖假标题", "<p>" + "长帖子需要按真实行数截断，同时保留完整的阅读入口。" * 45 + "</p>"),
+        item("gallery", "[测试作者] 图库假标题", '<p><strong>AI 翻译</strong></p><p>译文。</p>' + image(1)
+             + '<hr><p><strong>原文</strong></p><p>原帖三张图片。</p>' + image(1) + image(2) + image(3) + image(1)),
+        item("single", "[测试作者] 单图假标题", '<p>自然比例单图。</p>' + image(4)),
+        item("unknown", "不能从这个标题推定作者", '<p>没有作者字段的帖子。</p>', source=""),
+        item("empty", "[测试作者] 只有假标题", ""),
+        item("fallback", "[测试作者] 发布内容回退", '<p><strong>AI 摘要</strong></p><p>没有原文标记时保留发布内容。</p>'),
+        item("two", "[测试作者] 两图", image(5) + image(6)),
+        item("plain-quote", "[测试作者] 普通引文", '<p>普通引文前。</p><blockquote>没有社交引用语义的文字。</blockquote><p>普通引文后。</p>'),
+        item("unsafe", "[测试作者] 安全预览", '<p>可阅读的内容。</p><script>window.badFeed=true</script><img src="javascript:alert(1)"><a href="javascript:alert(1)">不安全链接</a>'),
+        item("sections", "[测试作者] 原文在前", '<p><strong>原文</strong></p><p>仅此原文。</p><hr><p><strong>AI 翻译</strong></p><p>后续译文不可混入列表。</p>'),
+    ]
+    community = [
+        item("community", "[V2EX 最热主题] 社区的真实标题", "<p>" + "这是社区长文，保留真实标题并控制时间线的文字预算。" * 35 + "</p>",
+             source="V2EX 最热主题", sid="v2ex", link="https://www.v2ex.com/t/fixture"),
+        item("thirteen", "[LINUX DO 热门话题] 十三张图片的社区帖子", '<p>多图内容与图片总数保持一致。</p>' + "".join(image(20 + i) for i in range(13)),
+             source="LINUX DO 热门话题", sid="linux", link="https://linux.do/t/fixture"),
+        item("cover", "[B站每周必看] 视频的真实标题", '<p>视频的真实标题</p>' + image(40), source="B站每周必看", sid="bili", date=False,
+             link="https://www.bilibili.com/video/fixture"),
+        item("author", "[V2EX 最热主题] 已知作者的社区帖", '<p>显式作者字段优先。</p>', source="V2EX 最热主题", sid="v2ex", author="真实字段作者",
+             link="https://www.v2ex.com/t/author"),
+        item("broken", "[LINUX DO 热门话题] 图片失败仍可阅读", f'<p>图片失败保留正文。</p><img src="{base}/fixtures/missing.jpg" alt="失败配图">',
+             source="LINUX DO 热门话题", sid="linux", link="https://linux.do/t/broken"),
+    ]
+    return {"x-subscriptions": x, "community": community}
+
+
+def feed_xml(entries):
+    from datetime import UTC, datetime, timedelta
+
+    rows = []
+    for index, value in enumerate(entries):
+        published = format_datetime(datetime.now(UTC) - timedelta(minutes=index + 10))
+        rows.append(
+            f"<item><guid>{fixture_guid(value['id'])}</guid><title>{escape(value['title'])}</title>"
+            f"<link>{escape(value['link'])}</link>"
+            + (f"<pubDate>{published}</pubDate>" if value["date"] else "")
+            + (f"<dc:creator>{escape(value['author'])}</dc:creator>" if value["author"] else "")
+            + f'<source id="{value["sid"]}" view="social">{escape(value["source"])}</source>'
+            + f"<content:encoded><![CDATA[{value['body']}]]></content:encoded></item>"
+        )
+    return ('<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" '
+            'xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>合成社媒</title>'
+            + "".join(rows) + "</channel></rss>")
+
+
+def install_routes(context, base):
+    context.route("**/reader/api/feeds", lambda r: r.fulfill(json=FEEDS))
+    data = fixtures(base)
+    for name, entries in data.items():
+        context.route(f"**/feeds/{name}.xml", lambda r, _request, body=feed_xml(entries): r.fulfill(content_type="application/rss+xml", body=body))
+
+
+def row(page, identity, feed="x-subscriptions"):
+    key = json.dumps([feed, fixture_guid(identity)], separators=(",", ":"))
+    return page.locator("[data-entry=" + json.dumps(key) + "]")
+
+
+def choose_social(page):
+    nav = "#view-bottom" if page.viewport_size["width"] < 768 else "#view-rail"
+    page.locator(nav + ' [data-view="social"]').click()
+    expect(page.locator(".social-entry")).to_have_count(17)
+    page.evaluate("document.fonts.ready")
+
+
+def close_reader(page):
+    page.keyboard.press("Escape")
+    expect(page.locator("#reader-layer")).not_to_be_visible()
+
+
+def walk(page, context, base, out, width, theme):
+    page.goto(base + "/reader")
+    expect(page.locator("#refresh")).to_be_enabled()
+    choose_social(page)
+    short = row(page, "short")
+    expect(short.locator(".social-title, .entry-title, .entry-excerpt")).to_have_count(0)
+    expect(short.locator(".social-identity")).to_have_text("测试作者")
+    expect(short.locator(".social-more")).to_be_hidden()
+    assert "假标题" not in short.inner_text()
+    with page.expect_popup() as popup:
+        short.get_by_role("link", name="正文链接").click()
+    assert popup.value.url == "https://example.org/read"
+    popup.value.close()
+    expect(page.locator("#reader-layer")).not_to_be_visible()
+    expect(short).to_have_class(re.compile("unread"))
+    short.focus()
+    page.keyboard.press("Space")
+    expect(page.locator("#reader-layer")).to_be_visible()
+    expect(page.locator("#article-title")).to_have_class("social-accessible-title")
+    expect(page.locator("#reading-meta")).to_be_hidden()
+    expect(page.locator("#social-reading-meta .social-identity")).to_have_text("测试作者")
+    expect(short).to_have_class(re.compile("read"))
+    close_reader(page)
+    expect(short).to_be_focused()
+
+    q = row(page, "quote")
+    assert "合成摘要" not in q.inner_text() and "合成译文" not in q.inner_text()
+    expect(q.locator(".social-quote")).to_have_count(1)
+    expect(q.locator(".social-more-quote")).to_be_visible()
+    assert q.locator(".social-post-content").evaluate("e => [...e.children].map(c=>c.className)")[:3] == ["social-body", "social-quote", "social-body"]
+    q.locator(".social-more-quote").click()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    assert page.locator("#article-content .content-label").all_text_contents() == ["AI 摘要", "AI 翻译", "原文"]
+    assert page.locator("#article-content .social-reader-quote").count() == 2
+    last_quote = page.locator(".social-reader-quote").last
+    assert last_quote.bounding_box()["y"] < 180
+    close_reader(page)
+
+    long = row(page, "long")
+    expect(long.locator(".social-more")).to_be_visible()
+    metrics = long.locator(".social-body").evaluate("e=>({height:e.clientHeight,line:parseFloat(getComputedStyle(e).lineHeight)})")
+    assert 5.9 < metrics["height"] / metrics["line"] < 6.1, metrics
+    community = row(page, "community", "community")
+    expect(community.locator(".social-title")).to_have_text("社区的真实标题")
+    expect(community.locator(".social-identity")).to_have_text("作者未提供")
+    expect(community.locator(".social-avatar")).to_have_class(re.compile("source-fallback"))
+    metrics = community.locator(".social-body").evaluate("e=>({height:e.clientHeight,line:parseFloat(getComputedStyle(e).lineHeight)})")
+    assert 2.9 < metrics["height"] / metrics["line"] < 3.1, metrics
+    community.locator(".social-more").click()
+    expect(page.locator("#article-title")).to_have_text("社区的真实标题")
+    page.screenshot(path=str(out / f"reader-community-{width}-{theme}.png"))
+    close_reader(page)
+
+    gallery = row(page, "gallery")
+    expect(gallery.locator(".social-media .social-image")).to_have_count(3)
+    thirteen = row(page, "thirteen", "community")
+    expect(thirteen.locator(".social-media .social-image")).to_have_count(4)
+    expect(thirteen.locator(".social-more-images")).to_have_text("+9")
+    thirteen.scroll_into_view_if_needed()
+    before = page.locator("#timeline-scroll").evaluate("e=>e.scrollTop")
+    thirteen.locator(".social-image").last.click()
+    expect(page.locator("#image-lightbox")).to_be_visible()
+    expect(page.locator("#reader-layer")).not_to_be_visible()
+    expect(page.locator("#lightbox-position")).to_have_text("4 / 13")
+    for _ in range(9):
+        page.keyboard.press("ArrowRight")
+    expect(page.locator("#lightbox-position")).to_have_text("13 / 13")
+    page.keyboard.press("Escape")
+    expect(page.locator("#image-lightbox")).not_to_be_visible()
+    expect(thirteen.locator(".social-image").last).to_be_focused()
+    expect(page.locator("#timeline-scroll")).to_have_js_property("scrollTop", before)
+    expect(thirteen).to_have_class(re.compile("read"))
+    page.go_forward()
+    expect(page.locator("#image-lightbox")).to_be_visible()
+    expect(page.locator("#lightbox-position")).to_have_text("13 / 13")
+    page.go_back()
+    expect(page.locator("#image-lightbox")).not_to_be_visible()
+    thirteen.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#article-content img")).to_have_count(13)
+    page.locator("#article-content img").last.click()
+    expect(page.locator("#lightbox-position")).to_have_text("13 / 13")
+    page.keyboard.press("Escape")
+    expect(page.locator("#image-lightbox")).not_to_be_visible()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    close_reader(page)
+
+    cover = row(page, "cover", "community")
+    expect(cover.locator(".social-time")).to_have_text("时间未提供")
+    expect(cover.locator(".social-body")).to_have_count(0)
+    expect(cover.locator(".social-cover-caption")).to_have_text("视频封面 · 前往原文 ↗")
+    expect(row(page, "unknown").locator(".social-identity")).to_have_text("作者未提供")
+    expect(row(page, "author", "community").locator(".social-identity")).to_have_text("真实字段作者")
+    expect(row(page, "empty").locator(".social-body-empty")).to_be_visible()
+    expect(row(page, "fallback").locator(".social-more")).to_be_visible()
+    expect(row(page, "two").locator(".social-image")).to_have_count(2)
+    expect(row(page, "plain-quote").locator(".social-quote")).to_have_count(0)
+    expect(row(page, "unsafe").locator("script, img[src^='javascript:'], a[href^='javascript:']")).to_have_count(0)
+    assert not page.evaluate("Boolean(window.badFeed)")
+    assert "后续译文" not in row(page, "sections").inner_text()
+    broken = row(page, "broken", "community")
+    broken.scroll_into_view_if_needed()
+    expect(broken.locator(".social-image-error")).to_have_text("图片未能加载")
+    expect(broken.locator(".social-body")).to_have_text("图片失败保留正文。")
+    no_overflow(page)
+
+    # Both themes, long-name stress, text enlargement and all-read remain legible.
+    colors = contrast(page, [".social-body", ".social-title", ".social-identity", ".social-time", ".social-origin"])
+    assert min(v["ratio"] for v in colors) >= 4.5, colors
+    page.locator("#mark-workflow-read").click()
+    expect(page.locator(".social-entry.unread")).to_have_count(0)
+    expect(page.locator(".social-entry")).to_have_count(17)
+    expect(page.locator("#unread-summary")).to_have_text("0 篇未读")
+    page.locator("#undo-read").click()
+    assert page.locator(".social-entry.unread").count() > 0
+    page.locator("#timeline-scroll").evaluate("e=>e.scrollTop=0")
+    page.screenshot(path=str(out / f"timeline-{width}-{theme}.png"))
+    page.add_style_tag(content=".social-body{font-size:200%}.social-title{font-size:200%}")
+    no_overflow(page)
+    return {"shape_checks": True, "links_do_not_open_reader": True, "original_section_and_published_order": True,
+            "clamps_6_3_2": True, "gallery_4_plus9_full13": True, "history_focus_scroll": True,
+            "read_and_undo": True, "safe_html": True, "contrast_min": min(v["ratio"] for v in colors), "text_200_percent": True}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base-url", required=True)
+    parser.add_argument("--artifacts", type=Path, required=True)
+    args = parser.parse_args()
+    assert urlparse(args.base_url).hostname in {"127.0.0.1", "localhost"}, "Use an isolated local fixture"
+    out = args.artifacts.resolve()
+    assert not out.is_relative_to(ROOT), "Evidence must stay outside git"
+    out.mkdir(parents=True, exist_ok=True)
+    errors = []
+    external = []
+    result = {}
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        result["chromium"] = browser.version
+        for width, height in ((1440, 1000), (390, 844)):
+            for theme in ("light", "dark"):
+                context = browser.new_context(viewport={"width": width, "height": height}, color_scheme=theme, service_workers="block")
+                # External anchors can be tested without contacting their hosts.
+                def external_route(route):
+                    if urlparse(route.request.url).hostname not in {"127.0.0.1", "localhost"}:
+                        external.append(route.request.url)
+                        route.fulfill(body="synthetic external destination")
+                    else:
+                        route.continue_()
+                context.route("**/*", external_route)
+                install_routes(context, args.base_url)
+                page = context.new_page()
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                print(f"Testing {width}-{theme}", flush=True)
+                result[f"{width}-{theme}"] = walk(page, context, args.base_url, out, width, theme)
+                context.close()
+        browser.close()
+    assert not errors, errors
+    result["javascript_errors"] = errors
+    result["intercepted_external_anchors"] = external
+    (out / "results.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()
