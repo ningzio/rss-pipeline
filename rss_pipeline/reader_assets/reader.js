@@ -1,4 +1,4 @@
-import { createReaderChrome } from "./reader-chrome.js?v=20261207.12";
+import { createReaderChrome } from "./reader-chrome.js?v=20261207.13";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
@@ -725,6 +725,12 @@ function renderFilters() {
   }
   for (const [id, node] of existing) if (!sources.some((source) => source.id === id)) node.remove();
   $("source-total").textContent = sources.length - 1;
+  const selected = sources.find((source) => source.id === state.activeSource) || sources[0];
+  const unread = unreadCount(filteredEntries());
+  $("source-picker-name").textContent = selected.title;
+  $("source-picker-count").textContent = unread;
+  $("toggle-workflows").title = selected.title;
+  $("toggle-workflows").setAttribute("aria-label", "选择来源：" + selected.title + "，" + unread + " 篇未读");
 }
 
 function renderTimeline() {
@@ -1379,7 +1385,7 @@ new ResizeObserver(() => {
 }).observe($("read-undo-toast"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.12", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.13", { scope: "/reader" }).catch(() => {}));
 }
 
 initializeShell();
