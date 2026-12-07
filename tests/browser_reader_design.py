@@ -205,6 +205,78 @@ def check_artifact_order(browser, base):
     return {"summary_original_translation": True, "deep_link_reload": True}
 
 
+def check_interaction_system(browser, base):
+    results = []
+    for preference in ("no-preference", "reduce"):
+        context = browser.new_context(
+            viewport={"width": 390, "height": 844}, service_workers="block",
+            reduced_motion=preference,
+        )
+        context.add_init_script("""(() => {
+          window.readerMotion = [];
+          const animate = Element.prototype.animate;
+          Element.prototype.animate = function(frames, options) {
+            window.readerMotion.push({id:this.id || this.className, ...options});
+            return animate.call(this, frames, options);
+          };
+        })();""")
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        load(page, base)
+        page.locator('[data-feed="photography"]').click()
+        page.locator(".entry").first.click()
+        hero = page.locator(".prose img").first
+        hero.scroll_into_view_if_needed()
+        expect(hero).to_have_js_property("complete", True)
+        hero.click()
+        dialog = page.locator("#image-lightbox")
+        expect(dialog).to_be_visible()
+        # Entry motion belongs to the image stage; modal chrome stays full-screen.
+        assert dialog.bounding_box() == {"x": 0, "y": 0, "width": 390, "height": 844}
+        page.locator("#lightbox-close").click()
+        expect(dialog).to_be_hidden()
+        expect(hero).to_be_focused()
+        pointer = page.evaluate("readerMotion.splice(0)")
+        assert [m["duration"] for m in pointer] == (
+            [180, 220, 160] if preference == "no-preference" else []
+        ), pointer
+        hero.press("Enter")
+        expect(dialog).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(dialog).to_be_hidden()
+        assert page.evaluate("readerMotion.length") == 0
+        # Repeated pointer opens may be interrupted by immediate keyboard exits.
+        for _ in range(3):
+            hero.click()
+            page.keyboard.press("Escape")
+            expect(dialog).to_be_hidden()
+            expect(hero).to_be_focused()
+        page.locator("#back-to-list").click()
+        page.locator("#mark-workflow-read").click()
+        expect(page.locator("#share-toast")).to_have_text("已将此工作流全部标为已读")
+        expect(page.locator("#share-toast")).to_have_attribute("role", "status")
+        expect(page.locator("#unread-summary")).to_have_text("0 篇未读")
+        # A real held request verifies spinner, busy state and duplicate prevention.
+        pending = []
+        page.route("**/reader/api/feeds", lambda route: pending.append(route))
+        page.locator("#refresh").click()
+        expect(page.locator("#refresh")).to_be_disabled()
+        expect(page.locator("#refresh")).to_have_attribute("aria-busy", "true")
+        animation = page.locator("#refresh svg").evaluate("e => getComputedStyle(e).animationName")
+        assert animation == ("spin" if preference == "no-preference" else "none")
+        route = pending.pop()
+        route.fulfill(response=route.fetch())
+        expect(page.locator("#refresh")).to_be_enabled()
+        assert not errors, errors
+        results.append({"motion_preference": preference, "pointer_motion": pointer,
+                        "keyboard_and_escape_instant": True, "interruption_focus_return": True,
+                        "bulk_read_announced": True, "pending_refresh_feedback": True,
+                        "page_errors": errors})
+        context.close()
+    return results
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", required=True)
@@ -216,15 +288,17 @@ def main():
         browser = playwright.chromium.launch()
         result = {"matrix": check_matrix(browser, base, args.artifacts),
                   "reflow": check_reflow(browser, base), "touch": check_touch(browser, base),
+                  "interaction_system": check_interaction_system(browser, base),
                   "artifact_order": check_artifact_order(browser, base), "chromium": browser.version}
         browser.close()
     sizes = {str(p.relative_to(ROOT)): p.stat().st_size for p in (
         ROOT / "rss_pipeline/reader_page.html", ROOT / "rss_pipeline/reader_assets/reader.css",
         ROOT / "rss_pipeline/reader_assets/reader.js",
     )}
-    # Allow the native share control and clipboard fallback; keep the shell below 54 KB.
-    assert sum(sizes.values()) <= 54000, sizes
-    result["bootstrap_bytes"] = {"before": 47288, "after": sum(sizes.values()), "files": sizes}
+    # The 20261207.7 baseline is 62,849 bytes after sharing and lightbox support.
+    # Reserve under 15% for design tokens/motion while keeping this a local static shell.
+    assert sum(sizes.values()) <= 72000, sizes
+    result["bootstrap_bytes"] = {"before": 62849, "after": sum(sizes.values()), "files": sizes}
     (args.artifacts / "design-results.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))
     print(json.dumps(result, ensure_ascii=False, indent=2))
 

@@ -1,12 +1,26 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-07T01:59:47Z",
-  "title": "Design System: RSS Pipeline",
+  "generatedAt": "2026-12-07T04:59:58Z",
+  "title": "Design System: RSS Pipeline Reader",
   "extensions": {
     "colorMeta": {
       "page": {
         "role": "neutral",
-        "displayName": "Queue ground · light",
+        "displayName": "Workflow rail ground · light",
+        "tonalRamp": [
+          "oklch(15% 0.0003 286.4)",
+          "oklch(26% 0.0007 286.4)",
+          "oklch(38% 0.0011 286.4)",
+          "oklch(49% 0.0013 286.4)",
+          "oklch(61% 0.0013 286.4)",
+          "oklch(72% 0.0011 286.4)",
+          "oklch(84% 0.0007 286.4)",
+          "oklch(95% 0.0002 286.4)"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Continuous reading paper · light",
         "tonalRamp": [
           "oklch(15% 0.0000 0.0)",
           "oklch(26% 0.0000 0.0)",
@@ -18,9 +32,9 @@
           "oklch(95% 0.0000 0.0)"
         ]
       },
-      "paper": {
+      "queue": {
         "role": "neutral",
-        "displayName": "Reading surface · light",
+        "displayName": "Quiet queue ground · light",
         "tonalRamp": [
           "oklch(15% 0.0000 0.0)",
           "oklch(26% 0.0000 0.0)",
@@ -34,49 +48,63 @@
       },
       "ink": {
         "role": "primary",
-        "displayName": "Primary ink · light",
+        "displayName": "Primary reading ink · light",
         "tonalRamp": [
-          "oklch(15% 0.0014 286.0)",
-          "oklch(26% 0.0028 286.0)",
-          "oklch(38% 0.0044 286.0)",
-          "oklch(49% 0.0055 286.0)",
-          "oklch(61% 0.0055 286.0)",
-          "oklch(72% 0.0044 286.0)",
-          "oklch(84% 0.0028 286.0)",
-          "oklch(95% 0.0008 286.0)"
+          "oklch(15% 0.0015 271.2)",
+          "oklch(26% 0.0029 271.2)",
+          "oklch(38% 0.0047 271.2)",
+          "oklch(49% 0.0058 271.2)",
+          "oklch(61% 0.0058 271.2)",
+          "oklch(72% 0.0047 271.2)",
+          "oklch(84% 0.0029 271.2)",
+          "oklch(95% 0.0009 271.2)"
+        ]
+      },
+      "prose": {
+        "role": "neutral",
+        "displayName": "Long-reading ink · light",
+        "tonalRamp": [
+          "oklch(15% 0.0031 285.7)",
+          "oklch(26% 0.0062 285.7)",
+          "oklch(38% 0.0099 285.7)",
+          "oklch(49% 0.0124 285.7)",
+          "oklch(61% 0.0124 285.7)",
+          "oklch(72% 0.0099 285.7)",
+          "oklch(84% 0.0062 285.7)",
+          "oklch(95% 0.0019 285.7)"
         ]
       },
       "muted": {
         "role": "neutral",
         "displayName": "Supporting text · light",
         "tonalRamp": [
-          "oklch(15% 0.0031 285.9)",
-          "oklch(26% 0.0063 285.9)",
-          "oklch(38% 0.0101 285.9)",
-          "oklch(49% 0.0126 285.9)",
-          "oklch(61% 0.0126 285.9)",
-          "oklch(72% 0.0101 285.9)",
-          "oklch(84% 0.0063 285.9)",
-          "oklch(95% 0.0019 285.9)"
+          "oklch(15% 0.0039 285.8)",
+          "oklch(26% 0.0079 285.8)",
+          "oklch(38% 0.0126 285.8)",
+          "oklch(49% 0.0158 285.8)",
+          "oklch(61% 0.0158 285.8)",
+          "oklch(72% 0.0126 285.8)",
+          "oklch(84% 0.0079 285.8)",
+          "oklch(95% 0.0024 285.8)"
         ]
       },
       "faint": {
         "role": "neutral",
-        "displayName": "Quiet metadata · light",
+        "displayName": "Quiet counts and footer · light",
         "tonalRamp": [
-          "oklch(15% 0.0031 286.0)",
-          "oklch(26% 0.0062 286.0)",
-          "oklch(38% 0.0099 286.0)",
-          "oklch(49% 0.0124 286.0)",
-          "oklch(61% 0.0124 286.0)",
-          "oklch(72% 0.0099 286.0)",
-          "oklch(84% 0.0062 286.0)",
-          "oklch(95% 0.0019 286.0)"
+          "oklch(15% 0.0039 285.9)",
+          "oklch(26% 0.0077 285.9)",
+          "oklch(38% 0.0124 285.9)",
+          "oklch(49% 0.0155 285.9)",
+          "oklch(61% 0.0155 285.9)",
+          "oklch(72% 0.0124 285.9)",
+          "oklch(84% 0.0077 285.9)",
+          "oklch(95% 0.0023 285.9)"
         ]
       },
       "line": {
         "role": "neutral",
-        "displayName": "Divider · light",
+        "displayName": "Fine region divider · light",
         "tonalRamp": [
           "oklch(15% 0.0010 286.3)",
           "oklch(26% 0.0020 286.3)",
@@ -90,21 +118,21 @@
       },
       "line-strong": {
         "role": "neutral",
-        "displayName": "Control boundary · light",
+        "displayName": "Control and table boundary · light",
         "tonalRamp": [
-          "oklch(15% 0.0014 286.3)",
-          "oklch(26% 0.0027 286.3)",
-          "oklch(38% 0.0044 286.3)",
-          "oklch(49% 0.0055 286.3)",
-          "oklch(61% 0.0055 286.3)",
-          "oklch(72% 0.0044 286.3)",
-          "oklch(84% 0.0027 286.3)",
-          "oklch(95% 0.0008 286.3)"
+          "oklch(15% 0.0021 286.2)",
+          "oklch(26% 0.0041 286.2)",
+          "oklch(38% 0.0066 286.2)",
+          "oklch(49% 0.0082 286.2)",
+          "oklch(61% 0.0082 286.2)",
+          "oklch(72% 0.0066 286.2)",
+          "oklch(84% 0.0041 286.2)",
+          "oklch(95% 0.0012 286.2)"
         ]
       },
       "selected": {
         "role": "neutral",
-        "displayName": "Current row · light",
+        "displayName": "Current selection fill · light",
         "tonalRamp": [
           "oklch(15% 0.0010 286.3)",
           "oklch(26% 0.0020 286.3)",
@@ -118,77 +146,7 @@
       },
       "hover": {
         "role": "neutral",
-        "displayName": "Hover surface · light",
-        "tonalRamp": [
-          "oklch(15% 0.0007 286.3)",
-          "oklch(26% 0.0013 286.3)",
-          "oklch(38% 0.0021 286.3)",
-          "oklch(49% 0.0027 286.3)",
-          "oklch(61% 0.0027 286.3)",
-          "oklch(72% 0.0021 286.3)",
-          "oklch(84% 0.0013 286.3)",
-          "oklch(95% 0.0004 286.3)"
-        ]
-      },
-      "read": {
-        "role": "neutral",
-        "displayName": "Read title · light",
-        "tonalRamp": [
-          "oklch(15% 0.0031 286.0)",
-          "oklch(26% 0.0062 286.0)",
-          "oklch(38% 0.0100 286.0)",
-          "oklch(49% 0.0125 286.0)",
-          "oklch(61% 0.0125 286.0)",
-          "oklch(72% 0.0100 286.0)",
-          "oklch(84% 0.0062 286.0)",
-          "oklch(95% 0.0019 286.0)"
-        ]
-      },
-      "focus": {
-        "role": "primary",
-        "displayName": "Keyboard focus · light",
-        "tonalRamp": [
-          "oklch(15% 0.0450 262.9)",
-          "oklch(26% 0.0900 262.9)",
-          "oklch(38% 0.1440 262.9)",
-          "oklch(49% 0.1800 262.9)",
-          "oklch(61% 0.1800 262.9)",
-          "oklch(72% 0.1440 262.9)",
-          "oklch(84% 0.0900 262.9)",
-          "oklch(95% 0.0270 262.9)"
-        ]
-      },
-      "page-dark": {
-        "role": "neutral",
-        "displayName": "Queue ground · dark",
-        "tonalRamp": [
-          "oklch(15% 0.0015 285.9)",
-          "oklch(26% 0.0029 285.9)",
-          "oklch(38% 0.0047 285.9)",
-          "oklch(49% 0.0059 285.9)",
-          "oklch(61% 0.0059 285.9)",
-          "oklch(72% 0.0047 285.9)",
-          "oklch(84% 0.0029 285.9)",
-          "oklch(95% 0.0009 285.9)"
-        ]
-      },
-      "paper-dark": {
-        "role": "neutral",
-        "displayName": "Reading surface · dark",
-        "tonalRamp": [
-          "oklch(15% 0.0014 286.0)",
-          "oklch(26% 0.0028 286.0)",
-          "oklch(38% 0.0046 286.0)",
-          "oklch(49% 0.0057 286.0)",
-          "oklch(61% 0.0057 286.0)",
-          "oklch(72% 0.0046 286.0)",
-          "oklch(84% 0.0028 286.0)",
-          "oklch(95% 0.0009 286.0)"
-        ]
-      },
-      "ink-dark": {
-        "role": "primary",
-        "displayName": "Primary ink · dark",
+        "displayName": "Pointer hover fill · light",
         "tonalRamp": [
           "oklch(15% 0.0010 286.3)",
           "oklch(26% 0.0020 286.3)",
@@ -200,107 +158,303 @@
           "oklch(95% 0.0006 286.3)"
         ]
       },
+      "read": {
+        "role": "neutral",
+        "displayName": "Completed queue title · light",
+        "tonalRamp": [
+          "oklch(15% 0.0039 285.9)",
+          "oklch(26% 0.0078 285.9)",
+          "oklch(38% 0.0124 285.9)",
+          "oklch(49% 0.0156 285.9)",
+          "oklch(61% 0.0156 285.9)",
+          "oklch(72% 0.0124 285.9)",
+          "oklch(84% 0.0078 285.9)",
+          "oklch(95% 0.0023 285.9)"
+        ]
+      },
+      "focus": {
+        "role": "primary",
+        "displayName": "Keyboard focus blue · light",
+        "tonalRamp": [
+          "oklch(15% 0.0391 264.6)",
+          "oklch(26% 0.0782 264.6)",
+          "oklch(38% 0.1251 264.6)",
+          "oklch(49% 0.1564 264.6)",
+          "oklch(61% 0.1564 264.6)",
+          "oklch(72% 0.1251 264.6)",
+          "oklch(84% 0.0782 264.6)",
+          "oklch(95% 0.0235 264.6)"
+        ]
+      },
+      "page-dark": {
+        "role": "neutral",
+        "displayName": "Workflow rail ground · dark",
+        "tonalRamp": [
+          "oklch(15% 0.0010 286.0)",
+          "oklch(26% 0.0020 286.0)",
+          "oklch(38% 0.0032 286.0)",
+          "oklch(49% 0.0040 286.0)",
+          "oklch(61% 0.0040 286.0)",
+          "oklch(72% 0.0032 286.0)",
+          "oklch(84% 0.0020 286.0)",
+          "oklch(95% 0.0006 286.0)"
+        ]
+      },
+      "paper-dark": {
+        "role": "neutral",
+        "displayName": "Continuous reading paper · dark",
+        "tonalRamp": [
+          "oklch(15% 0.0014 285.9)",
+          "oklch(26% 0.0029 285.9)",
+          "oklch(38% 0.0046 285.9)",
+          "oklch(49% 0.0058 285.9)",
+          "oklch(61% 0.0058 285.9)",
+          "oklch(72% 0.0046 285.9)",
+          "oklch(84% 0.0029 285.9)",
+          "oklch(95% 0.0009 285.9)"
+        ]
+      },
+      "queue-dark": {
+        "role": "neutral",
+        "displayName": "Quiet queue ground · dark",
+        "tonalRamp": [
+          "oklch(15% 0.0014 285.9)",
+          "oklch(26% 0.0029 285.9)",
+          "oklch(38% 0.0046 285.9)",
+          "oklch(49% 0.0058 285.9)",
+          "oklch(61% 0.0058 285.9)",
+          "oklch(72% 0.0046 285.9)",
+          "oklch(84% 0.0029 285.9)",
+          "oklch(95% 0.0009 285.9)"
+        ]
+      },
+      "ink-dark": {
+        "role": "primary",
+        "displayName": "Primary reading ink · dark",
+        "tonalRamp": [
+          "oklch(15% 0.0017 286.3)",
+          "oklch(26% 0.0034 286.3)",
+          "oklch(38% 0.0054 286.3)",
+          "oklch(49% 0.0067 286.3)",
+          "oklch(61% 0.0067 286.3)",
+          "oklch(72% 0.0054 286.3)",
+          "oklch(84% 0.0034 286.3)",
+          "oklch(95% 0.0010 286.3)"
+        ]
+      },
+      "prose-dark": {
+        "role": "neutral",
+        "displayName": "Long-reading ink · dark",
+        "tonalRamp": [
+          "oklch(15% 0.0027 286.2)",
+          "oklch(26% 0.0055 286.2)",
+          "oklch(38% 0.0087 286.2)",
+          "oklch(49% 0.0109 286.2)",
+          "oklch(61% 0.0109 286.2)",
+          "oklch(72% 0.0087 286.2)",
+          "oklch(84% 0.0055 286.2)",
+          "oklch(95% 0.0016 286.2)"
+        ]
+      },
       "muted-dark": {
         "role": "neutral",
         "displayName": "Supporting text · dark",
         "tonalRamp": [
-          "oklch(15% 0.0028 286.1)",
-          "oklch(26% 0.0057 286.1)",
-          "oklch(38% 0.0090 286.1)",
-          "oklch(49% 0.0113 286.1)",
-          "oklch(61% 0.0113 286.1)",
-          "oklch(72% 0.0090 286.1)",
-          "oklch(84% 0.0057 286.1)",
-          "oklch(95% 0.0017 286.1)"
+          "oklch(15% 0.0043 286.0)",
+          "oklch(26% 0.0085 286.0)",
+          "oklch(38% 0.0136 286.0)",
+          "oklch(49% 0.0171 286.0)",
+          "oklch(61% 0.0171 286.0)",
+          "oklch(72% 0.0136 286.0)",
+          "oklch(84% 0.0085 286.0)",
+          "oklch(95% 0.0026 286.0)"
         ]
       },
       "faint-dark": {
         "role": "neutral",
-        "displayName": "Quiet metadata · dark",
+        "displayName": "Quiet counts and footer · dark",
         "tonalRamp": [
-          "oklch(15% 0.0036 286.0)",
-          "oklch(26% 0.0072 286.0)",
-          "oklch(38% 0.0115 286.0)",
-          "oklch(49% 0.0144 286.0)",
-          "oklch(61% 0.0144 286.0)",
-          "oklch(72% 0.0115 286.0)",
-          "oklch(84% 0.0072 286.0)",
-          "oklch(95% 0.0022 286.0)"
+          "oklch(15% 0.0047 285.9)",
+          "oklch(26% 0.0094 285.9)",
+          "oklch(38% 0.0150 285.9)",
+          "oklch(49% 0.0187 285.9)",
+          "oklch(61% 0.0187 285.9)",
+          "oklch(72% 0.0150 285.9)",
+          "oklch(84% 0.0094 285.9)",
+          "oklch(95% 0.0028 285.9)"
         ]
       },
       "line-dark": {
         "role": "neutral",
-        "displayName": "Divider · dark",
+        "displayName": "Fine region divider · dark",
         "tonalRamp": [
-          "oklch(15% 0.0022 285.9)",
-          "oklch(26% 0.0044 285.9)",
-          "oklch(38% 0.0070 285.9)",
-          "oklch(49% 0.0088 285.9)",
-          "oklch(61% 0.0088 285.9)",
-          "oklch(72% 0.0070 285.9)",
-          "oklch(84% 0.0044 285.9)",
-          "oklch(95% 0.0013 285.9)"
+          "oklch(15% 0.0031 285.7)",
+          "oklch(26% 0.0062 285.7)",
+          "oklch(38% 0.0099 285.7)",
+          "oklch(49% 0.0124 285.7)",
+          "oklch(61% 0.0124 285.7)",
+          "oklch(72% 0.0099 285.7)",
+          "oklch(84% 0.0062 285.7)",
+          "oklch(95% 0.0019 285.7)"
         ]
       },
       "line-strong-dark": {
         "role": "neutral",
-        "displayName": "Control boundary · dark",
+        "displayName": "Control and table boundary · dark",
         "tonalRamp": [
-          "oklch(15% 0.0033 285.8)",
-          "oklch(26% 0.0066 285.8)",
-          "oklch(38% 0.0106 285.8)",
-          "oklch(49% 0.0133 285.8)",
-          "oklch(61% 0.0133 285.8)",
-          "oklch(72% 0.0106 285.8)",
-          "oklch(84% 0.0066 285.8)",
-          "oklch(95% 0.0020 285.8)"
+          "oklch(15% 0.0037 285.7)",
+          "oklch(26% 0.0075 285.7)",
+          "oklch(38% 0.0119 285.7)",
+          "oklch(49% 0.0149 285.7)",
+          "oklch(61% 0.0149 285.7)",
+          "oklch(72% 0.0119 285.7)",
+          "oklch(84% 0.0075 285.7)",
+          "oklch(95% 0.0022 285.7)"
         ]
       },
       "selected-dark": {
         "role": "neutral",
-        "displayName": "Current row · dark",
+        "displayName": "Current selection fill · dark",
         "tonalRamp": [
-          "oklch(15% 0.0022 285.9)",
-          "oklch(26% 0.0044 285.9)",
-          "oklch(38% 0.0071 285.9)",
-          "oklch(49% 0.0089 285.9)",
-          "oklch(61% 0.0089 285.9)",
-          "oklch(72% 0.0071 285.9)",
-          "oklch(84% 0.0044 285.9)",
-          "oklch(95% 0.0013 285.9)"
+          "oklch(15% 0.0031 285.6)",
+          "oklch(26% 0.0063 285.6)",
+          "oklch(38% 0.0101 285.6)",
+          "oklch(49% 0.0126 285.6)",
+          "oklch(61% 0.0126 285.6)",
+          "oklch(72% 0.0101 285.6)",
+          "oklch(84% 0.0063 285.6)",
+          "oklch(95% 0.0019 285.6)"
         ]
       },
       "hover-dark": {
         "role": "neutral",
-        "displayName": "Hover surface · dark",
+        "displayName": "Pointer hover fill · dark",
         "tonalRamp": [
-          "oklch(15% 0.0023 285.8)",
-          "oklch(26% 0.0045 285.8)",
-          "oklch(38% 0.0073 285.8)",
-          "oklch(49% 0.0091 285.8)",
-          "oklch(61% 0.0091 285.8)",
-          "oklch(72% 0.0073 285.8)",
-          "oklch(84% 0.0045 285.8)",
-          "oklch(95% 0.0014 285.8)"
+          "oklch(15% 0.0028 285.6)",
+          "oklch(26% 0.0055 285.6)",
+          "oklch(38% 0.0089 285.6)",
+          "oklch(49% 0.0111 285.6)",
+          "oklch(61% 0.0111 285.6)",
+          "oklch(72% 0.0089 285.6)",
+          "oklch(84% 0.0055 285.6)",
+          "oklch(95% 0.0017 285.6)"
         ]
       },
       "read-dark": {
         "role": "neutral",
-        "displayName": "Read title · dark",
+        "displayName": "Completed queue title · dark",
         "tonalRamp": [
-          "oklch(15% 0.0028 286.1)",
-          "oklch(26% 0.0057 286.1)",
-          "oklch(38% 0.0090 286.1)",
-          "oklch(49% 0.0113 286.1)",
-          "oklch(61% 0.0113 286.1)",
-          "oklch(72% 0.0090 286.1)",
-          "oklch(84% 0.0057 286.1)",
-          "oklch(95% 0.0017 286.1)"
+          "oklch(15% 0.0043 286.0)",
+          "oklch(26% 0.0085 286.0)",
+          "oklch(38% 0.0136 286.0)",
+          "oklch(49% 0.0171 286.0)",
+          "oklch(61% 0.0171 286.0)",
+          "oklch(72% 0.0136 286.0)",
+          "oklch(84% 0.0085 286.0)",
+          "oklch(95% 0.0026 286.0)"
         ]
       },
       "focus-dark": {
         "role": "primary",
-        "displayName": "Keyboard focus · dark",
+        "displayName": "Keyboard focus blue · dark",
+        "tonalRamp": [
+          "oklch(15% 0.0240 266.0)",
+          "oklch(26% 0.0481 266.0)",
+          "oklch(38% 0.0769 266.0)",
+          "oklch(49% 0.0962 266.0)",
+          "oklch(61% 0.0962 266.0)",
+          "oklch(72% 0.0769 266.0)",
+          "oklch(84% 0.0481 266.0)",
+          "oklch(95% 0.0144 266.0)"
+        ]
+      },
+      "viewer": {
+        "role": "neutral",
+        "displayName": "Dark image-viewer ground",
+        "tonalRamp": [
+          "oklch(15% 0.0010 286.0)",
+          "oklch(26% 0.0020 286.0)",
+          "oklch(38% 0.0032 286.0)",
+          "oklch(49% 0.0040 286.0)",
+          "oklch(61% 0.0040 286.0)",
+          "oklch(72% 0.0032 286.0)",
+          "oklch(84% 0.0020 286.0)",
+          "oklch(95% 0.0006 286.0)"
+        ]
+      },
+      "viewer-ink": {
+        "role": "primary",
+        "displayName": "Image-viewer ink",
+        "tonalRamp": [
+          "oklch(15% 0.0017 286.3)",
+          "oklch(26% 0.0034 286.3)",
+          "oklch(38% 0.0054 286.3)",
+          "oklch(49% 0.0067 286.3)",
+          "oklch(61% 0.0067 286.3)",
+          "oklch(72% 0.0054 286.3)",
+          "oklch(84% 0.0034 286.3)",
+          "oklch(95% 0.0010 286.3)"
+        ]
+      },
+      "viewer-muted": {
+        "role": "neutral",
+        "displayName": "Image-viewer supporting text",
+        "tonalRamp": [
+          "oklch(15% 0.0043 286.0)",
+          "oklch(26% 0.0085 286.0)",
+          "oklch(38% 0.0136 286.0)",
+          "oklch(49% 0.0171 286.0)",
+          "oklch(61% 0.0171 286.0)",
+          "oklch(72% 0.0136 286.0)",
+          "oklch(84% 0.0085 286.0)",
+          "oklch(95% 0.0026 286.0)"
+        ]
+      },
+      "viewer-line": {
+        "role": "neutral",
+        "displayName": "Image-viewer control boundary",
+        "tonalRamp": [
+          "oklch(15% 0.0037 285.7)",
+          "oklch(26% 0.0075 285.7)",
+          "oklch(38% 0.0119 285.7)",
+          "oklch(49% 0.0149 285.7)",
+          "oklch(61% 0.0149 285.7)",
+          "oklch(72% 0.0119 285.7)",
+          "oklch(84% 0.0075 285.7)",
+          "oklch(95% 0.0022 285.7)"
+        ]
+      },
+      "viewer-control": {
+        "role": "neutral",
+        "displayName": "Image-viewer control fill",
+        "tonalRamp": [
+          "oklch(15% 0.0028 285.6)",
+          "oklch(26% 0.0055 285.6)",
+          "oklch(38% 0.0089 285.6)",
+          "oklch(49% 0.0111 285.6)",
+          "oklch(61% 0.0111 285.6)",
+          "oklch(72% 0.0089 285.6)",
+          "oklch(84% 0.0055 285.6)",
+          "oklch(95% 0.0017 285.6)"
+        ]
+      },
+      "viewer-hover": {
+        "role": "neutral",
+        "displayName": "Image-viewer hover fill",
+        "tonalRamp": [
+          "oklch(15% 0.0031 285.7)",
+          "oklch(26% 0.0062 285.7)",
+          "oklch(38% 0.0099 285.7)",
+          "oklch(49% 0.0124 285.7)",
+          "oklch(61% 0.0124 285.7)",
+          "oklch(72% 0.0099 285.7)",
+          "oklch(84% 0.0062 285.7)",
+          "oklch(95% 0.0019 285.7)"
+        ]
+      },
+      "viewer-focus": {
+        "role": "primary",
+        "displayName": "Image-viewer focus blue",
         "tonalRamp": [
           "oklch(15% 0.0240 266.0)",
           "oklch(26% 0.0481 266.0)",
@@ -314,198 +468,236 @@
       }
     },
     "typographyMeta": {
-      "title": {
-        "displayName": "Title",
-        "purpose": "Fluid article headline."
+      "article-title": {
+        "displayName": "Article title",
+        "purpose": "Fluid bilingual article headline with balanced wrapping."
       },
       "intro": {
-        "displayName": "Intro",
-        "purpose": "Single-pane queue introduction."
-      },
-      "intro-wide": {
-        "displayName": "Intro Wide",
-        "purpose": "Desktop queue introduction."
+        "displayName": "Queue introduction",
+        "purpose": "Stable introduction size across phone and desktop."
       },
       "body": {
-        "displayName": "Body",
-        "purpose": "Single-pane article prose."
+        "displayName": "Phone prose",
+        "purpose": "Bilingual article body below 768px; theme changes preserve its geometry."
       },
       "body-wide": {
-        "displayName": "Body Wide",
-        "purpose": "Desktop article prose."
-      },
-      "body-dark": {
-        "displayName": "Body Dark",
-        "purpose": "Single-pane dark prose with increased leading and tracking."
-      },
-      "body-wide-dark": {
-        "displayName": "Body Wide Dark",
-        "purpose": "Desktop dark prose with increased leading and tracking."
+        "displayName": "Desktop prose",
+        "purpose": "Article body from 768px; the same leading and reading measure apply."
       },
       "list-title": {
-        "displayName": "List Title",
-        "purpose": "Queue item title; unread/current weights are component states."
+        "displayName": "Queue title",
+        "purpose": "Three-line queue title; unread/current weight is a component state."
       },
       "section-title": {
-        "displayName": "Section Title",
-        "purpose": "Workflow/list toolbar heading."
-      },
-      "preview": {
-        "displayName": "Preview",
-        "purpose": "Two-line queue preview and supporting interface copy."
+        "displayName": "Queue heading",
+        "purpose": "Workflow or list-toolbar heading."
       },
       "control": {
-        "displayName": "Control",
-        "purpose": "Default compact control label."
+        "displayName": "Reader control",
+        "purpose": "Readable chrome actions within at least 44px targets."
+      },
+      "preview": {
+        "displayName": "Queue preview",
+        "purpose": "Two-line excerpts and supporting interface copy."
       },
       "metadata": {
-        "displayName": "Metadata",
-        "purpose": "Provenance, time, counts, and secondary status."
+        "displayName": "Queue metadata",
+        "purpose": "Queue provenance, time, counts and secondary status; not reading prose."
       },
-      "code": {
-        "displayName": "Code",
-        "purpose": "Scrolling preformatted content."
+      "reading-metadata": {
+        "displayName": "Reading metadata",
+        "purpose": "Source and exact date alongside sharing above the article title."
       },
       "empty-title": {
-        "displayName": "Empty-state heading",
-        "purpose": "Existing centered empty/error-state headings."
+        "displayName": "Empty-state title",
+        "purpose": "Plain, actionable empty or unavailable state headings."
       },
       "key-hint": {
-        "displayName": "Desktop key hint",
-        "purpose": "Compact j/k labels inside existing navigation controls."
+        "displayName": "Optional key hint",
+        "purpose": "Compact j/k keycaps in desktop article controls."
+      },
+      "code": {
+        "displayName": "Local code face",
+        "purpose": "Locally scrolling preformatted content; inline code follows its component scale."
+      },
+      "brand": {
+        "displayName": "Reader brand",
+        "purpose": "15px local brand with platform-normal line metrics, inside a 44px home link."
+      },
+      "missing-body": {
+        "displayName": "Missing article body",
+        "purpose": "15px fallback guidance with 1.8 leading; distinct from long reading prose."
       }
     },
     "shadows": [],
     "motion": [
       {
-        "name": "refresh",
-        "value": "spin 900ms linear infinite",
-        "purpose": "Pending refresh only; prefers-reduced-motion disables animation while busy/text status remains."
+        "name": "--ease-out",
+        "value": "cubic-bezier(0.23, 1, 0.32, 1)",
+        "purpose": "Arrival and press-release easing; only opacity and transform animate."
+      },
+      {
+        "name": "--duration-press",
+        "value": "160ms",
+        "purpose": "Retargetable pointer press transition to scale(.97); keyboard focus and reduced motion suppress it."
+      },
+      {
+        "name": "--duration-pane",
+        "value": "180ms",
+        "purpose": "First pointer opening of phone detail: paper opacity .7→1 and translateY(6px)→0. Repeated, desktop, history and keyboard navigation stay immediate."
+      },
+      {
+        "name": "--duration-modal-in",
+        "value": "220ms",
+        "purpose": "Pointer viewer entry animates only the image stage: opacity .5→1 and scale(.985)→1. Keyboard and reduced-motion openings are immediate."
+      },
+      {
+        "name": "--duration-modal-out",
+        "value": "160ms",
+        "purpose": "Pointer viewer close fades dialog opacity 1→0 before restoring trigger focus. Escape, keyboard, reduced motion and article changes close immediately; stale animations cancel."
+      },
+      {
+        "name": "--duration-feedback",
+        "value": "160ms",
+        "purpose": "Pointer-triggered toast fades in; text updates immediately and the five-second lifetime replaces the prior timer. Keyboard and reduced motion show it immediately."
+      },
+      {
+        "name": "--duration-refresh",
+        "value": "800ms",
+        "purpose": "Refresh icon rotates linearly and repeats only while pending. Busy semantics and text remain when reduced motion removes rotation."
       }
     ],
     "breakpoints": [
       {
-        "name": "phone",
+        "name": "compact-phone",
         "value": "560px"
       },
       {
-        "name": "two-pane",
-        "value": "1024px"
+        "name": "two-column",
+        "value": "768px"
+      },
+      {
+        "name": "three-column",
+        "value": "1200px"
       }
     ]
   },
   "components": [
     {
-      "name": "Bordered refresh button",
+      "name": "Bordered refresh control",
       "kind": "button",
       "refersTo": "button-bordered",
-      "description": "Existing refresh action with a neutral border, inline SVG, 44px minimum target, and reduced-motion-aware pending state.",
-      "html": "<button class=\"ds-refresh\" type=\"button\" aria-label=\"刷新订阅\" aria-busy=\"false\"><svg viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path d=\"M16.1 7.2A6.5 6.5 0 0 0 4.8 5.3L3 7.1M3 7.1V3.8M3 7.1h3.3M3.9 12.8a6.5 6.5 0 0 0 11.3 1.9l1.8-1.8m0 0v3.3m0-3.3h-3.3\"/></svg><span>刷新</span></button>",
-      "css": ".ds-refresh{color-scheme:light dark;font-family:var(--font-ui,-apple-system, BlinkMacSystemFont, \"Segoe UI\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif);}.ds-refresh{display:inline-flex;min-width:44px;min-height:44px;align-items:center;justify-content:center;gap:6px;padding:6px 10px;border:1px solid var(--line-strong, light-dark(#d4d4d8, #494951));border-radius:6px;background:transparent;color:var(--ink, light-dark(#242427, #ededf0));font-size:13px;line-height:1.5;text-decoration:none;cursor:pointer;touch-action:manipulation;}.ds-refresh:focus-visible{outline:2px solid var(--focus, light-dark(#2563eb, #a3bfff));outline-offset:2px;}@media(hover:hover){.ds-refresh:enabled:hover{background:var(--hover, light-dark(#f0f0f2, #29292e));color:var(--ink, light-dark(#242427, #ededf0));}}.ds-refresh:disabled{color:var(--muted, light-dark(#62626a, #b0b0b8));opacity:.5;cursor:default;}.ds-refresh svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.6;}.ds-refresh[aria-busy=\"true\"] svg{animation:ds-refresh-spin 900ms linear infinite;}@keyframes ds-refresh-spin{to{transform:rotate(360deg);}}@media(max-width:560px){.ds-refresh{width:44px;padding:0;}.ds-refresh span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}}@media(prefers-reduced-motion:reduce){.ds-refresh[aria-busy=\"true\"] svg{animation:none;}}"
+      "description": "The existing 44px bordered control. Pending state disables repeat requests, rotates only the icon, and keeps textual/busy feedback; reduced motion stops rotation.",
+      "html": "<button class=\"ds-refresh-icon-button ds-refresh-refresh-button\" type=\"button\" aria-label=\"刷新订阅\" aria-busy=\"false\"><svg viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path d=\"M16.1 7.2A6.5 6.5 0 0 0 4.8 5.3L3 7.1M3 7.1V3.8M3 7.1h3.3M3.9 12.8a6.5 6.5 0 0 0 11.3 1.9l1.8-1.8m0 0v3.3m0-3.3h-3.3\"/></svg><span>刷新</span></button>",
+      "css": ".ds-refresh-icon-button{display: inline-flex; min-width: 44px; min-height: 44px; align-items: center; justify-content: center; gap: 6px;\n  padding: 8px 12px; border: 1px solid transparent; border-radius: var(--radius-control, 6px); background: transparent; cursor: pointer;\n  font-size: var(--text-sm, .8125rem); font-weight: 500; line-height: 1.5; text-decoration: none;\n  transition: transform var(--duration-press, 160ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));}.ds-refresh-icon-button{flex-shrink: 0; border-color: var(--line-strong, light-dark(#cdcdd3, #494952));}.ds-refresh-icon-button svg{width: 16px; height: 16px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.6;}.ds-refresh-refresh-button[aria-busy=\"true\"] svg{animation: ds-refresh-spin var(--duration-refresh, 800ms) linear infinite;}@keyframes ds-refresh-spin{ to { transform: rotate(360deg); } }.ds-refresh-icon-button:enabled:active:not(:focus-visible){transform: scale(.97);}.ds-refresh-icon-button:focus-visible{transition: none;}@media (hover: hover) and (pointer: fine){.ds-refresh-icon-button:enabled:hover{background: var(--hover, light-dark(#f1f1f4, #25252b)); color: var(--ink, light-dark(#202124, #e7e7ec));}}@media (max-width: 560px){.ds-refresh-refresh-button{width: 44px; padding: 0;}.ds-refresh-refresh-button span{position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);}}@media (prefers-reduced-motion: reduce){.ds-refresh-refresh-button[aria-busy=\"true\"] svg{animation: none;}.ds-refresh-icon-button{transition: none; transform: none !important;}}.ds-refresh-icon-button{font-family:var(--font-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", \"Noto Sans\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", \"Noto Sans SC\", \"WenQuanYi Zen Hei\", sans-serif);color-scheme:light dark;box-sizing:border-box;color:var(--ink, light-dark(#202124, #e7e7ec));}.ds-refresh-icon-button:focus-visible{outline:2px solid var(--focus, light-dark(#355cbb, #a3bfff));outline-offset:2px;}.ds-refresh-icon-button:disabled{cursor:default;}@media(forced-colors:active){.ds-refresh-icon-button:focus-visible{outline-color:Highlight;}}"
     },
     {
-      "name": "Ghost article navigation",
+      "name": "Ghost article controls",
       "kind": "button",
       "refersTo": "button-ghost",
-      "description": "Previous/next controls with a disabled boundary state and optional desktop key hints.",
-      "html": "<div class=\"ds-switcher\" role=\"group\" aria-label=\"切换文章\"><button class=\"ds-navigation\" type=\"button\" aria-keyshortcuts=\"k\" disabled>上一篇 <kbd aria-hidden=\"true\">k</kbd></button><button class=\"ds-navigation\" type=\"button\" aria-keyshortcuts=\"j\">下一篇 <kbd aria-hidden=\"true\">j</kbd></button></div>",
-      "css": ".ds-navigation{color-scheme:light dark;font-family:var(--font-ui,-apple-system, BlinkMacSystemFont, \"Segoe UI\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif);}.ds-navigation{display:inline-flex;min-width:44px;min-height:44px;align-items:center;justify-content:center;gap:6px;padding:6px 10px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted, light-dark(#62626a, #b0b0b8));font-size:13px;line-height:1.5;text-decoration:none;cursor:pointer;touch-action:manipulation;}.ds-navigation:focus-visible{outline:2px solid var(--focus, light-dark(#2563eb, #a3bfff));outline-offset:2px;}@media(hover:hover){.ds-navigation:enabled:hover{background:var(--hover, light-dark(#f0f0f2, #29292e));color:var(--ink, light-dark(#242427, #ededf0));}}.ds-navigation:disabled{color:var(--muted, light-dark(#62626a, #b0b0b8));opacity:.5;cursor:default;}.ds-switcher{display:flex;gap:2px;}.ds-navigation kbd{display:none;}@media(min-width:1024px){.ds-navigation kbd{display:inline;padding:0 4px;border:1px solid var(--line-strong, light-dark(#d4d4d8, #494951));border-radius:3px;font:inherit;font-size:11px;line-height:1.4;}}"
+      "description": "Previous/next actions share a quiet ghost treatment, 4px separation and native disabled states. Optional keycaps appear from 768px; article changes are immediate.",
+      "html": "<div class=\"ds-navigation-article-switcher\" role=\"group\" aria-label=\"切换文章\"><button class=\"ds-navigation-back-button\" type=\"button\" aria-keyshortcuts=\"k\" title=\"上一篇（k）\">上一篇 <kbd aria-hidden=\"true\">k</kbd></button><button class=\"ds-navigation-back-button\" type=\"button\" aria-keyshortcuts=\"j\" title=\"下一篇（j）\" disabled>下一篇 <kbd aria-hidden=\"true\">j</kbd></button></div>",
+      "css": ".ds-navigation-back-button{display: inline-flex; min-width: 44px; min-height: 44px; align-items: center; justify-content: center; gap: 6px;\n  padding: 8px 12px; border: 1px solid transparent; border-radius: var(--radius-control, 6px); background: transparent; cursor: pointer;\n  font-size: var(--text-sm, .8125rem); font-weight: 500; line-height: 1.5; text-decoration: none;\n  transition: transform var(--duration-press, 160ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));}.ds-navigation-back-button svg{width: 16px; height: 16px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.6;}.ds-navigation-article-switcher{display: flex; gap: var(--space-4, 4px);}.ds-navigation-article-switcher button:disabled{color: var(--muted, light-dark(#61616b, #acacb8)); opacity: .5; cursor: default;}.ds-navigation-article-switcher kbd{display: none;}.ds-navigation-back-button{color: var(--muted, light-dark(#61616b, #acacb8));}.ds-navigation-back-button:enabled:active:not(:focus-visible){transform: scale(.97);}.ds-navigation-back-button:focus-visible{transition: none;}@media (hover: hover) and (pointer: fine){.ds-navigation-back-button:enabled:hover{background: var(--hover, light-dark(#f1f1f4, #25252b)); color: var(--ink, light-dark(#202124, #e7e7ec));}}@media (min-width: 768px){.ds-navigation-article-switcher kbd{display: inline; padding: 0 4px; border: 1px solid var(--line-strong, light-dark(#cdcdd3, #494952)); border-radius: 3px; font: inherit; font-size: .6875rem; line-height: 1.4;}}@media (prefers-reduced-motion: reduce){.ds-navigation-back-button{transition: none; transform: none !important;}}.ds-navigation-article-switcher{font-family:var(--font-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", \"Noto Sans\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", \"Noto Sans SC\", \"WenQuanYi Zen Hei\", sans-serif);color-scheme:light dark;}.ds-navigation-back-button{box-sizing:border-box;font-family:inherit;}.ds-navigation-back-button:focus-visible{outline:2px solid var(--focus, light-dark(#355cbb, #a3bfff));outline-offset:2px;}@media(forced-colors:active){.ds-navigation-back-button:focus-visible{outline-color:Highlight;}}"
     },
     {
-      "name": "Workflow text action",
+      "name": "Workflow bulk read action",
       "kind": "button",
-      "refersTo": "button-text",
-      "description": "Existing workflow-wide mark-as-read action; compact label with a 44px minimum target.",
-      "html": "<button class=\"ds-text-action\" type=\"button\">将此工作流全部标为已读</button>",
-      "css": ".ds-text-action{color-scheme:light dark;font-family:var(--font-ui,-apple-system, BlinkMacSystemFont, \"Segoe UI\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif);}.ds-text-action{display:inline-flex;min-width:44px;min-height:44px;align-items:center;justify-content:center;gap:6px;padding:6px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted, light-dark(#62626a, #b0b0b8));font-size:12px;line-height:1.5;text-decoration:none;cursor:pointer;touch-action:manipulation;}.ds-text-action:focus-visible{outline:2px solid var(--focus, light-dark(#2563eb, #a3bfff));outline-offset:2px;}@media(hover:hover){.ds-text-action:enabled:hover{background:var(--hover, light-dark(#f0f0f2, #29292e));color:var(--ink, light-dark(#242427, #ededf0));}}.ds-text-action:disabled{color:var(--muted, light-dark(#62626a, #b0b0b8));opacity:.5;cursor:default;}"
+      "refersTo": "button-ghost",
+      "description": "The compact visible label keeps the 13px control type and a 44px target; its accessible name identifies the selected workflow.",
+      "html": "<button class=\"ds-bulk-text-button\" type=\"button\" aria-label=\"将技术观察全部标为已读\">全部标为已读</button>",
+      "css": ".ds-bulk-text-button{display: inline-flex; min-width: 44px; min-height: 44px; align-items: center; justify-content: center; gap: 6px;\n  padding: 8px 12px; border: 1px solid transparent; border-radius: var(--radius-control, 6px); background: transparent; cursor: pointer;\n  font-size: var(--text-sm, .8125rem); font-weight: 500; line-height: 1.5; text-decoration: none;\n  transition: transform var(--duration-press, 160ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));}.ds-bulk-text-button{padding-inline: 6px; color: var(--muted, light-dark(#61616b, #acacb8));}.ds-bulk-text-button:active:not(:focus-visible){transform: scale(.97);}.ds-bulk-text-button:focus-visible{transition: none;}@media (hover: hover) and (pointer: fine){.ds-bulk-text-button:hover{background: var(--hover, light-dark(#f1f1f4, #25252b)); color: var(--ink, light-dark(#202124, #e7e7ec));}}@media (prefers-reduced-motion: reduce){.ds-bulk-text-button{transition: none; transform: none !important;}}.ds-bulk-text-button{font-family:var(--font-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", \"Noto Sans\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", \"Noto Sans SC\", \"WenQuanYi Zen Hei\", sans-serif);color-scheme:light dark;box-sizing:border-box;}.ds-bulk-text-button:focus-visible{outline:2px solid var(--focus, light-dark(#355cbb, #a3bfff));outline-offset:2px;}@media(forced-colors:active){.ds-bulk-text-button:focus-visible{outline-color:Highlight;}}"
     },
     {
-      "name": "Original-source link",
+      "name": "Original-source action",
       "kind": "button",
-      "refersTo": "original-link",
-      "description": "The existing original-source link, with ink text and a hover underline.",
-      "html": "<a class=\"ds-original\" href=\"#original\" target=\"_blank\" rel=\"noopener noreferrer\">看原文</a>",
-      "css": ".ds-original{color-scheme:light dark;font-family:var(--font-ui,-apple-system, BlinkMacSystemFont, \"Segoe UI\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif);}.ds-original{display:inline-flex;min-width:44px;min-height:44px;align-items:center;justify-content:center;gap:6px;padding:6px 10px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--ink, light-dark(#242427, #ededf0));font-size:13px;line-height:1.5;text-decoration:none;cursor:pointer;touch-action:manipulation;}.ds-original:focus-visible{outline:2px solid var(--focus, light-dark(#2563eb, #a3bfff));outline-offset:2px;}.ds-original{font-weight:500;}.ds-original:hover{text-decoration:underline;text-underline-offset:4px;}.ds-original:disabled{color:var(--muted, light-dark(#62626a, #b0b0b8));opacity:.5;cursor:default;}@media(max-width:560px){.ds-original{padding-inline:6px;}}"
+      "description": "The original link remains in the sticky article toolbar, uses ink, and gains an underline on fine-pointer hover. Its target remains at least 44px.",
+      "html": "<a class=\"ds-original-original-link\" href=\"#ds-original-source\" target=\"_blank\" rel=\"noopener noreferrer\">看原文</a>",
+      "css": ".ds-original-original-link{display: inline-flex; min-width: 44px; min-height: 44px; align-items: center; justify-content: center; gap: 6px;\n  padding: 8px 12px; border: 1px solid transparent; border-radius: var(--radius-control, 6px); background: transparent; cursor: pointer;\n  font-size: var(--text-sm, .8125rem); font-weight: 500; line-height: 1.5; text-decoration: none;\n  transition: transform var(--duration-press, 160ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));}.ds-original-original-link{color: var(--ink, light-dark(#202124, #e7e7ec)); font-weight: 500;}.ds-original-original-link:active:not(:focus-visible){transform: scale(.97);}.ds-original-original-link:focus-visible{transition: none;}@media (hover: hover) and (pointer: fine){.ds-original-original-link:hover{text-decoration: underline; text-underline-offset: 4px;}}@media (max-width: 560px){.ds-original-original-link{padding-inline: 6px;}}@media (prefers-reduced-motion: reduce){.ds-original-original-link{transition: none; transform: none !important;}}.ds-original-original-link{font-family:var(--font-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", \"Noto Sans\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", \"Noto Sans SC\", \"WenQuanYi Zen Hei\", sans-serif);color-scheme:light dark;box-sizing:border-box;}.ds-original-original-link:focus-visible{outline:2px solid var(--focus, light-dark(#355cbb, #a3bfff));outline-offset:2px;}@media(forced-colors:active){.ds-original-original-link:focus-visible{outline-color:Highlight;}}"
     },
     {
-      "name": "Workflow filter strip",
+      "name": "Workflow navigation",
       "kind": "nav",
-      "refersTo": "filter",
-      "description": "Pressed-state workflow buttons with unboxed counts. The static chevron demonstrates the presentation-only has-more state; production render/scroll/resize updates its visibility.",
-      "html": "<nav class=\"ds-filters ds-has-more\" aria-label=\"按工作流筛选\"><button class=\"ds-filter\" type=\"button\" aria-pressed=\"true\"><span>全部</span><span class=\"ds-filter-count ds-has-unread\" aria-label=\"33 篇未读\">33</span></button><button class=\"ds-filter\" type=\"button\" aria-pressed=\"false\"><span>技术观察</span><span class=\"ds-filter-count ds-has-unread\" aria-label=\"27 篇未读\">27</span></button><button class=\"ds-filter\" type=\"button\" aria-pressed=\"false\"><span>山野摄影</span><span class=\"ds-filter-count ds-has-unread\" aria-label=\"3 篇未读\">3</span></button><button class=\"ds-filter\" type=\"button\" aria-pressed=\"false\"><span>世界各地的城市、建筑与公共空间</span><span class=\"ds-filter-count\" aria-label=\"0 篇未读\">0</span></button></nav>",
-      "css": ".ds-filters{color-scheme:light dark;font-family:var(--font-ui,-apple-system, BlinkMacSystemFont, \"Segoe UI\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif);}.ds-filters{display:flex;gap:4px;max-width:360px;overflow-x:auto;padding-bottom:8px;scrollbar-color:var(--line-strong, light-dark(#d4d4d8, #494951)) var(--line, light-dark(#e4e4e7, #323237));}.ds-filters::-webkit-scrollbar{height:4px;}.ds-filters::-webkit-scrollbar-thumb{border-radius:2px;background:var(--line-strong, light-dark(#d4d4d8, #494951));}.ds-filters::-webkit-scrollbar-track{background:var(--line, light-dark(#e4e4e7, #323237));}.ds-filter{display:inline-flex;min-width:44px;min-height:44px;flex:0 0 auto;align-items:center;gap:8px;padding:6px 10px;border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;color:var(--muted, light-dark(#62626a, #b0b0b8));font:inherit;font-size:13px;line-height:1.5;white-space:nowrap;cursor:pointer;}.ds-filter[aria-pressed=\"true\"]{border-bottom-color:var(--ink, light-dark(#242427, #ededf0));color:var(--ink, light-dark(#242427, #ededf0));font-weight:600;}.ds-filter-count{min-width:18px;color:var(--faint, light-dark(#6c6c74, #a0a0aa));font-size:12px;font-variant-numeric:tabular-nums;text-align:center;}.ds-filter-count.ds-has-unread{color:var(--ink, light-dark(#242427, #ededf0));font-weight:600;}.ds-filters.ds-has-more::after{position:sticky;right:0;display:block;width:8px;height:8px;flex:0 0 8px;align-self:center;margin:0 2px 0 -10px;border-top:2px solid var(--muted, light-dark(#62626a, #b0b0b8));border-right:2px solid var(--muted, light-dark(#62626a, #b0b0b8));background:var(--page, light-dark(#fafafa, #18181b));transform:rotate(45deg);content:\"\";pointer-events:none;}.ds-filter:focus-visible{outline:2px solid var(--focus, light-dark(#2563eb, #a3bfff));outline-offset:-2px;}@media(hover:hover){.ds-filter:hover{background:var(--hover, light-dark(#f0f0f2, #29292e));color:var(--ink, light-dark(#242427, #ededf0));}}@media(forced-colors:active){.ds-filter[aria-pressed=\"true\"]{border-bottom-color:Highlight;}.ds-filter:focus-visible{outline-color:Highlight;}}"
+      "refersTo": "filter-selected",
+      "description": "The same workflow controls form an underlined horizontal strip below 1200px and wrapping sidebar rows above it. Counts stay tabular and explicitly named. The specimen shows the presentation-only overflow chevron; production updates it on scroll and resize.",
+      "html": "<nav class=\"ds-workflow-feed-filters ds-workflow-has-more\" aria-label=\"按工作流筛选\"><button class=\"ds-workflow-filter-tab\" type=\"button\" aria-pressed=\"true\" aria-label=\"全部，40 篇文章，33 篇未读\"><span class=\"ds-workflow-filter-name\">全部</span><span class=\"ds-workflow-filter-total\" title=\"40 篇文章\">40</span><span class=\"ds-workflow-filter-count ds-workflow-has-unread\" aria-label=\"33 篇未读\">33</span></button><button class=\"ds-workflow-filter-tab\" type=\"button\" aria-pressed=\"false\" aria-label=\"技术观察，30 篇文章，27 篇未读\"><span class=\"ds-workflow-filter-name\">技术观察</span><span class=\"ds-workflow-filter-total\" title=\"30 篇文章\">30</span><span class=\"ds-workflow-filter-count ds-workflow-has-unread\" aria-label=\"27 篇未读\">27</span></button><button class=\"ds-workflow-filter-tab\" type=\"button\" aria-pressed=\"false\" aria-label=\"山野摄影，6 篇文章，3 篇未读\"><span class=\"ds-workflow-filter-name\">山野摄影</span><span class=\"ds-workflow-filter-total\" title=\"6 篇文章\">6</span><span class=\"ds-workflow-filter-count ds-workflow-has-unread\" aria-label=\"3 篇未读\">3</span></button><button class=\"ds-workflow-filter-tab\" type=\"button\" aria-pressed=\"false\" aria-label=\"世界各地的城市、建筑与公共空间，4 篇文章，3 篇未读\"><span class=\"ds-workflow-filter-name\">世界各地的城市、建筑与公共空间</span><span class=\"ds-workflow-filter-total\" title=\"4 篇文章\">4</span><span class=\"ds-workflow-filter-count ds-workflow-has-unread\" aria-label=\"3 篇未读\">3</span></button></nav>",
+      "css": ".ds-workflow-feed-filters{display: flex; flex-shrink: 0; gap: var(--space-4, 4px); overflow-x: auto; padding-bottom: 8px; scrollbar-color: var(--line-strong, light-dark(#cdcdd3, #494952)) var(--line, light-dark(#e6e6e9, #303037));}.ds-workflow-feed-filters::-webkit-scrollbar{height: 4px;}.ds-workflow-feed-filters::-webkit-scrollbar-thumb{border-radius: 2px; background: var(--line-strong, light-dark(#cdcdd3, #494952));}.ds-workflow-feed-filters::-webkit-scrollbar-track{background: var(--line, light-dark(#e6e6e9, #303037));}.ds-workflow-feed-filters.ds-workflow-has-more::after{position: sticky; right: 0; display: block; width: 8px; height: 8px; flex: 0 0 8px; align-self: center; margin: 0 2px 0 -10px; border-top: 2px solid var(--muted, light-dark(#61616b, #acacb8)); border-right: 2px solid var(--muted, light-dark(#61616b, #acacb8)); background: var(--page, light-dark(#f6f6f7, #151517)); transform: rotate(45deg); content: \"\"; pointer-events: none;}.ds-workflow-filter-tab{display: inline-flex; min-width: 44px; min-height: 44px; flex: 0 0 auto; align-items: center; gap: var(--space-8, 8px);\n  padding: 6px 10px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent;\n  color: var(--muted, light-dark(#61616b, #acacb8)); cursor: pointer; font-size: var(--text-sm, .8125rem); line-height: 1.5; white-space: nowrap;}.ds-workflow-filter-tab[aria-pressed=\"true\"]{border-bottom-color: var(--ink, light-dark(#202124, #e7e7ec)); color: var(--ink, light-dark(#202124, #e7e7ec)); font-weight: 600;}.ds-workflow-filter-total{display: none; color: var(--muted, light-dark(#61616b, #acacb8)); font-size: var(--text-xs, .75rem); font-variant-numeric: tabular-nums; font-weight: 400;}.ds-workflow-filter-count{min-width: 18px; color: var(--faint, light-dark(#6b6b75, #a0a0ad)); font-size: var(--text-xs, .75rem); font-variant-numeric: tabular-nums; text-align: center;}.ds-workflow-filter-count.ds-workflow-has-unread{color: var(--ink, light-dark(#202124, #e7e7ec)); font-weight: 600;}.ds-workflow-filter-tab:focus-visible{outline: 2px solid var(--focus, light-dark(#355cbb, #a3bfff)); outline-offset: -2px;}.ds-workflow-filter-tab:active{background: var(--selected, light-dark(#ededf0, #2c2c33));}@media (hover: hover) and (pointer: fine){.ds-workflow-filter-tab:hover{background: var(--hover, light-dark(#f1f1f4, #25252b)); color: var(--ink, light-dark(#202124, #e7e7ec));}}@media (min-width: 1200px){.ds-workflow-feed-filters{min-height: 0; flex: 1; flex-direction: column; gap: var(--space-4, 4px); overflow-x: hidden; overflow-y: auto; padding-bottom: 0; overscroll-behavior-y: contain; scrollbar-width: thin;}.ds-workflow-feed-filters.ds-workflow-has-more::after{display: none;}.ds-workflow-filter-tab{display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--space-8, 8px); padding: 12px 8px; border: 0; border-radius: var(--radius-control, 6px); text-align: start; white-space: normal;}.ds-workflow-filter-name{overflow-wrap: anywhere;}.ds-workflow-filter-tab[aria-pressed=\"true\"],.ds-workflow-filter-tab[aria-pressed=\"true\"]:hover{background: var(--selected, light-dark(#ededf0, #2c2c33));}.ds-workflow-filter-total{display: inline;}.ds-workflow-filter-count{min-width: 24px; padding: 0 6px; border-radius: var(--radius-control, 6px); line-height: 24px;}.ds-workflow-filter-count.ds-workflow-has-unread{background: var(--ink, light-dark(#202124, #e7e7ec)); color: var(--paper, light-dark(#ffffff, #1b1b1e));}}@media (forced-colors: active){.ds-workflow-filter-tab[aria-pressed=\"true\"]{border-bottom-color: Highlight; outline: 2px solid Highlight; outline-offset: -2px;}}.ds-workflow-feed-filters{font-family:var(--font-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", \"Noto Sans\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", \"Noto Sans SC\", \"WenQuanYi Zen Hei\", sans-serif);color-scheme:light dark;max-width:360px;background:var(--page, light-dark(#f6f6f7, #151517));}.ds-workflow-filter-tab{box-sizing:border-box;font-family:inherit;}@media(min-width:1200px){.ds-workflow-feed-filters{width:200px;max-width:100%;}}"
     },
     {
       "name": "Current and unread queue rows",
       "kind": "custom",
       "refersTo": "article-row-current",
-      "description": "Current read row and unread row keep separate selection edges, dots, title weights, metadata, and optional two-line previews.",
-      "html": "<div class=\"ds-rows\"><button class=\"ds-row ds-read\" type=\"button\" aria-current=\"true\" aria-label=\"已读：技术观察 / 软件札记，SQLite in production：一次写入队列的排障记录\"><span class=\"ds-row-source\"><span class=\"ds-workflow\">技术观察</span><span class=\"ds-source-divider\">/</span><span class=\"ds-source-name\">软件札记</span></span><time class=\"ds-row-time\">4分钟前</time><span class=\"ds-row-title\">SQLite in production：一次写入队列的排障记录</span><span class=\"ds-row-preview\">AI 摘要 批处理减少锁竞争；观测延迟比盲目增加并发更有效。</span></button><button class=\"ds-row ds-unread\" type=\"button\" aria-label=\"未读：山野摄影 / Field Notes，山脊上的第一束光 · Alpine light\"><span class=\"ds-row-source\"><span class=\"ds-workflow\">山野摄影</span><span class=\"ds-source-divider\">/</span><span class=\"ds-source-name\">Field Notes</span></span><time class=\"ds-row-time\">1小时前</time><span class=\"ds-row-title\">山脊上的第一束光 · Alpine light</span><span class=\"ds-row-preview\">清晨五点，从山脚出发。这组照片记录了光线掠过山脊的过程。</span></button></div>",
-      "css": ".ds-rows{color-scheme:light dark;font-family:var(--font-ui,-apple-system, BlinkMacSystemFont, \"Segoe UI\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif);}.ds-rows{max-width:360px;background:var(--page, light-dark(#fafafa, #18181b));border-top:1px solid var(--line, light-dark(#e4e4e7, #323237));}.ds-row{position:relative;display:grid;width:100%;min-width:0;grid-template-columns:minmax(0,1fr) auto;gap:7px 12px;padding:18px 10px 18px 20px;border:0;border-bottom:1px solid var(--line, light-dark(#e4e4e7, #323237));border-radius:0;background:transparent;text-align:start;cursor:pointer;font:inherit;}.ds-row.ds-unread::after{position:absolute;top:47px;left:6px;width:5px;height:5px;border-radius:50%;background:var(--ink, light-dark(#242427, #ededf0));content:\"\";}.ds-row[aria-current=\"true\"]{background:var(--selected, light-dark(#ebebee, #303035));}.ds-row[aria-current=\"true\"]::before{position:absolute;top:12px;bottom:12px;left:0;width:2px;background:var(--ink, light-dark(#242427, #ededf0));content:\"\";}.ds-row-source{display:flex;min-width:0;grid-column:1;align-items:center;gap:6px;overflow:hidden;color:var(--muted, light-dark(#62626a, #b0b0b8));font-size:12px;line-height:1.5;white-space:nowrap;}.ds-workflow{max-width:72%;overflow:hidden;font-weight:500;text-overflow:ellipsis;}.ds-source-divider{flex-shrink:0;color:var(--faint, light-dark(#6c6c74, #a0a0aa));}.ds-source-name{min-width:0;overflow:hidden;text-overflow:ellipsis;}.ds-row-time{grid-column:2;grid-row:1;color:var(--muted, light-dark(#62626a, #b0b0b8));font-size:12px;font-variant-numeric:tabular-nums;line-height:1.5;white-space:nowrap;}.ds-row-title,.ds-row-preview{min-width:0;grid-column:1/-1;overflow-wrap:anywhere;}.ds-row-title{color:var(--ink, light-dark(#242427, #ededf0));font-size:15px;font-weight:500;line-height:1.55;}.ds-row.ds-unread .ds-row-title{font-weight:650;}.ds-row.ds-read .ds-row-title{color:var(--read, light-dark(#686870, #b0b0b8));}.ds-row[aria-current=\"true\"] .ds-row-title{color:var(--ink, light-dark(#242427, #ededf0));font-weight:600;}.ds-row-preview{display:-webkit-box;margin:0;overflow:hidden;color:var(--muted, light-dark(#62626a, #b0b0b8));font-size:13px;line-height:1.6;-webkit-box-orient:vertical;-webkit-line-clamp:2;}.ds-row:focus-visible{outline:2px solid var(--focus, light-dark(#2563eb, #a3bfff));outline-offset:-2px;}@media(hover:hover){.ds-row:hover{background:var(--hover, light-dark(#f0f0f2, #29292e));}.ds-row[aria-current=\"true\"]:hover{background:var(--selected, light-dark(#ebebee, #303035));}}@media(max-width:560px){.ds-row{padding-inline:18px 4px;}.ds-row.ds-unread::after{left:4px;}}@media(forced-colors:active){.ds-row[aria-current=\"true\"]{outline:2px solid Highlight;outline-offset:-2px;}.ds-row.ds-unread::after{background:CanvasText;}.ds-row:focus-visible{outline-color:Highlight;}}"
+      "description": "Square, content-sized rows distinguish current selection by fill and a 2px edge, unread by a dot and stronger title, and read by its text role. Titles clamp to three lines and previews to two; the full accessible title remains.",
+      "html": "<div class=\"ds-queue-article-list\"><button class=\"ds-queue-entry ds-queue-read\" type=\"button\" aria-current=\"true\" aria-label=\"已读：技术观察 / 软件札记，SQLite in production：一次写入队列的排障记录\"><span class=\"ds-queue-entry-source\"><span class=\"ds-queue-source-workflow\">技术观察</span><span class=\"ds-queue-source-divider\">/</span><span class=\"ds-queue-source-name\">软件札记</span></span><time class=\"ds-queue-entry-time\" datetime=\"2026-12-07T01:49:02Z\">4分钟前</time><span class=\"ds-queue-entry-title\">SQLite in production：一次写入队列的排障记录</span><span class=\"ds-queue-entry-excerpt\">AI 摘要 批处理减少锁竞争；观测延迟比盲目增加并发更有效。</span></button><button class=\"ds-queue-entry ds-queue-unread\" type=\"button\" aria-label=\"未读：山野摄影 / Field Notes，山脊上的第一束光 · Alpine light\"><span class=\"ds-queue-entry-source\"><span class=\"ds-queue-source-workflow\">山野摄影</span><span class=\"ds-queue-source-divider\">/</span><span class=\"ds-queue-source-name\">Field Notes</span></span><time class=\"ds-queue-entry-time\" datetime=\"2026-12-07T00:53:02Z\">1小时前</time><span class=\"ds-queue-entry-title\">山脊上的第一束光 · Alpine light</span><span class=\"ds-queue-entry-excerpt\">清晨五点，从山脚出发。这组照片记录了光线掠过山脊的过程。</span></button></div>",
+      "css": ".ds-queue-article-list{min-width: 0;}.ds-queue-entry:focus-visible{outline: 2px solid var(--focus, light-dark(#355cbb, #a3bfff)); outline-offset: -2px;}.ds-queue-article-list{border-top: 1px solid var(--line, light-dark(#e6e6e9, #303037));}.ds-queue-entry{position: relative; display: grid; width: 100%; min-width: 0; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px;\n  padding: 16px 12px 16px 20px; border: 0; border-bottom: 1px solid var(--line, light-dark(#e6e6e9, #303037)); border-radius: 0; background: transparent;\n  text-align: start; cursor: pointer;}.ds-queue-entry.ds-queue-unread::after{position: absolute; top: 49px; left: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--ink, light-dark(#202124, #e7e7ec)); content: \"\";}.ds-queue-entry[aria-current=\"true\"]{background: var(--selected, light-dark(#ededf0, #2c2c33));}.ds-queue-entry[aria-current=\"true\"]::before{position: absolute; top: 12px; bottom: 12px; left: 0; width: 2px; background: var(--ink, light-dark(#202124, #e7e7ec)); content: \"\";}.ds-queue-entry-source{display: flex; min-width: 0; grid-column: 1; align-items: center; gap: 6px; overflow: hidden; color: var(--muted, light-dark(#61616b, #acacb8)); font-size: var(--text-xs, .75rem); line-height: 1.5; white-space: nowrap;}.ds-queue-source-workflow{max-width: 72%; overflow: hidden; font-weight: 500; text-overflow: ellipsis;}.ds-queue-source-divider{flex-shrink: 0; color: var(--faint, light-dark(#6b6b75, #a0a0ad));}.ds-queue-source-name{min-width: 0; overflow: hidden; text-overflow: ellipsis;}.ds-queue-entry-time{grid-column: 2; grid-row: 1; color: var(--muted, light-dark(#61616b, #acacb8)); font-size: var(--text-xs, .75rem); font-variant-numeric: tabular-nums; line-height: 1.5; white-space: nowrap;}.ds-queue-entry-title,.ds-queue-entry-excerpt{min-width: 0; grid-column: 1 / -1; overflow-wrap: anywhere;}.ds-queue-entry-title{display: -webkit-box; overflow: hidden; color: var(--ink, light-dark(#202124, #e7e7ec)); font-size: var(--text-list, 1rem); font-weight: 500; line-height: 1.5; -webkit-box-orient: vertical; -webkit-line-clamp: 3;}.ds-queue-entry.ds-queue-unread .ds-queue-entry-title{font-weight: 600;}.ds-queue-entry.ds-queue-read .ds-queue-entry-title{color: var(--read, light-dark(#696973, #acacb8));}.ds-queue-entry[aria-current=\"true\"] .ds-queue-entry-title{color: var(--ink, light-dark(#202124, #e7e7ec)); font-weight: 600;}.ds-queue-entry-excerpt{display: -webkit-box; margin: 0; overflow: hidden; color: var(--muted, light-dark(#61616b, #acacb8)); font-size: var(--text-sm, .8125rem); line-height: 1.6; -webkit-box-orient: vertical; -webkit-line-clamp: 2;}.ds-queue-entry:active{background: var(--selected, light-dark(#ededf0, #2c2c33));}@media (hover: hover) and (pointer: fine){.ds-queue-entry:hover{background: var(--hover, light-dark(#f1f1f4, #25252b));}.ds-queue-entry[aria-current=\"true\"]:hover{background: var(--selected, light-dark(#ededf0, #2c2c33));}}@media (max-width: 560px){.ds-queue-entry{padding-inline: 18px 4px;}.ds-queue-entry.ds-queue-unread::after{left: 4px;}}@media (forced-colors: active){.ds-queue-entry[aria-current=\"true\"]{outline: 2px solid Highlight; outline-offset: -2px;}.ds-queue-entry.ds-queue-unread::after{background: CanvasText;}}.ds-queue-article-list{font-family:var(--font-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", \"Noto Sans\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", \"Noto Sans SC\", \"WenQuanYi Zen Hei\", sans-serif);color-scheme:light dark;max-width:360px;background:var(--queue, light-dark(#fcfcfc, #1b1b1e));}.ds-queue-entry{box-sizing:border-box;font:inherit;}@media(forced-colors:active){.ds-queue-entry:focus-visible{outline-color:Highlight;}}"
     },
     {
-      "name": "Flat reading surface and artifact blocks",
+      "name": "Article paper and artifact blocks",
       "kind": "custom",
       "refersTo": "reading-surface",
-      "description": "Existing fixture content demonstrates lead summary, lead translation, then original. Blocks keep emitted source order, labels, and separators.",
-      "html": "<article class=\"ds-reading\"><div class=\"ds-reading-meta\"><span class=\"ds-reading-source\">技术观察 / 软件札记</span><time datetime=\"2026-12-07T01:49:02Z\">2026年12月7日 01:49:02</time></div><h1 tabindex=\"-1\">SQLite in production：一次写入队列的排障记录</h1><div class=\"ds-prose\"><p><strong>AI 摘要</strong></p><p>批处理减少锁竞争；观测延迟比盲目增加并发更有效。</p><hr><p><strong>AI 翻译</strong></p><p>在生产环境中使用 SQLite</p><p>本次排障从写入队列开始。</p><hr><p><strong>原文</strong></p><h2>写入队列与背压</h2><p>先测量，再决定并发度。</p></div></article>",
-      "css": ".ds-reading{color-scheme:light dark;font-family:var(--font-ui,-apple-system, BlinkMacSystemFont, \"Segoe UI\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif);}.ds-reading{max-width:808px;margin:0 auto;padding:0 0 64px;background:var(--paper, light-dark(#fff, #1e1e21));color:var(--ink, light-dark(#242427, #ededf0));}.ds-reading-meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;margin-bottom:16px;color:var(--muted, light-dark(#62626a, #b0b0b8));font-size:12px;line-height:1.7;}.ds-reading-source{min-width:0;overflow-wrap:anywhere;font-weight:500;}.ds-reading-meta time{font-variant-numeric:tabular-nums;}.ds-reading-meta time:not(:empty)::before{margin-right:12px;color:var(--faint, light-dark(#6c6c74, #a0a0aa));content:\"/\";}.ds-reading>h1{margin:0 0 32px;font-size:clamp(1.625rem,2.3vw,2rem);font-weight:650;letter-spacing:-.025em;line-height:1.4;text-wrap:balance;overflow-wrap:anywhere;}.ds-prose{max-width:75ch;font-size:17px;line-height:1.9;overflow-wrap:anywhere;}.ds-prose>:first-child{margin-top:0;}.ds-prose p{margin:0 0 1.15em;text-wrap:pretty;}.ds-prose strong{font-weight:650;}.ds-prose hr{height:1px;margin:1.75em 0;border:0;background:var(--line, light-dark(#e4e4e7, #323237));}.ds-prose h2{margin:1.8em 0 .65em;font-size:1.3em;font-weight:650;letter-spacing:-.02em;line-height:1.45;text-wrap:balance;}.ds-prose a[href]{color:var(--ink, light-dark(#242427, #ededf0));text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px;}.ds-reading>h1:focus-visible{outline:2px solid var(--focus, light-dark(#2563eb, #a3bfff));outline-offset:2px;}.ds-prose a:focus-visible{outline:2px solid var(--focus, light-dark(#2563eb, #a3bfff));outline-offset:2px;}@media(min-width:1024px){.ds-reading{max-width:704px;}.ds-prose{font-size:18px;}}@media(max-width:560px){.ds-reading-meta{gap:4px 10px;}}@media(prefers-color-scheme:dark){.ds-prose{line-height:1.95;letter-spacing:.005em;}}"
+      "description": "A continuous paper surface puts share beside provenance, then the title and bilingual prose. This sample shows one emitted artifact order; production preserves each source’s order. The 17/18px body keeps the same 1.85 leading and min(72ch,40em) measure in both themes.",
+      "html": "<article class=\"ds-article-reading-paper\"><div class=\"ds-article-reading-meta\"><span class=\"ds-article-reading-source\">技术观察 / 软件札记</span><time datetime=\"2026-12-07T01:49:02Z\">2026年12月7日 01:49:02</time><button class=\"ds-article-icon-button ds-article-share-button\" type=\"button\"><svg viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path d=\"M10 12V2.5m-3.5 3.5L10 2.5 13.5 6M6 8H4.5v9h11V8H14\"/></svg><span>分享</span></button></div><div class=\"ds-article-article-heading\"><h1 tabindex=\"-1\">SQLite in production：一次写入队列的排障记录</h1></div><div class=\"ds-article-prose\"><p><strong>AI 摘要</strong></p><p>批处理减少锁竞争；观测延迟比盲目增加并发更有效。</p><hr><p><strong>原文</strong></p><h2>写入队列与背压</h2><p>先测量，再决定并发度。Read the queue, preserve the context, and follow <a href=\"#ds-original-source\">the source notes</a>.</p><pre><code>queue_depth = pending_items</code></pre><hr><p><strong>AI 翻译</strong></p><p>Read the queue before changing concurrency.</p></div></article>",
+      "css": ".ds-article-icon-button{display: inline-flex; min-width: 44px; min-height: 44px; align-items: center; justify-content: center; gap: 6px;\n  padding: 8px 12px; border: 1px solid transparent; border-radius: var(--radius-control, 6px); background: transparent; cursor: pointer;\n  font-size: var(--text-sm, .8125rem); font-weight: 500; line-height: 1.5; text-decoration: none;\n  transition: transform var(--duration-press, 160ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));}.ds-article-icon-button{flex-shrink: 0; border-color: var(--line-strong, light-dark(#cdcdd3, #494952));}.ds-article-icon-button svg{width: 16px; height: 16px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.6;}.ds-article-reading-paper{max-width: 808px; margin: 0 auto; padding: 0 0 var(--space-64, 64px);}.ds-article-reading-meta{display: flex; flex-wrap: wrap; min-height: 44px; align-items: center; gap: 4px 12px; margin-bottom: var(--space-16, 16px); color: var(--muted, light-dark(#61616b, #acacb8)); font-size: var(--text-sm, .8125rem); line-height: 1.6;}.ds-article-reading-source{min-width: 0; overflow-wrap: anywhere; font-weight: 500;}.ds-article-reading-meta time{font-variant-numeric: tabular-nums;}.ds-article-reading-meta time:not(:empty)::before{margin-right: 12px; color: var(--faint, light-dark(#6b6b75, #a0a0ad)); content: \"/\";}.ds-article-article-heading{margin-bottom: var(--space-32, 32px);}.ds-article-article-heading h1{min-width: 0; flex: 1; margin: 0; font-size: var(--text-title, clamp(1.75rem, 2.4vw, 2.125rem)); font-weight: 650; letter-spacing: -.02em; line-height: 1.35; text-wrap: balance; overflow-wrap: anywhere;}.ds-article-share-button{margin-inline-start: auto; color: var(--muted, light-dark(#61616b, #acacb8));}.ds-article-share-button:disabled{opacity: .5; cursor: default;}.ds-article-prose{max-width: var(--reading-measure, min(72ch, 40em)); color: var(--prose, light-dark(#303037, #d5d5dd)); font-size: var(--text-body, 1.0625rem); line-height: var(--leading-body, 1.85); overflow-wrap: anywhere;}.ds-article-prose > :first-child{margin-top: 0;}.ds-article-prose p{margin: 0 0 1.2em; text-wrap: pretty;}.ds-article-prose strong{font-weight: 650;}.ds-article-prose h1,.ds-article-prose h2,.ds-article-prose h3,.ds-article-prose h4,.ds-article-prose h5,.ds-article-prose h6{margin: 1.8em 0 .65em; font-weight: 650; letter-spacing: -.02em; line-height: 1.45; text-wrap: balance;}.ds-article-prose h1{font-size: 1.5em;}.ds-article-prose h2{font-size: 1.3em;}.ds-article-prose h3{font-size: 1.15em;}.ds-article-prose h4,.ds-article-prose h5,.ds-article-prose h6{font-size: 1em;}.ds-article-prose a[href]{color: var(--ink, light-dark(#202124, #e7e7ec)); text-decoration-thickness: 1px; text-underline-offset: 4px;}.ds-article-prose blockquote{margin: 1.5em 0; padding: .1em 0 .1em 1em; border-inline-start: 2px solid var(--line-strong, light-dark(#cdcdd3, #494952)); color: var(--muted, light-dark(#61616b, #acacb8));}.ds-article-prose blockquote > :last-child{margin-bottom: 0;}.ds-article-prose ul,.ds-article-prose ol{margin: 0 0 1.3em; padding-inline-start: 1.5em;}.ds-article-prose li{padding-inline-start: .2em;}.ds-article-prose li + li{margin-top: .35em;}.ds-article-prose code{padding: .15em .3em; border-radius: 3px; background: var(--hover, light-dark(#f1f1f4, #25252b)); font-family: var(--font-code, ui-monospace, SFMono-Regular, Consolas, \"Liberation Mono\", monospace); font-size: .85em;}.ds-article-prose pre{max-width: 100%; overflow: auto; margin: 1.5em 0; padding: 16px; border: 1px solid var(--line, light-dark(#e6e6e9, #303037)); border-radius: var(--radius-control, 6px); background: var(--page, light-dark(#f6f6f7, #151517)); font-size: var(--text-sm, .8125rem); line-height: 1.7; scrollbar-color: var(--line-strong, light-dark(#cdcdd3, #494952)) transparent;}.ds-article-prose pre code{padding: 0; background: transparent; font-size: inherit;}.ds-article-prose img,.ds-article-prose video{display: block; max-width: 100%; height: auto; margin: 1.5em auto; border-radius: var(--radius-media, 4px);}.ds-article-prose img.ds-article-image-preview{cursor: zoom-in;}.ds-article-prose figure{margin: 1.5em 0;}.ds-article-prose figure img{margin: 0 auto;}.ds-article-prose figcaption{margin-top: 10px; color: var(--muted, light-dark(#61616b, #acacb8)); font-size: var(--text-sm, .8125rem); line-height: 1.6; text-align: center;}.ds-article-prose table{display: block; max-width: 100%; overflow: auto; border-collapse: collapse; font-size: var(--text-md, .875rem); line-height: 1.6; scrollbar-color: var(--line-strong, light-dark(#cdcdd3, #494952)) transparent;}.ds-article-prose th,.ds-article-prose td{min-width: 100px; padding: 8px 12px; border: 1px solid var(--line-strong, light-dark(#cdcdd3, #494952)); text-align: start;}.ds-article-prose th{background: var(--page, light-dark(#f6f6f7, #151517)); font-weight: 600;}.ds-article-prose hr{height: 1px; margin: 1.75em 0; border: 0; background: var(--line, light-dark(#e6e6e9, #303037));}.ds-article-prose video,.ds-article-prose iframe{max-width: 100%;}.ds-article-prose iframe{display: none;}.ds-article-icon-button:enabled:active:not(:focus-visible){transform: scale(.97);}.ds-article-icon-button:focus-visible{transition: none;}@media (hover: hover) and (pointer: fine){.ds-article-icon-button:enabled:hover{background: var(--hover, light-dark(#f1f1f4, #25252b)); color: var(--ink, light-dark(#202124, #e7e7ec));}}@media (max-width: 560px){.ds-article-reading-meta{display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-12, 12px);}.ds-article-reading-source{grid-column: 1; grid-row: 1;}.ds-article-reading-meta time{grid-column: 1; grid-row: 2;}.ds-article-reading-meta time:not(:empty)::before{content: none;}.ds-article-share-button{grid-column: 2; grid-row: 1 / 3;}.ds-article-article-heading{margin-bottom: var(--space-24, 24px);}}@media (min-width: 768px){.ds-article-reading-paper{max-width: 704px;}}@media (prefers-reduced-motion: reduce){.ds-article-icon-button{transition: none; transform: none !important;}}.ds-article-reading-paper{font-family:var(--font-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", \"Noto Sans\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", \"Noto Sans SC\", \"WenQuanYi Zen Hei\", sans-serif);color-scheme:light dark;background:var(--paper, light-dark(#ffffff, #1b1b1e));color:var(--ink, light-dark(#202124, #e7e7ec));}.ds-article-reading-paper :focus-visible{outline:2px solid var(--focus, light-dark(#355cbb, #a3bfff));outline-offset:2px;}.ds-article-icon-button{box-sizing:border-box;font-family:inherit;}@media(min-width:768px){.ds-article-prose{font-size:var(--text-body,1.125rem);}}@media(forced-colors:active){.ds-article-reading-paper :focus-visible{outline-color:Highlight;}}"
     },
     {
-      "name": "Inline feed status",
+      "name": "Image viewer",
       "kind": "custom",
-      "description": "An existing feed notice remains plain wrapping text with a top rule.",
-      "html": "<p class=\"ds-status\" role=\"status\">正在刷新，已显示的文章可以继续阅读。</p>",
-      "css": ".ds-status{color-scheme:light dark;font-family:var(--font-ui,-apple-system, BlinkMacSystemFont, \"Segoe UI\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif);}.ds-status{margin:0;padding:16px 8px;border-top:1px solid var(--line, light-dark(#e4e4e7, #323237));color:var(--muted, light-dark(#62626a, #b0b0b8));font-size:13px;line-height:1.7;overflow-wrap:anywhere;}"
+      "description": "The native viewer keeps a dedicated dark palette, 44px controls, count, caption and loading/error text. This loading specimen is constrained to the panel; production uses a full-screen modal with aspect-ratio-preserving media, focus trapping and restoration. Pointer entry animates only the image stage; keyboard open/close is immediate.",
+      "html": "<dialog class=\"ds-viewer-image-lightbox\" open aria-label=\"图片查看器\"><div class=\"ds-viewer-lightbox-toolbar\"><span aria-live=\"polite\" aria-atomic=\"true\">1 / 3</span><button class=\"ds-viewer-lightbox-button\" type=\"button\" aria-label=\"关闭大图\"><svg viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path d=\"m5 5 10 10M15 5 5 15\"/></svg></button></div><div class=\"ds-viewer-lightbox-stage\"><p role=\"status\">正在载入图片…</p></div><div class=\"ds-viewer-lightbox-footer\"><p class=\"ds-viewer-lightbox-caption\">山脊上的第一束光</p><div class=\"ds-viewer-lightbox-navigation\" role=\"group\" aria-label=\"切换图片\"><button class=\"ds-viewer-lightbox-button\" type=\"button\" aria-keyshortcuts=\"ArrowLeft\"><svg viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path d=\"m12 4-6 6 6 6\"/></svg>上一张</button><button class=\"ds-viewer-lightbox-button\" type=\"button\" aria-keyshortcuts=\"ArrowRight\">下一张<svg viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path d=\"m8 4 6 6-6 6\"/></svg></button></div></div></dialog>",
+      "css": ".ds-viewer-image-lightbox{position: fixed; inset: 0; width: 100%; max-width: none; height: 100%; height: 100dvh; max-height: none;\n  margin: 0; padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));\n  border: 0; background: var(--viewer, #151517); color: var(--viewer-ink, #e7e7ec); overscroll-behavior: contain;}.ds-viewer-image-lightbox[open]{display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: var(--space-12, 12px);}.ds-viewer-image-lightbox::backdrop{background: var(--viewer, #151517);}.ds-viewer-lightbox-toolbar{display: flex; align-items: center; justify-content: space-between; gap: var(--space-16, 16px); font-size: var(--text-md, .875rem); font-variant-numeric: tabular-nums;}.ds-viewer-lightbox-button{display: inline-flex; min-width: 44px; min-height: 44px; align-items: center; justify-content: center; gap: var(--space-8, 8px);\n  padding: 8px 12px; border: 1px solid var(--viewer-line, #494952); border-radius: var(--radius-control, 6px); background: var(--viewer-control, #25252b); color: var(--viewer-ink, #e7e7ec);\n  font-size: var(--text-md, .875rem); line-height: 1.5; cursor: pointer;\n  transition: transform var(--duration-press, 160ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));}.ds-viewer-lightbox-button svg{width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;}.ds-viewer-lightbox-button:focus-visible{outline-color: var(--viewer-focus, #a3bfff);}.ds-viewer-lightbox-stage{display: flex; min-width: 0; min-height: 0; align-items: center; justify-content: center;}.ds-viewer-lightbox-stage img{display: block; max-width: 100%; max-height: 100%; object-fit: contain;}.ds-viewer-lightbox-stage p{max-width: 40ch; color: var(--viewer-muted, #acacb8); font-size: var(--text-md, .875rem); line-height: 1.7; text-align: center;}.ds-viewer-lightbox-footer{display: grid; justify-items: center; gap: var(--space-12, 12px);}.ds-viewer-lightbox-caption{max-width: 75ch; max-height: 4.5em; overflow: auto; margin: 0; color: var(--viewer-muted, #acacb8); font-size: var(--text-md, .875rem); line-height: 1.5; text-align: center; overflow-wrap: anywhere;}.ds-viewer-lightbox-caption:empty{display: none;}.ds-viewer-lightbox-navigation{display: flex; gap: var(--space-12, 12px);}.ds-viewer-lightbox-button:active:not(:focus-visible){transform: scale(.97);}.ds-viewer-lightbox-button:focus-visible{transition: none;}@media (hover: hover) and (pointer: fine){.ds-viewer-lightbox-button:hover{background: var(--viewer-hover, #303037);}}@media (prefers-reduced-motion: reduce){.ds-viewer-lightbox-button{transition: none; transform: none !important;}}.ds-viewer-image-lightbox{font-family:var(--font-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", \"Noto Sans\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", \"Noto Sans SC\", \"WenQuanYi Zen Hei\", sans-serif);color-scheme:light dark;position:relative;inset:auto;box-sizing:border-box;width:min(100%,480px);height:360px;}.ds-viewer-lightbox-button{box-sizing:border-box;font-family:inherit;}.ds-viewer-lightbox-button:focus-visible{outline:2px solid var(--viewer-focus, #a3bfff);outline-offset:2px;}@media(forced-colors:active){.ds-viewer-lightbox-button:focus-visible{outline-color:Highlight;}}"
     },
     {
-      "name": "Desktop detail placeholder",
+      "name": "Polite status toast",
       "kind": "custom",
-      "description": "Existing desktop guidance uses centered text and space before an article is selected.",
-      "html": "<section class=\"ds-detail-empty\" aria-label=\"文章阅读区\"><h2>选择一篇文章</h2><p>从左侧列表打开文章，在这里接着读。</p></section>",
-      "css": ".ds-detail-empty{color-scheme:light dark;font-family:var(--font-ui,-apple-system, BlinkMacSystemFont, \"Segoe UI\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif);}.ds-detail-empty{display:flex;min-width:0;flex-direction:column;align-items:center;justify-content:center;padding:32px;color:var(--muted, light-dark(#62626a, #b0b0b8));text-align:center;}.ds-detail-empty h2{margin:0;color:var(--ink, light-dark(#242427, #ededf0));font-size:18px;font-weight:600;}.ds-detail-empty p{margin:10px 0 0;font-size:14px;line-height:1.7;}"
+      "description": "A neutral bordered live region announces copy outcomes and workflow-wide read completion. Production fixes it above the safe-area edge for five seconds and replaces prior feedback immediately; the static specimen positions it within the panel.",
+      "html": "<div class=\"ds-toast-specimen\"><div class=\"ds-toast-share-toast\" role=\"status\" aria-live=\"polite\" aria-atomic=\"true\">已将此工作流全部标为已读</div></div>",
+      "css": ".ds-toast-share-toast{position: fixed; z-index: 6; bottom: max(24px, env(safe-area-inset-bottom)); left: 50%; width: max-content; max-width: calc(100% - 40px); padding: 12px 16px; border: 1px solid var(--line-strong, light-dark(#cdcdd3, #494952)); border-radius: var(--radius-control, 6px); background: var(--paper, light-dark(#ffffff, #1b1b1e)); color: var(--ink, light-dark(#202124, #e7e7ec)); font-size: var(--text-sm, .8125rem); line-height: 1.7; overflow-wrap: anywhere; transform: translateX(-50%);}.ds-toast-specimen{font-family:var(--font-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", \"Noto Sans\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", \"Noto Sans SC\", \"WenQuanYi Zen Hei\", sans-serif);color-scheme:light dark;position:relative;min-height:120px;background:var(--page, light-dark(#f6f6f7, #151517));}.ds-toast-share-toast{position:absolute;box-sizing:border-box;}"
     }
   ],
   "narrative": {
-    "northStar": "A flat reading workspace",
-    "overview": "RSS Pipeline's reader is quiet, modern, and precise in the gray character of Linear/Vercel. Neutral surfaces, a shared local sans face, and restrained rules make the reading queue easy to scan while the article receives the widest, clearest surface. The visual system supports frequent personal reading on phone and desktop.\n\nType, alignment, spacing, and explicit state markers supply hierarchy. Sticky bars are opaque, list rows are flat, and the article sits directly on the reading surface. This document describes `/reader`; the admin's existing gray character is a visual reference rather than a claim that every admin component shares these exact tokens.",
+    "northStar": "A quiet reading workspace",
+    "overview": "The owner scans a queue at a desk and reads longer articles on a phone, in daylight and in dim rooms. A flat gray interface supports both scenes through the system color scheme. Typography, provenance and state do the work; the article receives the clearest surface. The existing three-column desktop and single-pane phone architecture is fixed.\n\nThis is the normative `/reader` system. The admin supplies the quiet Linear/Vercel character; these values do not restyle its forms. Machine-readable primitives above map to reader.css. CSS custom properties are the implementation source; the sidecar carries motion and responsive metadata.",
     "keyCharacteristics": [
-      "Neutral surfaces and strong text roles in both system themes.",
-      "Local sans typography for interface and prose; local monospace for code.",
-      "A square queue with separate unread and current-item markers.",
-      "Opaque bars, fine dividers, and a reading surface without a card frame.",
-      "Static HTML, CSS, and browser JavaScript with no added visual resources."
+      "A pale navigation rail, flat queue rows and a continuous reading surface.",
+      "Local sans typography with explicit Chinese fallback; monospace only for code.",
+      "Read, unread and current states that remain distinct without relying on color.",
+      "Brief feedback for deliberate actions; immediate repeated and keyboard navigation.",
+      "No gradients, glass, decorative imagery, nested cards or remote fonts."
     ],
     "rules": [
       {
         "name": "The State Has Structure Rule",
-        "body": "Selection combines a neutral fill with a narrow edge; unread combines a dot with title weight. Keep these structural signals alongside color.",
+        "body": "Unread combines a dot and stronger title weight. Current combines flat fill and a straight inset edge; rows remain square. Read titles keep contrast and regain ink when current. Counts use tabular figures. Do not fade read prose or unread metadata.",
         "section": "colors"
       },
       {
         "name": "The Reading Measure Rule",
-        "body": "Keep article prose comfortable before increasing density: its maximum is 75ch within the available reading width. The smaller metadata, preview, list-title, and key-hint roles are scoped exceptions, not a body-text scale for new reading content.",
+        "body": "Prose is capped at `min(72ch, 40em)` within the 704px article column. At 18px that is at most about 39 full-width Chinese glyphs per line, and at most 72 zero-glyph Latin advances. `ch` is not a promise of an exact character count. Never justify mixed-language prose or use blanket `word-break: break-all`. Long identifiers and links wrap with `overflow-wrap:anywhere`; tables/code scroll locally. Paragraphs have 1.2em after; lists 1.3em; section rules 1.75em. Figures keep intrinsic dimensions and a 13px caption. Dark mode changes color, not the reading position or text geometry.",
         "section": "typography"
       },
       {
         "name": "The Opaque Surface Rule",
-        "body": "Sticky controls retain the paper role while content scrolls beneath them; depth does not depend on transparency or shadow.",
+        "body": "Sticky controls keep an opaque paper background. Their rules separate scrolling content without a floating card frame. Never animate grid widths or heights.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Immediate Navigation Rule",
+        "body": "Repeated navigation must never wait for motion. Keyboard input is the no-motion path, including image open/close. `prefers-reduced-motion:reduce` removes movement and spinner rotation; modal/pane updates are immediate and text, focus, busy state and toast content remain. Pointer hover feedback is static and gated by `(hover:hover) and (pointer:fine)`; touch uses press feedback.",
         "section": "elevation"
       }
     ],
     "dos": [
-      "**Do** use the neutral role pairs and let the system scheme choose the theme.",
-      "**Do** retain 44px minimum control targets and visible inset focus inside scrolling regions.",
-      "**Do** give reading content one surface, comfortable prose, and the available phone width.",
-      "**Do** preserve separate unread/current markers, source labels, artifact blocks, and emitted content order.",
-      "**Do** use local fonts, inline SVG/CSS geometry, and existing feed media."
+      "**Do** let type, space and provenance express the reading hierarchy.",
+      "**Do** keep all theme roles, typography, motion and hit targets consistent with these tokens.",
+      "**Do** preserve scroll, read state, sharing, favicon, history, keyboard shortcuts and emitted artifact order.",
+      "**Do** verify 1440px and 390px in both themes, plus intermediate widths and text enlargement.",
+      "**Do** keep fonts, scripts, icons and fixture verification local."
     ],
     "donts": [
-      "**Don't** introduce gradients, glassmorphism, translucent sticky bars, shadows, or nested decorative cards.",
-      "**Don't** tint workflow or AI panels or use gray text on colored backgrounds.",
-      "**Don't** load outside fonts, decorative images, a UI framework, or new runtime dependencies for visual styling.",
-      "**Don't** apply compact queue metadata sizes to article prose or invent a display font.",
-      "**Don't** change filtering, read state, history, keyboard navigation, or artifact ordering as a styling choice."
+      "**Don't** add gradients, glass, decorative AI treatments, shadows or nested cards.",
+      "**Don't** shrink reading prose to queue metadata size or dim already-read article bodies.",
+      "**Don't** animate keyboard navigation, layout dimensions or theme changes.",
+      "**Don't** change the fixed desktop/mobile information architecture as visual polish.",
+      "**Don't** commit evidence, reports, screenshots, production configuration or secrets."
     ]
   }
 }

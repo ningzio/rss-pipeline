@@ -4,23 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#ffffff">
-  <meta name="theme-color" content="#1e1e21" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#1b1b1e" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="RSS 阅读">
   <meta name="description" content="阅读 RSS Pipeline 发布的文章。">
   <title>阅读 · RSS Pipeline</title>
-  <link rel="manifest" href="/reader/manifest.webmanifest?v=20261207.7">
-  <link rel="apple-touch-icon" href="/reader/assets/icon-180.png?v=20261207.7">
-  <link rel="icon" href="/reader/assets/icon.svg?v=20261207.7" type="image/svg+xml">
-  <link rel="stylesheet" href="/reader/assets/reader.css?v=20261207.7">
-  <script type="module" src="/reader/assets/reader.js?v=20261207.7"></script>
+  <link rel="manifest" href="/reader/manifest.webmanifest?v=20261207.8">
+  <link rel="apple-touch-icon" href="/reader/assets/icon-180.png?v=20261207.8">
+  <link rel="icon" href="/reader/assets/icon.svg?v=20261207.8" type="image/svg+xml">
+  <link rel="stylesheet" href="/reader/assets/reader.css?v=20261207.8">
+  <script type="module" src="/reader/assets/reader.js?v=20261207.8"></script>
 </head>
 <body>
   <div class="app-shell">
     <header class="site-header">
       <a class="brand" href="/reader" aria-label="RSS 阅读首页">
-        <img class="brand-icon" src="/reader/assets/icon.svg?v=20261207.7" width="26" height="26" alt="" aria-hidden="true">
+        <img class="brand-icon" src="/reader/assets/icon.svg?v=20261207.8" width="26" height="26" alt="" aria-hidden="true">
         <span class="brand-name">RSS 阅读</span>
       </a>
       <div class="header-tools">
@@ -50,7 +50,7 @@
             <h2 id="list-title">全部文章</h2>
             <span id="unread-summary" class="unread-summary"></span>
           </div>
-          <button id="mark-workflow-read" class="text-button" type="button" hidden>将此工作流全部标为已读</button>
+          <button id="mark-workflow-read" class="text-button" type="button" hidden>全部标为已读</button>
         </div>
 
         <p id="feed-status" class="feed-status" role="status" hidden></p>
@@ -87,13 +87,13 @@
           <div class="reading-meta">
             <span id="article-source" class="reading-source"></span>
             <time id="article-date"></time>
-          </div>
-          <div class="article-heading">
-            <h1 id="article-title" tabindex="-1"></h1>
             <button id="share-article" class="icon-button share-button" type="button" hidden>
               <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 12V2.5m-3.5 3.5L10 2.5 13.5 6M6 8H4.5v9h11V8H14"/></svg>
               <span>分享</span>
             </button>
+          </div>
+          <div class="article-heading">
+            <h1 id="article-title" tabindex="-1"></h1>
           </div>
           <div id="article-content" class="prose"></div>
           <p id="article-body-empty" class="body-empty" hidden></p>

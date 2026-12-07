@@ -15,6 +15,7 @@ const LARGE_IMAGE_ATTRIBUTES = ["data-large-file", "data-large-src", "data-large
 
 const $ = (id) => document.getElementById(id);
 const desktop = window.matchMedia("(min-width: 768px)");
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const state = {
   feeds: [],
   entries: [],
@@ -28,6 +29,17 @@ const state = {
   listScrollY: 0,
 };
 const lightbox = { images: [], index: 0, trigger: null, fallback: false };
+let lightboxAnimation;
+
+function animateFeedback(element, frames, durationToken) {
+  for (const animation of element.getAnimations()) animation.cancel();
+  if (reducedMotion.matches) return null;
+  const style = getComputedStyle(element);
+  return element.animate(frames, {
+    duration: parseFloat(style.getPropertyValue(durationToken)),
+    easing: style.getPropertyValue("--ease-out").trim(),
+  });
+}
 
 function readKey(entry) {
   const identity = entry.guid || entry.link || entry.title + ":" + (entry.published || "");
@@ -277,7 +289,9 @@ function showLightboxImage(index) {
   image.src = item.src;
 }
 
-function openLightbox(image) {
+function openLightbox(image, animate = false) {
+  lightboxAnimation?.cancel();
+  lightbox.closing = false;
   lightbox.images = Array.from($("article-content").querySelectorAll("img.image-preview"), (image) => ({
     image,
     src: imageFileURL(image.closest("a[href]")?.href) || image.dataset.readerFullSrc,
@@ -288,10 +302,29 @@ function openLightbox(image) {
   showLightboxImage(index);
   document.documentElement.classList.add("image-lightbox-open");
   $("image-lightbox").showModal();
+  if (animate) lightboxAnimation = animateFeedback($("lightbox-stage"), [
+    { opacity: .5, transform: "scale(.985)" }, { opacity: 1, transform: "scale(1)" },
+  ], "--duration-modal-in");
 }
 
-function closeLightbox() {
+function closeLightbox(animate = false) {
   if (!$("image-lightbox").open) return;
+  if (animate && lightbox.closing) return;
+  lightboxAnimation?.cancel();
+  lightbox.closing = false;
+  if (animate) {
+    const animation = animateFeedback($("image-lightbox"), [
+      { opacity: 1 }, { opacity: 0 },
+    ], "--duration-modal-out");
+    if (animation) {
+      lightbox.closing = true;
+      lightboxAnimation = animation;
+      animation.finished.then(() => {
+        if (lightboxAnimation === animation) closeLightbox();
+      }).catch(() => {});
+      return;
+    }
+  }
   $("image-lightbox").close();
   document.documentElement.classList.remove("image-lightbox-open");
   $("lightbox-image").removeAttribute("src");
@@ -411,6 +444,7 @@ function renderTimeline() {
   $("list-title").textContent = active ? active.title : "全部文章";
   $("unread-summary").textContent = state.loading && !state.entries.length ? "正在读取" : unread + " 篇未读";
   $("mark-workflow-read").hidden = !active || unread === 0;
+  if (active) $("mark-workflow-read").setAttribute("aria-label", "将" + active.title + "全部标为已读");
   const list = $("article-list");
   const focusedKey = document.activeElement?.closest("[data-entry]")?.dataset.entry;
   const scrollTop = $("timeline-scroll").scrollTop;
@@ -514,11 +548,13 @@ function renderEntry(entry) {
 
 let shareToastTimer;
 
-function showShareToast(message) {
+function showShareToast(message, animate = false) {
   const toast = $("share-toast");
   clearTimeout(shareToastTimer);
+  for (const animation of toast.getAnimations()) animation.cancel();
   toast.textContent = message;
   toast.hidden = false;
+  if (animate) animateFeedback(toast, [{ opacity: 0 }, { opacity: 1 }], "--duration-feedback");
   shareToastTimer = setTimeout(() => { toast.hidden = true; }, 5000);
 }
 
@@ -546,7 +582,7 @@ async function copyOriginalLink(url) {
   }
 }
 
-async function shareArticle() {
+async function shareArticle(event) {
   // Capture the current article before awaiting the system share sheet.
   const entry = state.activeArticle;
   const button = $("share-article");
@@ -563,9 +599,9 @@ async function shareArticle() {
     }
     try {
       await copyOriginalLink(entry.link);
-      showShareToast("链接已复制，可粘贴到 Karakeep");
+      showShareToast("链接已复制，可粘贴到 Karakeep", event.detail > 0);
     } catch {
-      showShareToast("复制失败，请从「看原文」复制链接");
+      showShareToast("复制失败，请从「看原文」复制链接", event.detail > 0);
     }
   } finally {
     button.disabled = false;
@@ -674,13 +710,16 @@ function showUnavailableArticle() {
   }
 }
 
-function openEntry(entry) {
+function openEntry(entry, animate = false) {
   const reading = Boolean(state.activeArticle);
   if (!reading && !desktop.matches) state.listScrollY = window.scrollY;
   const method = desktop.matches || reading ? "replaceState" : "pushState";
   const readerBack = reading ? Boolean(window.history.state?.readerBack) : !desktop.matches;
   window.history[method]({ entry: entry.key, readerBack }, "", "#entry=" + encodeURIComponent(entry.key));
   showArticle(entry);
+  if (animate && !reading && !desktop.matches) animateFeedback($("article-view").querySelector(".reading-paper"), [
+    { opacity: .7, transform: "translateY(6px)" }, { opacity: 1, transform: "translateY(0)" },
+  ], "--duration-pane");
 }
 
 async function fetchReader(url) {
@@ -767,13 +806,14 @@ $("article-list").addEventListener("click", (event) => {
   const row = event.target.closest("[data-entry]");
   if (!row) return;
   const entry = state.entries.find((candidate) => candidate.key === row.dataset.entry);
-  if (entry) openEntry(entry);
+  if (entry) openEntry(entry, event.detail > 0);
 });
 
-$("mark-workflow-read").addEventListener("click", () => {
+$("mark-workflow-read").addEventListener("click", (event) => {
   if (state.activeFeed === "*") return;
   for (const entry of state.entries) if (entry.workflowId === state.activeFeed) markRead(entry);
   updateReadState();
+  showShareToast("已将此工作流全部标为已读", event.detail > 0);
 });
 
 $("back-to-list").addEventListener("click", () => {
@@ -791,7 +831,7 @@ $("article-content").addEventListener("click", (event) => {
     || event.target.closest("a[href]")?.querySelector("img.image-preview");
   if (!image || event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   event.preventDefault();
-  openLightbox(image);
+  openLightbox(image, event.detail > 0);
 });
 $("article-content").addEventListener("keydown", (event) => {
   if (!event.target.matches("img.image-preview") || !["Enter", " "].includes(event.key)
@@ -799,13 +839,13 @@ $("article-content").addEventListener("keydown", (event) => {
   event.preventDefault();
   openLightbox(event.target);
 });
-$("lightbox-close").addEventListener("click", closeLightbox);
+$("lightbox-close").addEventListener("click", (event) => closeLightbox(event.detail > 0));
 $("image-lightbox").addEventListener("cancel", (event) => {
   event.preventDefault();
   closeLightbox();
 });
 $("image-lightbox").addEventListener("click", (event) => {
-  if (!event.target.closest("button, #lightbox-image, #lightbox-caption")) closeLightbox();
+  if (!event.target.closest("button, #lightbox-image, #lightbox-caption")) closeLightbox(event.detail > 0);
 });
 $("lightbox-previous").addEventListener("click", () => showLightboxImage(lightbox.index - 1));
 $("lightbox-next").addEventListener("click", () => showLightboxImage(lightbox.index + 1));
@@ -868,7 +908,7 @@ $("feed-filters").addEventListener("scroll", updateFilterOverflow, { passive: tr
 new ResizeObserver(updateFilterOverflow).observe($("feed-filters"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.7", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.8", { scope: "/reader" }).catch(() => {}));
 }
 
 syncViews();
