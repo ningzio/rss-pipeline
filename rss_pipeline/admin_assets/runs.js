@@ -1,3 +1,5 @@
+import { fullTextStatus } from "./full_text.js?v=20261207.16";
+
 const statuses = { running: "运行中", ok: "成功", partial: "部分失败", error: "失败" };
 const outcomes = { completed: "完成", dropped: "已过滤", failed: "失败", interrupted: "中断" };
 const actions = { ai_filter: "AI 筛选", ai_summary: "AI 摘要", full_text: "抓取全文" };
@@ -52,6 +54,7 @@ export function runRecords(workflowId, request, onSelect = () => {}, { persisted
         const line = node("p", "field-hint", `来源 ${index + 1} · HTTP ${source.http_status ?? "—"} · 拉回 ${source.item_count} 条${source.error ? ` · 错误：${source.error}` : ""}`);
         line.title = source.source_key;
         target.append(line);
+        if (source.full_text_status) target.append(node("p", "field-hint", fullTextStatus("auto", source.full_text_status)));
       }
       if (!detail.items.length) target.append(node("p", "empty-note", "本轮没有新增或待处理条目。"));
       for (const item of detail.items) {

@@ -1,3 +1,5 @@
+import { fullTextModeLabel, fullTextStatus } from "./full_text.js?v=20261207.16";
+
 const svgNS = "http://www.w3.org/2000/svg";
 const pageSize = 50;
 const failed = (step) => ["failed", "interrupted"].includes(step.outcome);
@@ -228,9 +230,10 @@ export function actionCanvas(workflow, { declarations, providers, describeAction
         if (detail) {
           article.append(node("code", "run-id", source.source_key),
             node("p", "field-hint", `HTTP ${source.http_status ?? "—"} · 抓取 ${source.item_count} 条${source.error ? ` · 错误：${source.error}` : ""}`));
+          if (source.full_text_status) article.append(node("p", "field-hint", fullTextStatus("auto", source.full_text_status)));
         } else {
           article.append(articleLink(source.url, source.url),
-            node("p", "field-hint", `全文抓取：${source.full_text ? "开启" : "关闭"}`));
+            node("p", "field-hint", `全文抓取：${fullTextModeLabel(source.full_text)}`));
         }
         return article;
       };

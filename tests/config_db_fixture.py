@@ -42,7 +42,7 @@ def six_workflow_config() -> dict:
                         "url": f"https://feeds.fixture.example/{index}/{source}.xml",
                         "label": f"来源 {index}/{source}" if source == 0 else None,
                         "view": views[(index + source) % len(views)],
-                        "full_text": (index + source) % 2 == 0,
+                        "full_text": "on" if (index + source) % 2 == 0 else "off",
                         "pubdate_offset_hours": (-8, 0, 8, 5.5, -3.5, 1)[index],
                     }
                     for source in range(2)

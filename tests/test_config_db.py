@@ -6,6 +6,7 @@ from copy import deepcopy
 
 import pytest
 
+from rss_pipeline.config import FullTextMode
 from rss_pipeline.config_db import ConfigDB
 from rss_pipeline.config_file import (
     ConfigDocument,
@@ -16,7 +17,7 @@ from rss_pipeline.config_file import (
     parse_config,
     read_yaml,
 )
-from rss_pipeline.migration import migrate_ai_configs, migrate_v1
+from rss_pipeline.migration import migrate_ai_configs, migrate_full_text, migrate_v1
 from rss_pipeline.store import Database
 
 
@@ -110,7 +111,8 @@ def test_import_backups_are_private_complete_and_original_is_untouched(source):
     repo = ConfigDB(db)
     document, settings = repo.initialize(config_file)
     assert document.revision == 1
-    assert settings == parse_config(original_bytes.decode())
+    migrated = migrate_full_text(read_yaml(original_bytes.decode()))
+    assert settings == parse_config(dump_yaml(migrated))
     assert config_file.seed.read_bytes() == original_bytes
     yaml_backups = list(config_file.seed.parent.glob("config.yaml.*.pre-config-db.bak"))
     assert len(yaml_backups) == 1
@@ -167,7 +169,8 @@ def test_failed_import_rolls_back_all_configuration_and_can_retry(source):
             assert db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
     assert source[0].seed.read_bytes() == original_bytes
     # The original file remains a usable rollback source.
-    assert source[0].load()[1] == parse_config(original_bytes.decode())
+    migrated = migrate_full_text(read_yaml(original_bytes.decode()))
+    assert source[0].load()[1] == parse_config(dump_yaml(migrated))
     _remove_interruption(repo)
     assert repo.initialize(source[0])[0].revision == 1
 
@@ -251,7 +254,8 @@ def test_legacy_formats_import_in_memory_once_without_rewriting_yaml(source, leg
     original = config_file.seed.read_bytes()
     repo = repository(source)
     document, settings = repo.initialize(config_file)
-    assert settings == parse_config(dump_yaml(expected))
+    full_text = migrate_full_text(expected)
+    assert settings == parse_config(dump_yaml(full_text if full_text is not None else expected))
     assert config_file.seed.read_bytes() == original
     assert parse_config(repo.export_yaml()) == settings
     config_file.seed.write_text("invalid: [", encoding="utf-8")
@@ -275,20 +279,20 @@ def test_source_modes_views_enabled_and_secret_references_are_sql_fields(source,
     monkeypatch.setenv("OLD_CHAT_KEY", secret_value)
     repo = repository(source)
     document, settings = repo.initialize(config_file)
-    assert settings == parse_config(dump_yaml(raw))
+    migrated = migrate_full_text(raw)
+    assert settings == parse_config(dump_yaml(migrated if migrated is not None else raw))
     assert read_yaml(document.text)["workflows"][0]["token_env"] == ""
     assert read_yaml(document.text)["ai"]["providers"][0]["api_base"] == "https://ai.example.test/v1"
     with closing(repo.database.connect()) as db, db:
         sources = db.execute("SELECT view, full_text, enabled FROM config_sources ORDER BY position").fetchall()
         assert [(row["view"], row["full_text"], row["enabled"]) for row in sources] == [
-            (view, "on" if i % 2 else "off", int(i != 2))
+            (view, "auto" if i % 2 else "off", int(i != 2))
             for i, view in enumerate(("article", "social", "picture", "video", "notification"))
         ]
         assert db.execute("SELECT enabled FROM config_workflows").fetchone()[0] == 0
         provider = db.execute("SELECT secret_name, legacy_api_key_env FROM config_ai_providers").fetchone()
         assert tuple(provider) == ("CHAT_API_KEY", "OLD_CHAT_KEY")
         assert secret_value not in "\n".join(db.iterdump())
-        # Auto is reserved structurally, but cannot silently acquire behavior before T-68.
         db.execute("UPDATE config_sources SET full_text='auto' WHERE position=0")
-    with pytest.raises(InvalidConfig, match="auto"):
-        repo.load()
+    _, loaded = repo.load()
+    assert loaded.workflows[0].sources[0].full_text == FullTextMode.AUTO

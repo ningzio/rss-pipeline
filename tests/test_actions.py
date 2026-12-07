@@ -42,7 +42,7 @@ def test_drop_short_circuits_full_text_and_summary_and_persists_score(tmp_path, 
         settings = config(TECH, actions=actions())
         workflow = settings.workflows[0]
         providers = {provider.id: provider for provider in settings.ai.providers}
-        workflow.sources[0].full_text = True
+        workflow.sources[0].full_text = "on"
         fetch = SourceResponses(
             **{TECH: [(200, {}, rss()), (200, {}, rss(("1", "A promotional article")))]}
         )
@@ -78,7 +78,7 @@ def test_filter_timeout_allows_full_text_then_summary_and_repoll_does_not_rebill
         settings = config(TECH, actions=actions())
         workflow = settings.workflows[0]
         providers = {provider.id: provider for provider in settings.ai.providers}
-        workflow.sources[0].full_text = True
+        workflow.sources[0].full_text = "on"
         new = rss(("1", "Benchmark notes"))
         article_url = "https://example.org/1"
         article = (

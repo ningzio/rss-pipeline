@@ -15,7 +15,7 @@ from .config_file import (
     read_yaml,
     validate_config,
 )
-from .migration import migrate_ai_configs, migrate_v1
+from .migration import migrate_ai_configs, migrate_full_text, migrate_v1
 from .store import Database
 
 _SCHEMA = """
@@ -118,6 +118,9 @@ class ConfigDB:
             migrated = migrate_v1(raw, os.getenv("CPA_BASE_URL"))
             if migrated is None:
                 migrated = migrate_ai_configs(raw, os.getenv("CPA_BASE_URL"))
+            full_text = migrate_full_text(migrated if migrated is not None else raw)
+            if full_text is not None:
+                migrated = full_text
             data = migrated if migrated is not None else raw
             settings = validate_config(data)
             source_path = (
@@ -167,12 +170,9 @@ class ConfigDB:
                 "SELECT * FROM config_sources WHERE workflow_id=? ORDER BY position, source_key",
                 (row["id"],),
             ):
-                if source["full_text"] == "auto":
-                    # Reserved in the schema for T-68; this version cannot interpret it.
-                    raise InvalidConfig(["source.full_text · auto 档尚未启用"])
                 sources.append(_projection(source, {
                     "id": source["id"], "url": source["url"], "label": source["label"],
-                    "view": source["view"], "full_text": source["full_text"] == "on",
+                    "view": source["view"], "full_text": source["full_text"],
                     "pubdate_offset_hours": source["pubdate_offset_hours"],
                     "enabled": bool(source["enabled"]),
                 }, SourceConfig))
@@ -262,6 +262,6 @@ class ConfigDB:
                     "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                     (workflow.id, source.key, source_position, source.id,
                      raw_source.get("url", str(source.url)), source.label, source.view,
-                     "on" if source.full_text else "off", source.pubdate_offset_hours,
+                     source.full_text.value, source.pubdate_offset_hours,
                      int(source.enabled), revision, _json(list(raw_source))),
                 )

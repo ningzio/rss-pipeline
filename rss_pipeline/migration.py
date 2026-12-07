@@ -21,6 +21,25 @@ _LEGACY_PROVIDERS = {
 }
 
 
+def migrate_full_text(raw: object) -> dict | None:
+    """Retire boolean switches and preserve implicit off in existing documents."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("workflows"), list):
+        return None
+    migrated = deepcopy(raw)
+    changed = False
+    for workflow in migrated["workflows"]:
+        if not isinstance(workflow, dict) or not isinstance(workflow.get("sources"), list):
+            continue
+        for source in workflow["sources"]:
+            if not isinstance(source, dict):
+                continue
+            mode = source.get("full_text", False)
+            if type(mode) is bool:
+                source["full_text"] = "auto" if mode else "off"
+                changed = True
+    return migrated if changed else None
+
+
 def _legacy_action(entry: object) -> tuple[str, dict] | None:
     if isinstance(entry, str) and entry:
         return entry, {}
