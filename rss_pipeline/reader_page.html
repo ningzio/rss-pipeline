@@ -33,11 +33,15 @@
     <section id="timeline-view" class="list-pane" aria-labelledby="timeline-heading">
       <header class="list-header">
         <div class="list-heading"><button id="expand-sources" class="icon" type="button" aria-label="展开来源栏" aria-expanded="false" aria-controls="workflow-navigation"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h14v14H3zM7 3v14m3-11 4 4-4 4"/></svg></button><h1 id="timeline-heading" tabindex="-1">留待慢读</h1></div>
-        <div class="header-tools"><span class="mobile-brand-label"><img src="/reader/assets/icon.svg?v=20261207.16" width="20" height="20" alt="">RSS 阅读</span><span id="sync-status" class="sync-status" role="status"></span><button id="refresh" class="text-button" type="button" aria-label="刷新订阅"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 7a6.5 6.5 0 0 0-11-2L3 7m0-4v4h4m-3 6a6.5 6.5 0 0 0 11 2l2-2m0 4v-4h-4"/></svg><span>刷新</span></button></div>
-        <div class="header-bottom">
-          <span class="list-summary"><span id="list-title">全部文章</span> / <span id="unread-summary"></span></span>
-          <button id="toggle-workflows" class="source-picker" type="button" aria-label="选择来源：全部，0 篇未读" aria-haspopup="dialog" aria-expanded="false" aria-controls="workflow-navigation"><span id="source-picker-name">全部</span><span id="source-picker-count">0</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7 5 5 5-5"/></svg></button>
-          <button id="mark-workflow-read" class="text-button" type="button" hidden>全部标为已读</button>
+        <div class="header-tools"><span class="mobile-brand-label"><img src="/reader/assets/icon.svg?v=20261207.14" width="20" height="20" alt="">RSS 阅读</span><span id="sync-status" class="sync-status" role="status"></span><button id="refresh" class="text-button" type="button" aria-label="刷新订阅"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 7a6.5 6.5 0 0 0-11-2L3 7m0-4v4h4m-3 6a6.5 6.5 0 0 0 11 2l2-2m0 4v-4h-4"/></svg><span>刷新</span></button></div>
+        <div id="list-meta" class="list-meta" aria-hidden="false">
+          <div class="list-meta-clip">
+            <div class="header-bottom">
+              <span class="list-summary"><span id="list-title">全部文章</span> / <span id="unread-summary"></span></span>
+              <button id="toggle-workflows" class="source-picker" type="button" aria-label="选择来源：全部，0 篇未读" aria-haspopup="dialog" aria-expanded="false" aria-controls="workflow-navigation"><span id="source-picker-name">全部</span><span id="source-picker-count">0</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7 5 5 5-5"/></svg></button>
+              <button id="mark-workflow-read" class="text-button" type="button" hidden>全部标为已读</button>
+            </div>
+          </div>
         </div>
       </header>
       <div id="timeline-scroll" class="list-scroll" tabindex="0" aria-label="条目列表">

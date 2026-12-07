@@ -1,4 +1,4 @@
-import { createReaderChrome } from "./reader-chrome.js?v=20261207.16";
+import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261207.16";
 import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261207.16";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
@@ -68,6 +68,10 @@ const chrome = createReaderChrome({
   isProtected: () => $("image-lightbox").open || !$("share-toast").hidden || shareBusy,
   isShort: () => !$("article-body-empty").hidden,
 });
+const listMeta = createListMeta({
+  meta: $("list-meta"), scroller: $("timeline-scroll"),
+  isProtected: () => Boolean(pendingReadUndo) || state.filtersOpen,
+});
 let shareBusy = false;
 let sidebarWidth = 248;
 let sidebarCollapsed = false;
@@ -79,6 +83,7 @@ function persistSidebar() {
 
 function syncShell() {
   const overlay = !wide.matches && state.filtersOpen;
+  if (overlay) listMeta.show();
   document.body.classList.toggle("sources-collapsed", wide.matches ? sidebarCollapsed : !overlay);
   document.body.classList.toggle("sources-open", overlay);
   $("source-scrim").hidden = !overlay;
@@ -112,6 +117,7 @@ function selectList(view, source, resetSources = false) {
   $("reader-notice").hidden = true;
   renderTimeline();
   $("timeline-scroll").scrollTop = 0;
+  listMeta.reset();
   if (resetSources) $("feed-filters").scrollTop = 0;
   history.replaceState({ ...history.state, readerVersion: 2, list: snapshotList() }, "");
 }
@@ -274,6 +280,7 @@ function markWorkflowRead(event) {
   updateReadState();
   if (!snapshot.size) return;
   pendingReadUndo = { snapshot, expiresAt: Date.now() + READ_UNDO_MS };
+  listMeta.show();
   $("read-undo-message").textContent = "已将 " + snapshot.size + " 篇文章标为已读";
   moveUndoToast();
   $("read-undo-toast").hidden = false;
@@ -803,6 +810,7 @@ function updateEntryState(button, entry) {
 }
 
 function updateReadState() {
+  const scrollTop = $("timeline-scroll").scrollTop;
   const entriesByKey = new Map(state.entries.map((entry) => [entry.key, entry]));
   for (const button of $("article-list").children) {
     const entry = entriesByKey.get(button.dataset.entry);
@@ -813,6 +821,9 @@ function updateReadState() {
   $("unread-summary").textContent = unread + " 篇未读";
   $("mark-workflow-read").hidden = unread === 0;
   updateArticleNavigation();
+  // Read typography can resize rows; preserve position instead of treating
+  // the browser's scroll anchoring adjustment as an upward gesture.
+  $("timeline-scroll").scrollTop = scrollTop;
 }
 
 function renderEntry(entry) {
