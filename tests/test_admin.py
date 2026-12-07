@@ -78,6 +78,18 @@ def read_model(client):
     return {key: data[key] for key in ("ai", "workflows")}, reply.headers["etag"]
 
 
+def test_source_publication_offset_saves_and_hot_applies(config_files):
+    with admin_client(config_files) as client:
+        model, etag = read_model(client)
+        model["workflows"][0]["sources"][0]["pubdate_offset_hours"] = -8
+        response = client.put(CONFIG_URL, json=model, headers={**AUTH, "If-Match": etag})
+        assert response.status_code == 200
+        assert response.json()["applied"] is True
+        saved, _ = read_model(client)
+        assert saved["workflows"][0]["sources"][0]["pubdate_offset_hours"] == -8
+        assert client.app.state.workflows["tech"].sources[0].pubdate_offset_hours == -8
+
+
 def test_admin_config_requires_an_independent_token(config_files, monkeypatch):
     with admin_client(config_files) as client:
         for url in (CONFIG_URL, YAML_URL, "/admin/api/schema", "/admin/api/secrets"):
@@ -591,11 +603,11 @@ def test_apply_waits_for_affected_writes_while_other_workflows_and_feeds_continu
     model["workflows"].append(stable)
     seed.write_text(dump_yaml(model))
 
-    def blocking_ingest(self, source, reply):
+    def blocking_ingest(self, source, reply, fetched_at):
         if self.workflow.id == "tech" and not entered.is_set():
             entered.set()
             assert release.wait(5)
-        return original_ingest(self, source, reply)
+        return original_ingest(self, source, reply, fetched_at)
 
     def signal_prepared(*args):
         result = Poller(*args)

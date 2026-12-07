@@ -267,3 +267,24 @@ def test_release_notes_feed_title_is_trimmed(tmp_path):
     assert len(items) == 1
     assert items[0].find("source").text == "CLIProxyAPI"
     assert items[0].find("title").text == "[CLIProxyAPI] v1 released"
+
+
+@pytest.mark.parametrize("url", [
+    "https://example.org/rsshub/path?key=fixture-access-key&limit=10",
+    "https://example.org/feed/public-hash.xml?topic=python",
+    "https://example.org/feed/public-hash.xml",
+])
+def test_output_source_url_omits_all_query_parameters_without_changing_fetch(tmp_path, url):
+    workflow = WorkflowConfig(
+        id="public", sources=[{"url": url, "label": "Public source"}], interval="1d",
+    )
+    fetcher = SourceResponses(**{url: [(200, {}, source_feed("Upstream", ("1", "Original")))]})
+    store = Store(Database(tmp_path / "fixture.sqlite3"), workflow.id)
+    asyncio.run(Poller(workflow, store, fetcher, UnusedAI()).run_once())
+    body, _ = _read_feed(workflow, store, "https://pipeline.example/feeds/public.xml")
+    source = ET.fromstring(body).find("channel/item/source")
+    assert source.attrib["url"] == url.split("?", 1)[0]
+    assert source.text == "Public source"
+    assert b"key=" not in body and b"fixture-access-key" not in body and b"topic=" not in body
+    assert fetcher.requests == [(url, {})]
+    assert str(workflow.sources[0].url) == url

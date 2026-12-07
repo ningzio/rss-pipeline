@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 from email.utils import format_datetime
 from html import escape
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import uuid4
 from xml.etree import ElementTree as ET
 
@@ -131,7 +132,8 @@ def _render_feed(workflow: WorkflowConfig, url: str, entries: list[FeedEntry]) -
         )
         ET.SubElement(element, "title").text = xml_text(item_title)
         if source:
-            ET.SubElement(element, "source", url=xml_text(str(source.url))).text = xml_text(
+            public_source_url = urlsplit(str(source.url))._replace(query="").geturl()
+            ET.SubElement(element, "source", url=xml_text(public_source_url)).text = xml_text(
                 source_name
             )
         if item.link:

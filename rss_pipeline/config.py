@@ -37,6 +37,7 @@ class SourceConfig(StrictModel):
     url: HttpUrl
     label: str | None = None
     full_text: bool = False
+    pubdate_offset_hours: float = Field(default=0, ge=-24, le=24, allow_inf_nan=False)
 
     _without_credentials = field_validator("url")(endpoint_url)
 

@@ -2,6 +2,7 @@ import asyncio
 import logging
 import sqlite3
 import time
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from .actions import ActionContext, registry
@@ -57,7 +58,10 @@ class Poller:
                         if reply.status != 200:
                             result["error"] = f"HTTP {reply.status}"
                             continue
-                        result["item_count"] = await asyncio.to_thread(self._ingest, source, reply)
+                        fetched_at = datetime.now(UTC)
+                        result["item_count"] = await asyncio.to_thread(
+                            self._ingest, source, reply, fetched_at,
+                        )
                     except Exception as exc:
                         # Never persist exception messages: URLs and AI errors can contain keys.
                         result["error"] = type(exc).__name__
@@ -81,7 +85,9 @@ class Poller:
                 if not cancelled:
                     await asyncio.to_thread(self.store.finish_run, self._run_id, sources, error)
 
-    def _ingest(self, source: SourceConfig, reply: FetchResponse) -> int:
+    def _ingest(
+        self, source: SourceConfig, reply: FetchResponse, fetched_at: datetime,
+    ) -> int:
         parsed = parse_source_feed(reply.body, source, reply.url)
         headers = {name.lower(): value for name, value in reply.headers.items()}
         self.store.ingest(
@@ -92,6 +98,8 @@ class Poller:
             full_text=source.full_text,
             run_id=self._run_id,
             feed_title=parsed.title,
+            fetched_at=fetched_at,
+            pubdate_offset_hours=source.pubdate_offset_hours,
         )
         return len(parsed.items)
 

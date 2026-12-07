@@ -99,6 +99,36 @@ RSS/Atom 的图片 enclosure 会补入正文并与已有图片按 URL 去重；�
     mode: bilingual
 ```
 
+## 发布时间修正与存量回填
+
+所有源的新条目在入库时都会检查发布时间：晚于本次抓取时刻 **5 分钟以上**的，钳到抓取时刻；恰好晚 5 分钟的仍在容差内。修正后的时间同时用于条目与排序，首次抓取和待处理队列遵循同一规则。缺失发布时间的条目保持缺失，按抓取时刻排序。
+
+确认上游误标后，可在来源配置中添加 `pubdate_offset_hours`（默认 `0`，允许 `-24` 到 `24`，支持小数小时），通过管理 API 或「高级」YAML 保存热应用。先将 RSS/Atom 日期解析成 UTC，再加偏移，最后在入库时检查未来时间。例如，InfoQ 中文把北京时间标为 GMT，可配置为：
+
+```yaml
+sources:
+  - id: infoq-zh
+    url: https://www.infoq.cn/feed
+    pubdate_offset_hours: -8
+```
+
+修改偏移仅影响新条目；普通重抓不覆盖已发布内容。管线保留上游原始发布时间、已应用的偏移与抓取时刻，便于安全重算。旧数据库自动备份为权限 `0600` 的 `*.pre-publication-times.bak` 后补充这些字段，不自动猜测历史来源或偏移。输出 RSS 的 `<source url>` 保留来源的 scheme、host、path，整体移除查询参数；抓取仍使用完整配置地址。
+
+存量使用离线命令回填。先保存确认过的源偏移，再**停止 worker**（避免进行中的动作把旧条目快照写回），使用同一版本代码和生效配置预览：
+
+```sh
+python -m rss_pipeline.backfill_dates \
+  --database /app/data/_pipeline.sqlite3 \
+  --config /app/data/config.yaml \
+  --workflow articles-zh --source infoq-zh
+```
+
+核对统计后加 `--apply` 执行，再启动 worker。`--source` 使用生效配置中的实际 `source.key`（有 `id` 时等于 `id`，否则是 URL 的 SHA-256），并且必须同时指定 `--workflow`。省略这两个筛选参数会处理配置中的全部工作流；没有配置可匹配的存量来源会保留上次偏移，只做未来时间钳制，并计入 `unconfigured_source`。不要按来源名称猜测偏移。
+
+预览只读、不迁移数据库；执行在写锁内先用 SQLite backup API（含已提交 WAL）创建权限 `0600` 的 `*.pre-publication-backfill.<唯一标识>.bak`，再在一个事务中同步修改条目时间、排序及时间依据。失败则回滚；不改正文、artifacts、处理状态或动作记录，不调用 AI。重复执行从原始时间重算，不累加偏移；无变更时不写记录、不生成新备份。每次真正修改都保留独立备份。
+
+旧记录未保存历史抓取时刻，首次回填使用本次执行时间作为钳制上限，并在 `legacy_fetch_fallback` 中计数；不能据此还原过去的真实抓取时刻。原始发布时间与本次上限随后保留，重复回填不会漂移。先抽查预览中的三条时间变化与 `unconfigured_source`，确认范围和数据后再执行。回填命令不会修改配置文件。
+
 ## 本地开发
 
 ```sh

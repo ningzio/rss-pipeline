@@ -22,6 +22,7 @@ from .image_sources import (
     clean_image_srcset,
     safe_image_url,
 )
+from .publication import shift_publication
 
 TAGS = {
     "a",
@@ -271,7 +272,8 @@ def parse_source_feed(body: bytes, source: SourceConfig, url: str) -> ParsedFeed
         if link and urlsplit(link).scheme not in {"http", "https"}:
             link = ""
         timestamp = entry.get("published_parsed") or entry.get("updated_parsed")
-        published = datetime(*timestamp[:6], tzinfo=UTC) if timestamp else None
+        original_published = datetime(*timestamp[:6], tzinfo=UTC) if timestamp else None
+        published = shift_publication(original_published, source.pubdate_offset_hours)
         entry_title = _as_html(entry.get("title", ""), entry.get("title_detail", {}))
         title = plain_text(entry_title) or link or "Untitled"
         entry_summary = _as_html(entry.get("summary", ""), entry.get("summary_detail", {}))
@@ -284,7 +286,8 @@ def parse_source_feed(body: bytes, source: SourceConfig, url: str) -> ParsedFeed
             ),
             summary,
         )
-        identity = entry.get("id") or link or f"{title}\0{published}\0{summary}"
+        # A correction must not create new GUIDs for entries without an ID/link.
+        identity = entry.get("id") or link or f"{title}\0{original_published}\0{summary}"
         guid = hashlib.sha256(f"{source.key}\0{identity}".encode()).hexdigest()
         content = clean_html(content, link or url)
         items.append(

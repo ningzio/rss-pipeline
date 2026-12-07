@@ -16,6 +16,7 @@ from .config import ActionStep
 from .github_images import normalize_github_images
 from .items import Artifact, Item
 from .legacy_content import recover_inline_artifacts
+from .publication import PUBLICATION_COLUMNS, as_utc, clamp_publication, shift_publication
 
 PLAN = TypeAdapter(list[ActionStep])
 ARTIFACTS = TypeAdapter(list[Artifact])
@@ -51,12 +52,15 @@ class Database:
             source_columns = {row["name"] for row in db.execute("PRAGMA table_info(source_state)")}
             add_source_key = bool(entry_columns) and "source_key" not in entry_columns
             add_feed_title = bool(source_columns) and "feed_title" not in source_columns
+            add_publication = set(PUBLICATION_COLUMNS) - entry_columns if entry_columns else set()
             if migrate:
                 self._backup(db, path, ".pre-runs.bak")
             if add_source_key or add_feed_title:
                 self._backup(db, path, ".pre-source-labels.bak")
             if add_artifacts:
                 self._backup(db, path, ".pre-artifacts.bak")
+            if add_publication:
+                self._backup(db, path, ".pre-publication-times.bak")
             db.executescript(
                 """
                 PRAGMA journal_mode=WAL;
@@ -74,6 +78,9 @@ class Database:
                     workflow_id TEXT NOT NULL,
                     guid TEXT NOT NULL,
                     source_key TEXT,
+                    fetched_at REAL,
+                    original_published TEXT,
+                    pubdate_offset_hours REAL NOT NULL DEFAULT 0,
                     item TEXT NOT NULL,
                     sort_date REAL NOT NULL,
                     state TEXT NOT NULL,
@@ -146,12 +153,15 @@ class Database:
             elif add_artifacts:
                 db.execute("ALTER TABLE action_runs ADD COLUMN artifacts TEXT NOT NULL DEFAULT '[]'")
             db.execute("CREATE INDEX IF NOT EXISTS action_runs_run ON action_runs(run_id, id)")
-            if add_source_key or add_feed_title:
+            if add_source_key or add_feed_title or add_publication:
                 db.execute("BEGIN IMMEDIATE")
                 if add_source_key:
                     db.execute("ALTER TABLE entries ADD COLUMN source_key TEXT")
                 if add_feed_title:
                     db.execute("ALTER TABLE source_state ADD COLUMN feed_title TEXT")
+                for column, definition in PUBLICATION_COLUMNS.items():
+                    if column in add_publication:
+                        db.execute(f"ALTER TABLE entries ADD COLUMN {column} {definition}")
         # Schema upgrades must commit before backing up this data migration.
         self._migrate_translation_lead()
         self._migrate_inline_artifacts()
@@ -325,9 +335,11 @@ class Store:
         full_text: bool = False,
         run_id: str | None = None,
         feed_title: str | None = None,
+        fetched_at: datetime | None = None,
+        pubdate_offset_hours: float = 0,
     ) -> int:
         plan_json = PLAN.dump_json(plan).decode()
-        now = datetime.now(UTC)
+        now = as_utc(fetched_at or datetime.now(UTC))
         with closing(self.database.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             initialized = db.execute(
@@ -337,11 +349,16 @@ class Store:
             state = "pending" if initialized else "published"
             inserted = 0
             for item in reversed(items):
+                # Parsing has already applied the configured offset. Retain the
+                # upstream date before clamping so backfills can recompute it.
+                original = shift_publication(item.published, -pubdate_offset_hours)
+                item = item.model_copy(update={"published": clamp_publication(item.published, now)})
                 result = db.execute(
                     """
                 INSERT INTO entries
-                    (workflow_id, guid, item, sort_date, state, plan, full_text, source_key)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    (workflow_id, guid, item, sort_date, state, plan, full_text, source_key,
+                     fetched_at, original_published, pubdate_offset_hours)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(workflow_id, guid) DO NOTHING
                 """,
                     (
@@ -353,6 +370,9 @@ class Store:
                         plan_json,
                         full_text,
                         source_key,
+                        now.timestamp(),
+                        original.isoformat() if original is not None else None,
+                        pubdate_offset_hours,
                     ),
                 )
                 if result.rowcount:
