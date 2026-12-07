@@ -6,6 +6,7 @@ all five views without changing the fixture configuration or database.
 """
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -24,7 +25,8 @@ def fixture_routes(context):
     sources = [{"id": view, "title": "滚动夹具-" + view, "view": view} for view in VIEWS]
     directory = [{"id": "meta-scroll", "title": "滚动验证", "sources": sources}]
     items = "".join(
-        f"<item><guid>{view}-{index}</guid><title>滚动阅读验证 {index + 1:02d}</title>"
+        f"<item><guid>urn:rss-pipeline:{hashlib.sha256(f'{view}-{index}'.encode()).hexdigest()}</guid>"
+        f"<title>滚动阅读验证 {index + 1:02d}</title>"
         f'<source id="{view}" view="{view}">滚动夹具-{view}</source>'
         "<description>用于验证列表滚动与页头过渡的合成正文。</description></item>"
         for view in VIEWS for index in range(TOTAL)
