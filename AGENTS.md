@@ -9,13 +9,6 @@ The admin web UI under `/admin` edits workflows, AI providers and secrets.
 
 ## Working rules
 
-- Work on the branch named in your task brief; commit and push that branch.
-  Do not merge into `main` yourself — the maintainer reviews, merges, deploys.
-- Write your completion report into the AgentTodo task result (full text):
-  what changed, how you verified it, test results. Never commit reports or
-  screenshots/evidence images to this repo — deliver them as task
-  attachments instead (until attachment support lands, leave them in the
-  task scratch/output dir and reference their paths in the result).
 - Never commit real configuration or secrets. Configs in this repo are
   examples/fixtures only. Config references secrets by `*_env` names only;
   values live in the server-side secret store or the environment. The admin
