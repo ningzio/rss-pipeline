@@ -144,11 +144,11 @@ def check_desktop(page, artifacts, color_scheme):
     left = timeline.bounding_box()
     right = article.bounding_box()
     nav_box = navigation.bounding_box()
-    assert nav_box["x"] == 0 and nav_box["width"] == 224, nav_box
-    assert left["width"] == 360 and left["x"] == 224, left
+    assert nav_box["x"] == 0 and nav_box["width"] == 190, nav_box
+    assert left["width"] == 330 and left["x"] == 190, left
     assert right["x"] == left["x"] + left["width"], (left, right)
     prose = page.locator("#article-content").bounding_box()
-    assert 700 <= prose["width"] <= 780, prose
+    assert 640 <= prose["width"] <= 660, prose
     paper = page.locator(".reading-paper").bounding_box()
     assert abs((paper["x"] + paper["width"] / 2)
                - (right["x"] + right["width"] / 2)) < 10, (paper, right)
@@ -203,7 +203,7 @@ def check_desktop(page, artifacts, color_scheme):
     expect(page.locator("#article-title")).to_have_text(second_title)
     assert scroll.evaluate("node => node.scrollTop") == sidebar_top
     # Selecting another visible row also preserves its current list position.
-    visible_row = rows.nth(5)
+    visible_row = rows.nth(3)
     visible_row.click()
     assert scroll.evaluate("node => node.scrollTop") == sidebar_top
     # Reload follows the deep link and keeps previously read entries in storage.
@@ -265,13 +265,13 @@ def check_desktop(page, artifacts, color_scheme):
         list_box = timeline.bounding_box()
         article_box = article.bounding_box()
         if width >= 1200:
-            assert nav_box["width"] == 224 and list_box["x"] == 224
-            assert article_box["x"] == 584
+            assert nav_box["width"] == 190 and list_box["x"] == 190
+            assert article_box["x"] == 520
         else:
             assert nav_box["width"] == width and list_box["x"] == 0
             assert nav_box["y"] + nav_box["height"] <= article_box["y"]
             assert article_box["x"] == list_box["width"]
-            assert article_box["width"] >= 500
+            assert article_box["width"] >= 450
             assert filters.evaluate("e => getComputedStyle(e).flexDirection") == "row"
             page.keyboard.press("j")
             expect(page.locator("#previous-article")).to_be_enabled()
@@ -310,6 +310,7 @@ def check_mobile(page, artifacts, color_scheme):
     expect(article).to_be_hidden()
     expect(page.locator("#detail-empty")).to_be_hidden()
     page.screenshot(path=str(artifacts / f"reader-390-{color_scheme}-list.png"), full_page=True)
+    page.locator("#toggle-workflows").click()
     page.locator('[data-feed="reader-other"]').click()
     expect(rows).to_have_count(3)
     title = rows.nth(1).locator(".entry-title").inner_text()
@@ -645,7 +646,7 @@ def check_browser(base, artifacts):
                 assert "reader-fixture-admin-only" not in response.text()
                 assert "reader-fixture-feed-only" not in response.text()
                 expect(page.locator(".entry")).to_have_count(ENTRY_COUNT)
-                expect(page.locator("#sync-status")).to_have_text("部分订阅未能读取")
+                expect(page.locator("#sync-status")).to_have_text("部分订阅未能读取，可点击刷新重试")
                 result = (check_desktop if width == 1440 else check_mobile)(
                     page, artifacts, color_scheme,
                 )
@@ -656,14 +657,14 @@ def check_browser(base, artifacts):
                 # Actual PWA activation and shell resources use the new version.
                 pwa = page.evaluate("""async () => {
                     const registration = await navigator.serviceWorker.ready;
-                    const cache = await caches.open('rss-reader-shell-20261207.7');
+                    const cache = await caches.open('rss-reader-shell-20261207.8');
                     return {worker: registration.active.scriptURL,
                             keys: await caches.keys(),
                             urls: (await cache.keys()).map(request => request.url)};
                 }""")
-                assert pwa["worker"].endswith("/reader/sw.js?v=20261207.7"), pwa
-                assert pwa["keys"] == ["rss-reader-shell-20261207.7"], pwa
-                assert any("manifest.webmanifest?v=20261207.7" in url for url in pwa["urls"])
+                assert pwa["worker"].endswith("/reader/sw.js?v=20261207.8"), pwa
+                assert pwa["keys"] == ["rss-reader-shell-20261207.8"], pwa
+                assert any("manifest.webmanifest?v=20261207.8" in url for url in pwa["urls"])
                 results.append({"viewport": [width, height], "color_scheme": color_scheme,
                                 "console_errors": errors, "pwa": pwa, **result})
                 context.close()

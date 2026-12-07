@@ -8,6 +8,7 @@ No production data/config, remote feeds, AI keys, or external image requests.
 import argparse
 import json
 import os
+import re
 import socket
 import subprocess
 import tempfile
@@ -20,7 +21,7 @@ from urllib.request import urlopen
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "20261207.7"
+VERSION = "20261207.8"
 REPRESENTATIVE = {
     "R02": {"390-light"}, "R03": {"1440-light", "390-dark"},
     "R04": {"1440-dark"}, "R05": {"390-light"}, "R06": {"1440-light"},
@@ -51,6 +52,12 @@ def no_overflow(page):
             assert pane.evaluate("e => e.scrollWidth <= e.clientWidth + 1"), selector
 
 
+
+def choose_workflow(page, feed):
+    if page.locator("#toggle-workflows").is_visible():
+        page.locator("#toggle-workflows").click()
+    page.locator(f'[data-feed="{feed}"]').click()
+
 def walk(page, context, base, output, width, theme):
     label = f"{width}-{theme}"
     load(page, base)
@@ -59,18 +66,25 @@ def walk(page, context, base, output, width, theme):
     expect(page.locator("#unread-summary")).to_have_text("30 篇未读")
 
     # R08: a long workflow title must leave the unread count legible.
-    page.locator('[data-feed="world"]').click()
-    assert page.locator("#unread-summary").bounding_box()["height"] < 20
+    choose_workflow(page, "world")
+    summary = "#queue-unread" if width == 390 else "#unread-summary"
+    assert page.locator(summary).bounding_box()["height"] < 24
     no_overflow(page)
     shot(page, output, f"R08-after-{label}-long-workflow")
 
-    # R07: Enter selects the filter and Tab continues with the adjacent filter.
+    # R07: keyboard selection follows the desktop rail / phone disclosure.
+    if width == 390:
+        page.locator("#toggle-workflows").click()
     tab = page.locator('[data-feed="engineering"]')
     tab.focus()
     page.keyboard.press("Enter")
-    expect(tab).to_be_focused()
-    page.keyboard.press("Tab")
-    expect(page.locator('[data-feed="photography"]')).to_be_focused()
+    if width == 390:
+        expect(page.locator("#toggle-workflows")).to_be_focused()
+        expect(page.locator("#feed-filters")).to_be_hidden()
+    else:
+        expect(tab).to_be_focused()
+        page.keyboard.press("Tab")
+        expect(page.locator('[data-feed="photography"]')).to_be_focused()
     shot(page, output, f"R07-after-{label}-filter-focus")
 
     # R09/R10: preserve HTML word boundaries and long unbroken titles.
@@ -136,7 +150,7 @@ def walk(page, context, base, output, width, theme):
 
     # R11: small images keep their intrinsic size; photos retain their ratio.
     load(page, base, "?audit=photo")
-    page.locator('[data-feed="photography"]').click()
+    choose_workflow(page, "photography")
     rows.filter(has_text="摄影师").click()
     image = content.locator("img")
     expect(image).to_be_visible()
@@ -145,7 +159,7 @@ def walk(page, context, base, output, width, theme):
     shot(page, output, f"R11-after-{label}-small-image")
     if width == 390:
         page.locator("#back-to-list").click()
-    page.locator('[data-feed="photography"]').click()
+    choose_workflow(page, "photography")
     rows.first.click()
     image = content.locator("img")
     image.scroll_into_view_if_needed()
@@ -176,7 +190,7 @@ def walk(page, context, base, output, width, theme):
     other = context.new_page()
     load(other, base)
     other.locator(selector).click()
-    expect(page.locator(selector)).to_have_class("entry read")
+    expect(page.locator(selector)).to_have_class(re.compile(r"(?:^| )read(?: |$)"))
     expect(page.locator("#unread-summary")).to_have_text(f"{count_before - 1} 篇未读")
     page.bring_to_front()
     shot(page, output, f"R12-after-{label}-other-tab")
@@ -204,18 +218,18 @@ def walk(page, context, base, output, width, theme):
     expect(page.locator("#refresh")).to_be_enabled()
     expect(rows).to_have_count(6)
     expect(page.locator("#feed-status")).to_contain_text("其他文章仍可阅读")
-    page.locator('[data-feed="engineering"]').click()
+    choose_workflow(page, "engineering")
     expect(page.locator("#empty-title")).to_have_text("订阅暂时不可用")
     expect(page.locator("#empty-copy")).to_contain_text("刷新重试")
     shot(page, output, f"R05-after-{label}-failed-feed")
-    page.locator('[data-feed="empty"]').click()
+    choose_workflow(page, "empty")
     expect(page.locator("#empty-title")).to_have_text("暂时没有文章")
     expect(page.locator("#feed-status")).to_be_hidden()
     shot(page, output, f"R00-after-{label}-empty-workflow")
     page.unroute("**/feeds/engineering.xml")
     page.locator("#refresh").click()
     expect(page.locator("#refresh")).to_be_enabled()
-    page.locator('[data-feed="engineering"]').click()
+    choose_workflow(page, "engineering")
     expect(rows).to_have_count(28)
     expect(page.locator("#feed-status")).to_be_hidden()
 
@@ -279,7 +293,7 @@ def slow_feed(browser, base, output):
     expect(page.locator("#article-view")).to_be_visible()
     # Use the real deadline: this catches a hanging request with no release.
     expect(page.locator("#refresh")).to_be_enabled(timeout=15000)
-    expect(page.locator("#sync-status")).to_have_text("部分订阅未能读取")
+    expect(page.locator("#sync-status")).to_have_text("部分订阅未能读取，可点击刷新重试")
     assert stalled and not errors
     for route in stalled:
         route.abort()

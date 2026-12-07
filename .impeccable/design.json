@@ -1,511 +1,596 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-07T01:59:47Z",
-  "title": "Design System: RSS Pipeline",
+  "generatedAt": "2026-12-07T06:33:24Z",
+  "title": "Design System: RSS Pipeline · 书间",
   "extensions": {
     "colorMeta": {
       "page": {
         "role": "neutral",
-        "displayName": "Queue ground · light",
+        "displayName": "Warm paper ground",
         "tonalRamp": [
-          "oklch(15% 0.0000 0.0)",
-          "oklch(26% 0.0000 0.0)",
-          "oklch(38% 0.0000 0.0)",
-          "oklch(49% 0.0000 0.0)",
-          "oklch(61% 0.0000 0.0)",
-          "oklch(72% 0.0000 0.0)",
-          "oklch(84% 0.0000 0.0)",
-          "oklch(95% 0.0000 0.0)"
+          "oklch(15% 0.0032 86.8)",
+          "oklch(26% 0.0063 86.8)",
+          "oklch(38% 0.0102 86.8)",
+          "oklch(49% 0.0127 86.8)",
+          "oklch(61% 0.0127 86.8)",
+          "oklch(72% 0.0102 86.8)",
+          "oklch(84% 0.0063 86.8)",
+          "oklch(95% 0.0019 86.8)"
         ]
       },
       "paper": {
         "role": "neutral",
-        "displayName": "Reading surface · light",
+        "displayName": "Open-page preview",
         "tonalRamp": [
-          "oklch(15% 0.0000 0.0)",
-          "oklch(26% 0.0000 0.0)",
-          "oklch(38% 0.0000 0.0)",
-          "oklch(49% 0.0000 0.0)",
-          "oklch(61% 0.0000 0.0)",
-          "oklch(72% 0.0000 0.0)",
-          "oklch(84% 0.0000 0.0)",
-          "oklch(95% 0.0000 0.0)"
+          "oklch(15% 0.0028 89.7)",
+          "oklch(26% 0.0055 89.7)",
+          "oklch(38% 0.0088 89.7)",
+          "oklch(49% 0.0110 89.7)",
+          "oklch(61% 0.0110 89.7)",
+          "oklch(72% 0.0088 89.7)",
+          "oklch(84% 0.0055 89.7)",
+          "oklch(95% 0.0017 89.7)"
+        ]
+      },
+      "side": {
+        "role": "neutral",
+        "displayName": "Subscription shelf",
+        "tonalRamp": [
+          "oklch(15% 0.0036 84.6)",
+          "oklch(26% 0.0072 84.6)",
+          "oklch(38% 0.0115 84.6)",
+          "oklch(49% 0.0144 84.6)",
+          "oklch(61% 0.0144 84.6)",
+          "oklch(72% 0.0115 84.6)",
+          "oklch(84% 0.0072 84.6)",
+          "oklch(95% 0.0022 84.6)"
         ]
       },
       "ink": {
         "role": "primary",
-        "displayName": "Primary ink · light",
+        "displayName": "Olive ink",
         "tonalRamp": [
-          "oklch(15% 0.0014 286.0)",
-          "oklch(26% 0.0028 286.0)",
-          "oklch(38% 0.0044 286.0)",
-          "oklch(49% 0.0055 286.0)",
-          "oklch(61% 0.0055 286.0)",
-          "oklch(72% 0.0044 286.0)",
-          "oklch(84% 0.0028 286.0)",
-          "oklch(95% 0.0008 286.0)"
+          "oklch(15% 0.0043 116.5)",
+          "oklch(26% 0.0086 116.5)",
+          "oklch(38% 0.0137 116.5)",
+          "oklch(49% 0.0172 116.5)",
+          "oklch(61% 0.0172 116.5)",
+          "oklch(72% 0.0137 116.5)",
+          "oklch(84% 0.0086 116.5)",
+          "oklch(95% 0.0026 116.5)"
         ]
       },
       "muted": {
         "role": "neutral",
-        "displayName": "Supporting text · light",
+        "displayName": "Supporting ink",
         "tonalRamp": [
-          "oklch(15% 0.0031 285.9)",
-          "oklch(26% 0.0063 285.9)",
-          "oklch(38% 0.0101 285.9)",
-          "oklch(49% 0.0126 285.9)",
-          "oklch(61% 0.0126 285.9)",
-          "oklch(72% 0.0101 285.9)",
-          "oklch(84% 0.0063 285.9)",
-          "oklch(95% 0.0019 285.9)"
+          "oklch(15% 0.0055 120.2)",
+          "oklch(26% 0.0111 120.2)",
+          "oklch(38% 0.0178 120.2)",
+          "oklch(49% 0.0222 120.2)",
+          "oklch(61% 0.0222 120.2)",
+          "oklch(72% 0.0178 120.2)",
+          "oklch(84% 0.0111 120.2)",
+          "oklch(95% 0.0033 120.2)"
         ]
       },
       "faint": {
         "role": "neutral",
-        "displayName": "Quiet metadata · light",
+        "displayName": "Quiet metadata ink",
         "tonalRamp": [
-          "oklch(15% 0.0031 286.0)",
-          "oklch(26% 0.0062 286.0)",
-          "oklch(38% 0.0099 286.0)",
-          "oklch(49% 0.0124 286.0)",
-          "oklch(61% 0.0124 286.0)",
-          "oklch(72% 0.0099 286.0)",
-          "oklch(84% 0.0062 286.0)",
-          "oklch(95% 0.0019 286.0)"
+          "oklch(15% 0.0055 120.2)",
+          "oklch(26% 0.0111 120.2)",
+          "oklch(38% 0.0178 120.2)",
+          "oklch(49% 0.0222 120.2)",
+          "oklch(61% 0.0222 120.2)",
+          "oklch(72% 0.0178 120.2)",
+          "oklch(84% 0.0111 120.2)",
+          "oklch(95% 0.0033 120.2)"
         ]
       },
       "line": {
         "role": "neutral",
-        "displayName": "Divider · light",
+        "displayName": "Paper divider",
         "tonalRamp": [
-          "oklch(15% 0.0010 286.3)",
-          "oklch(26% 0.0020 286.3)",
-          "oklch(38% 0.0032 286.3)",
-          "oklch(49% 0.0040 286.3)",
-          "oklch(61% 0.0040 286.3)",
-          "oklch(72% 0.0032 286.3)",
-          "oklch(84% 0.0020 286.3)",
-          "oklch(95% 0.0006 286.3)"
+          "oklch(15% 0.0038 94.2)",
+          "oklch(26% 0.0076 94.2)",
+          "oklch(38% 0.0122 94.2)",
+          "oklch(49% 0.0152 94.2)",
+          "oklch(61% 0.0152 94.2)",
+          "oklch(72% 0.0122 94.2)",
+          "oklch(84% 0.0076 94.2)",
+          "oklch(95% 0.0023 94.2)"
         ]
       },
       "line-strong": {
         "role": "neutral",
-        "displayName": "Control boundary · light",
+        "displayName": "Strong paper boundary",
         "tonalRamp": [
-          "oklch(15% 0.0014 286.3)",
-          "oklch(26% 0.0027 286.3)",
-          "oklch(38% 0.0044 286.3)",
-          "oklch(49% 0.0055 286.3)",
-          "oklch(61% 0.0055 286.3)",
-          "oklch(72% 0.0044 286.3)",
-          "oklch(84% 0.0027 286.3)",
-          "oklch(95% 0.0008 286.3)"
+          "oklch(15% 0.0046 96.2)",
+          "oklch(26% 0.0092 96.2)",
+          "oklch(38% 0.0148 96.2)",
+          "oklch(49% 0.0185 96.2)",
+          "oklch(61% 0.0185 96.2)",
+          "oklch(72% 0.0148 96.2)",
+          "oklch(84% 0.0092 96.2)",
+          "oklch(95% 0.0028 96.2)"
         ]
       },
       "selected": {
         "role": "neutral",
-        "displayName": "Current row · light",
+        "displayName": "Current directory paper",
         "tonalRamp": [
-          "oklch(15% 0.0010 286.3)",
-          "oklch(26% 0.0020 286.3)",
-          "oklch(38% 0.0032 286.3)",
-          "oklch(49% 0.0040 286.3)",
-          "oklch(61% 0.0040 286.3)",
-          "oklch(72% 0.0032 286.3)",
-          "oklch(84% 0.0020 286.3)",
-          "oklch(95% 0.0006 286.3)"
+          "oklch(15% 0.0038 90.2)",
+          "oklch(26% 0.0077 90.2)",
+          "oklch(38% 0.0123 90.2)",
+          "oklch(49% 0.0153 90.2)",
+          "oklch(61% 0.0153 90.2)",
+          "oklch(72% 0.0123 90.2)",
+          "oklch(84% 0.0077 90.2)",
+          "oklch(95% 0.0023 90.2)"
         ]
       },
       "hover": {
         "role": "neutral",
-        "displayName": "Hover surface · light",
+        "displayName": "Hovered paper",
         "tonalRamp": [
-          "oklch(15% 0.0007 286.3)",
-          "oklch(26% 0.0013 286.3)",
-          "oklch(38% 0.0021 286.3)",
-          "oklch(49% 0.0027 286.3)",
-          "oklch(61% 0.0027 286.3)",
-          "oklch(72% 0.0021 286.3)",
-          "oklch(84% 0.0013 286.3)",
-          "oklch(95% 0.0004 286.3)"
+          "oklch(15% 0.0039 86.4)",
+          "oklch(26% 0.0078 86.4)",
+          "oklch(38% 0.0125 86.4)",
+          "oklch(49% 0.0157 86.4)",
+          "oklch(61% 0.0157 86.4)",
+          "oklch(72% 0.0125 86.4)",
+          "oklch(84% 0.0078 86.4)",
+          "oklch(95% 0.0024 86.4)"
         ]
       },
       "read": {
         "role": "neutral",
-        "displayName": "Read title · light",
+        "displayName": "Read-title ink",
         "tonalRamp": [
-          "oklch(15% 0.0031 286.0)",
-          "oklch(26% 0.0062 286.0)",
-          "oklch(38% 0.0100 286.0)",
-          "oklch(49% 0.0125 286.0)",
-          "oklch(61% 0.0125 286.0)",
-          "oklch(72% 0.0100 286.0)",
-          "oklch(84% 0.0062 286.0)",
-          "oklch(95% 0.0019 286.0)"
+          "oklch(15% 0.0055 120.2)",
+          "oklch(26% 0.0111 120.2)",
+          "oklch(38% 0.0178 120.2)",
+          "oklch(49% 0.0222 120.2)",
+          "oklch(61% 0.0222 120.2)",
+          "oklch(72% 0.0178 120.2)",
+          "oklch(84% 0.0111 120.2)",
+          "oklch(95% 0.0033 120.2)"
+        ]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Warm brown accent",
+        "tonalRamp": [
+          "oklch(15% 0.0112 70.3)",
+          "oklch(26% 0.0224 70.3)",
+          "oklch(38% 0.0358 70.3)",
+          "oklch(49% 0.0448 70.3)",
+          "oklch(61% 0.0448 70.3)",
+          "oklch(72% 0.0358 70.3)",
+          "oklch(84% 0.0224 70.3)",
+          "oklch(95% 0.0067 70.3)"
         ]
       },
       "focus": {
         "role": "primary",
-        "displayName": "Keyboard focus · light",
+        "displayName": "Keyboard focus brown",
         "tonalRamp": [
-          "oklch(15% 0.0450 262.9)",
-          "oklch(26% 0.0900 262.9)",
-          "oklch(38% 0.1440 262.9)",
-          "oklch(49% 0.1800 262.9)",
-          "oklch(61% 0.1800 262.9)",
-          "oklch(72% 0.1440 262.9)",
-          "oklch(84% 0.0900 262.9)",
-          "oklch(95% 0.0270 262.9)"
+          "oklch(15% 0.0112 70.3)",
+          "oklch(26% 0.0224 70.3)",
+          "oklch(38% 0.0358 70.3)",
+          "oklch(49% 0.0448 70.3)",
+          "oklch(61% 0.0448 70.3)",
+          "oklch(72% 0.0358 70.3)",
+          "oklch(84% 0.0224 70.3)",
+          "oklch(95% 0.0067 70.3)"
         ]
       },
       "page-dark": {
         "role": "neutral",
-        "displayName": "Queue ground · dark",
+        "displayName": "Night ink ground",
         "tonalRamp": [
-          "oklch(15% 0.0015 285.9)",
-          "oklch(26% 0.0029 285.9)",
-          "oklch(38% 0.0047 285.9)",
-          "oklch(49% 0.0059 285.9)",
-          "oklch(61% 0.0059 285.9)",
-          "oklch(72% 0.0047 285.9)",
-          "oklch(84% 0.0029 285.9)",
-          "oklch(95% 0.0009 285.9)"
+          "oklch(15% 0.0033 126.2)",
+          "oklch(26% 0.0067 126.2)",
+          "oklch(38% 0.0107 126.2)",
+          "oklch(49% 0.0133 126.2)",
+          "oklch(61% 0.0133 126.2)",
+          "oklch(72% 0.0107 126.2)",
+          "oklch(84% 0.0067 126.2)",
+          "oklch(95% 0.0020 126.2)"
         ]
       },
       "paper-dark": {
         "role": "neutral",
-        "displayName": "Reading surface · dark",
+        "displayName": "Night preview",
         "tonalRamp": [
-          "oklch(15% 0.0014 286.0)",
-          "oklch(26% 0.0028 286.0)",
-          "oklch(38% 0.0046 286.0)",
-          "oklch(49% 0.0057 286.0)",
-          "oklch(61% 0.0057 286.0)",
-          "oklch(72% 0.0046 286.0)",
-          "oklch(84% 0.0028 286.0)",
-          "oklch(95% 0.0009 286.0)"
+          "oklch(15% 0.0033 126.2)",
+          "oklch(26% 0.0066 126.2)",
+          "oklch(38% 0.0105 126.2)",
+          "oklch(49% 0.0132 126.2)",
+          "oklch(61% 0.0132 126.2)",
+          "oklch(72% 0.0105 126.2)",
+          "oklch(84% 0.0066 126.2)",
+          "oklch(95% 0.0020 126.2)"
+        ]
+      },
+      "side-dark": {
+        "role": "neutral",
+        "displayName": "Night shelf",
+        "tonalRamp": [
+          "oklch(15% 0.0030 129.0)",
+          "oklch(26% 0.0059 129.0)",
+          "oklch(38% 0.0095 129.0)",
+          "oklch(49% 0.0119 129.0)",
+          "oklch(61% 0.0119 129.0)",
+          "oklch(72% 0.0095 129.0)",
+          "oklch(84% 0.0059 129.0)",
+          "oklch(95% 0.0018 129.0)"
         ]
       },
       "ink-dark": {
         "role": "primary",
-        "displayName": "Primary ink · dark",
+        "displayName": "Warm white ink",
         "tonalRamp": [
-          "oklch(15% 0.0010 286.3)",
-          "oklch(26% 0.0020 286.3)",
-          "oklch(38% 0.0032 286.3)",
-          "oklch(49% 0.0040 286.3)",
-          "oklch(61% 0.0040 286.3)",
-          "oklch(72% 0.0032 286.3)",
-          "oklch(84% 0.0020 286.3)",
-          "oklch(95% 0.0006 286.3)"
+          "oklch(15% 0.0055 95.3)",
+          "oklch(26% 0.0109 95.3)",
+          "oklch(38% 0.0175 95.3)",
+          "oklch(49% 0.0219 95.3)",
+          "oklch(61% 0.0219 95.3)",
+          "oklch(72% 0.0175 95.3)",
+          "oklch(84% 0.0109 95.3)",
+          "oklch(95% 0.0033 95.3)"
         ]
       },
       "muted-dark": {
         "role": "neutral",
-        "displayName": "Supporting text · dark",
+        "displayName": "Supporting night ink",
         "tonalRamp": [
-          "oklch(15% 0.0028 286.1)",
-          "oklch(26% 0.0057 286.1)",
-          "oklch(38% 0.0090 286.1)",
-          "oklch(49% 0.0113 286.1)",
-          "oklch(61% 0.0113 286.1)",
-          "oklch(72% 0.0090 286.1)",
-          "oklch(84% 0.0057 286.1)",
-          "oklch(95% 0.0017 286.1)"
+          "oklch(15% 0.0054 116.1)",
+          "oklch(26% 0.0107 116.1)",
+          "oklch(38% 0.0171 116.1)",
+          "oklch(49% 0.0214 116.1)",
+          "oklch(61% 0.0214 116.1)",
+          "oklch(72% 0.0171 116.1)",
+          "oklch(84% 0.0107 116.1)",
+          "oklch(95% 0.0032 116.1)"
         ]
       },
       "faint-dark": {
         "role": "neutral",
-        "displayName": "Quiet metadata · dark",
+        "displayName": "Quiet night metadata",
         "tonalRamp": [
-          "oklch(15% 0.0036 286.0)",
-          "oklch(26% 0.0072 286.0)",
-          "oklch(38% 0.0115 286.0)",
-          "oklch(49% 0.0144 286.0)",
-          "oklch(61% 0.0144 286.0)",
-          "oklch(72% 0.0115 286.0)",
-          "oklch(84% 0.0072 286.0)",
-          "oklch(95% 0.0022 286.0)"
+          "oklch(15% 0.0054 116.1)",
+          "oklch(26% 0.0107 116.1)",
+          "oklch(38% 0.0171 116.1)",
+          "oklch(49% 0.0214 116.1)",
+          "oklch(61% 0.0214 116.1)",
+          "oklch(72% 0.0171 116.1)",
+          "oklch(84% 0.0107 116.1)",
+          "oklch(95% 0.0032 116.1)"
         ]
       },
       "line-dark": {
         "role": "neutral",
-        "displayName": "Divider · dark",
+        "displayName": "Night divider",
         "tonalRamp": [
-          "oklch(15% 0.0022 285.9)",
-          "oklch(26% 0.0044 285.9)",
-          "oklch(38% 0.0070 285.9)",
-          "oklch(49% 0.0088 285.9)",
-          "oklch(61% 0.0088 285.9)",
-          "oklch(72% 0.0070 285.9)",
-          "oklch(84% 0.0044 285.9)",
-          "oklch(95% 0.0013 285.9)"
+          "oklch(15% 0.0050 122.3)",
+          "oklch(26% 0.0101 122.3)",
+          "oklch(38% 0.0161 122.3)",
+          "oklch(49% 0.0202 122.3)",
+          "oklch(61% 0.0202 122.3)",
+          "oklch(72% 0.0161 122.3)",
+          "oklch(84% 0.0101 122.3)",
+          "oklch(95% 0.0030 122.3)"
         ]
       },
       "line-strong-dark": {
         "role": "neutral",
-        "displayName": "Control boundary · dark",
+        "displayName": "Strong night boundary",
         "tonalRamp": [
-          "oklch(15% 0.0033 285.8)",
-          "oklch(26% 0.0066 285.8)",
-          "oklch(38% 0.0106 285.8)",
-          "oklch(49% 0.0133 285.8)",
-          "oklch(61% 0.0133 285.8)",
-          "oklch(72% 0.0106 285.8)",
-          "oklch(84% 0.0066 285.8)",
-          "oklch(95% 0.0020 285.8)"
+          "oklch(15% 0.0063 121.4)",
+          "oklch(26% 0.0126 121.4)",
+          "oklch(38% 0.0202 121.4)",
+          "oklch(49% 0.0252 121.4)",
+          "oklch(61% 0.0252 121.4)",
+          "oklch(72% 0.0202 121.4)",
+          "oklch(84% 0.0126 121.4)",
+          "oklch(95% 0.0038 121.4)"
         ]
       },
       "selected-dark": {
         "role": "neutral",
-        "displayName": "Current row · dark",
+        "displayName": "Current night paper",
         "tonalRamp": [
-          "oklch(15% 0.0022 285.9)",
-          "oklch(26% 0.0044 285.9)",
-          "oklch(38% 0.0071 285.9)",
-          "oklch(49% 0.0089 285.9)",
-          "oklch(61% 0.0089 285.9)",
-          "oklch(72% 0.0071 285.9)",
-          "oklch(84% 0.0044 285.9)",
-          "oklch(95% 0.0013 285.9)"
+          "oklch(15% 0.0049 123.7)",
+          "oklch(26% 0.0098 123.7)",
+          "oklch(38% 0.0156 123.7)",
+          "oklch(49% 0.0195 123.7)",
+          "oklch(61% 0.0195 123.7)",
+          "oklch(72% 0.0156 123.7)",
+          "oklch(84% 0.0098 123.7)",
+          "oklch(95% 0.0029 123.7)"
         ]
       },
       "hover-dark": {
         "role": "neutral",
-        "displayName": "Hover surface · dark",
+        "displayName": "Hovered night paper",
         "tonalRamp": [
-          "oklch(15% 0.0023 285.8)",
-          "oklch(26% 0.0045 285.8)",
-          "oklch(38% 0.0073 285.8)",
-          "oklch(49% 0.0091 285.8)",
-          "oklch(61% 0.0091 285.8)",
-          "oklch(72% 0.0073 285.8)",
-          "oklch(84% 0.0045 285.8)",
-          "oklch(95% 0.0014 285.8)"
+          "oklch(15% 0.0050 127.4)",
+          "oklch(26% 0.0100 127.4)",
+          "oklch(38% 0.0160 127.4)",
+          "oklch(49% 0.0200 127.4)",
+          "oklch(61% 0.0200 127.4)",
+          "oklch(72% 0.0160 127.4)",
+          "oklch(84% 0.0100 127.4)",
+          "oklch(95% 0.0030 127.4)"
         ]
       },
       "read-dark": {
         "role": "neutral",
-        "displayName": "Read title · dark",
+        "displayName": "Read-title night ink",
         "tonalRamp": [
-          "oklch(15% 0.0028 286.1)",
-          "oklch(26% 0.0057 286.1)",
-          "oklch(38% 0.0090 286.1)",
-          "oklch(49% 0.0113 286.1)",
-          "oklch(61% 0.0113 286.1)",
-          "oklch(72% 0.0090 286.1)",
-          "oklch(84% 0.0057 286.1)",
-          "oklch(95% 0.0017 286.1)"
+          "oklch(15% 0.0054 116.1)",
+          "oklch(26% 0.0107 116.1)",
+          "oklch(38% 0.0171 116.1)",
+          "oklch(49% 0.0214 116.1)",
+          "oklch(61% 0.0214 116.1)",
+          "oklch(72% 0.0171 116.1)",
+          "oklch(84% 0.0107 116.1)",
+          "oklch(95% 0.0032 116.1)"
+        ]
+      },
+      "accent-dark": {
+        "role": "primary",
+        "displayName": "Warm night accent",
+        "tonalRamp": [
+          "oklch(15% 0.0130 80.9)",
+          "oklch(26% 0.0259 80.9)",
+          "oklch(38% 0.0415 80.9)",
+          "oklch(49% 0.0518 80.9)",
+          "oklch(61% 0.0518 80.9)",
+          "oklch(72% 0.0415 80.9)",
+          "oklch(84% 0.0259 80.9)",
+          "oklch(95% 0.0078 80.9)"
         ]
       },
       "focus-dark": {
         "role": "primary",
-        "displayName": "Keyboard focus · dark",
+        "displayName": "Keyboard focus at night",
         "tonalRamp": [
-          "oklch(15% 0.0240 266.0)",
-          "oklch(26% 0.0481 266.0)",
-          "oklch(38% 0.0769 266.0)",
-          "oklch(49% 0.0962 266.0)",
-          "oklch(61% 0.0962 266.0)",
-          "oklch(72% 0.0769 266.0)",
-          "oklch(84% 0.0481 266.0)",
-          "oklch(95% 0.0144 266.0)"
+          "oklch(15% 0.0130 80.9)",
+          "oklch(26% 0.0259 80.9)",
+          "oklch(38% 0.0415 80.9)",
+          "oklch(49% 0.0518 80.9)",
+          "oklch(61% 0.0518 80.9)",
+          "oklch(72% 0.0415 80.9)",
+          "oklch(84% 0.0259 80.9)",
+          "oklch(95% 0.0078 80.9)"
         ]
       }
     },
     "typographyMeta": {
-      "title": {
-        "displayName": "Title",
-        "purpose": "Fluid article headline."
+      "brand": {
+        "displayName": "Brand",
+        "purpose": "Chinese serif masthead in the overview."
       },
-      "intro": {
-        "displayName": "Intro",
-        "purpose": "Single-pane queue introduction."
+      "queue-title": {
+        "displayName": "Queue Title",
+        "purpose": "Desktop 留待慢读 directory heading."
       },
-      "intro-wide": {
-        "displayName": "Intro Wide",
-        "purpose": "Desktop queue introduction."
-      },
-      "body": {
-        "displayName": "Body",
-        "purpose": "Single-pane article prose."
-      },
-      "body-wide": {
-        "displayName": "Body Wide",
-        "purpose": "Desktop article prose."
-      },
-      "body-dark": {
-        "displayName": "Body Dark",
-        "purpose": "Single-pane dark prose with increased leading and tracking."
-      },
-      "body-wide-dark": {
-        "displayName": "Body Wide Dark",
-        "purpose": "Desktop dark prose with increased leading and tracking."
+      "queue-title-mobile": {
+        "displayName": "Queue Title Mobile",
+        "purpose": "Phone 留待慢读 heading above subscriptions."
       },
       "list-title": {
         "displayName": "List Title",
-        "purpose": "Queue item title; unread/current weights are component states."
+        "purpose": "Desktop serif directory title; unread and current titles request weight 500."
       },
-      "section-title": {
-        "displayName": "Section Title",
-        "purpose": "Workflow/list toolbar heading."
+      "list-title-mobile": {
+        "displayName": "List Title Mobile",
+        "purpose": "Phone serif directory title."
       },
-      "preview": {
-        "displayName": "Preview",
-        "purpose": "Two-line queue preview and supporting interface copy."
+      "list-excerpt": {
+        "displayName": "List Excerpt",
+        "purpose": "Two-line desktop directory excerpt."
+      },
+      "list-excerpt-mobile": {
+        "displayName": "List Excerpt Mobile",
+        "purpose": "Two-line phone directory excerpt."
+      },
+      "article-title": {
+        "displayName": "Article Title",
+        "purpose": "Start-aligned balanced title in desktop preview."
+      },
+      "article-title-focus": {
+        "displayName": "Article Title Focus",
+        "purpose": "Centered title over the focused desktop measure."
+      },
+      "article-title-mobile": {
+        "displayName": "Article Title Mobile",
+        "purpose": "Start-aligned phone article title."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Desktop article preview prose."
+      },
+      "body-focus": {
+        "displayName": "Body Focus",
+        "purpose": "Focused desktop prose."
+      },
+      "body-mobile": {
+        "displayName": "Body Mobile",
+        "purpose": "Single-pane phone prose."
       },
       "control": {
         "displayName": "Control",
-        "purpose": "Default compact control label."
+        "purpose": "Quiet sans labels on actions."
+      },
+      "workflow": {
+        "displayName": "Workflow",
+        "purpose": "Subscription navigation labels."
       },
       "metadata": {
         "displayName": "Metadata",
-        "purpose": "Provenance, time, counts, and secondary status."
+        "purpose": "Source, timestamp, and other supporting article text."
+      },
+      "content-label": {
+        "displayName": "Content Label",
+        "purpose": "Published summary, original, and translation labels."
       },
       "code": {
         "displayName": "Code",
-        "purpose": "Scrolling preformatted content."
-      },
-      "empty-title": {
-        "displayName": "Empty-state heading",
-        "purpose": "Existing centered empty/error-state headings."
-      },
-      "key-hint": {
-        "displayName": "Desktop key hint",
-        "purpose": "Compact j/k labels inside existing navigation controls."
+        "purpose": "Scrollable technical code blocks."
       }
     },
     "shadows": [],
     "motion": [
       {
-        "name": "refresh",
+        "name": "paper-state",
+        "value": "background-color 140ms ease, color 140ms ease",
+        "purpose": "Quiet button and link color changes; removed for reduced motion."
+      },
+      {
+        "name": "refresh-pending",
         "value": "spin 900ms linear infinite",
-        "purpose": "Pending refresh only; prefers-reduced-motion disables animation while busy/text status remains."
+        "purpose": "Only the refresh SVG rotates while aria-busy is true; removed for reduced motion."
       }
     ],
     "breakpoints": [
       {
-        "name": "phone",
-        "value": "560px"
+        "name": "two-pane",
+        "value": "768px"
       },
       {
-        "name": "two-pane",
-        "value": "1024px"
+        "name": "focus-original-at-side",
+        "value": "960px"
+      },
+      {
+        "name": "three-column",
+        "value": "1200px"
       }
     ]
   },
   "components": [
     {
-      "name": "Bordered refresh button",
+      "name": "Quiet action",
       "kind": "button",
-      "refersTo": "button-bordered",
-      "description": "Existing refresh action with a neutral border, inline SVG, 44px minimum target, and reduced-motion-aware pending state.",
-      "html": "<button class=\"ds-refresh\" type=\"button\" aria-label=\"刷新订阅\" aria-busy=\"false\"><svg viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path d=\"M16.1 7.2A6.5 6.5 0 0 0 4.8 5.3L3 7.1M3 7.1V3.8M3 7.1h3.3M3.9 12.8a6.5 6.5 0 0 0 11.3 1.9l1.8-1.8m0 0v3.3m0-3.3h-3.3\"/></svg><span>刷新</span></button>",
-      "css": ".ds-refresh{color-scheme:light dark;font-family:var(--font-ui,-apple-system, BlinkMacSystemFont, \"Segoe UI\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif);}.ds-refresh{display:inline-flex;min-width:44px;min-height:44px;align-items:center;justify-content:center;gap:6px;padding:6px 10px;border:1px solid var(--line-strong, light-dark(#d4d4d8, #494951));border-radius:6px;background:transparent;color:var(--ink, light-dark(#242427, #ededf0));font-size:13px;line-height:1.5;text-decoration:none;cursor:pointer;touch-action:manipulation;}.ds-refresh:focus-visible{outline:2px solid var(--focus, light-dark(#2563eb, #a3bfff));outline-offset:2px;}@media(hover:hover){.ds-refresh:enabled:hover{background:var(--hover, light-dark(#f0f0f2, #29292e));color:var(--ink, light-dark(#242427, #ededf0));}}.ds-refresh:disabled{color:var(--muted, light-dark(#62626a, #b0b0b8));opacity:.5;cursor:default;}.ds-refresh svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.6;}.ds-refresh[aria-busy=\"true\"] svg{animation:ds-refresh-spin 900ms linear infinite;}@keyframes ds-refresh-spin{to{transform:rotate(360deg);}}@media(max-width:560px){.ds-refresh{width:44px;padding:0;}.ds-refresh span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}}@media(prefers-reduced-motion:reduce){.ds-refresh[aria-busy=\"true\"] svg{animation:none;}}"
+      "description": "The return action keeps a 44px minimum target and an explicit accessible name when its phone text is hidden.",
+      "html": "<button class=\"ds-action ds-return-action\" type=\"button\" aria-label=\"返回目录\"><svg viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path d=\"m8 4-6 6 6 6M2 10h15\"/></svg><span>返回目录</span></button>",
+      "css": ".ds-action{display:inline-flex;min-width:44px;min-height:44px;align-items:center;justify-content:center;gap:7px;padding:6px 10px;border:1px solid transparent;border-radius:0;background:transparent;color:var(--muted,#616557);font:400 .6875rem/1.6 var(--font-ui,system-ui,sans-serif);cursor:pointer;transition:background-color 140ms ease,color 140ms ease}.ds-action svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round}.ds-action:focus-visible{outline:2px solid var(--focus,#78634b);outline-offset:2px}.ds-action:disabled{opacity:.5;cursor:default}@media(hover:hover) and (pointer:fine){.ds-action:enabled:hover{background:var(--hover,#eae5da);color:var(--ink,#37392f)}}@media(prefers-reduced-motion:reduce){.ds-action{transition:none}}.ds-return-action{padding-inline:0}@media(max-width:767px){.ds-return-action{width:44px;padding:0}.ds-return-action span{display:none}}",
+      "refersTo": "button-ghost"
     },
     {
-      "name": "Ghost article navigation",
+      "name": "Text action",
       "kind": "button",
-      "refersTo": "button-ghost",
-      "description": "Previous/next controls with a disabled boundary state and optional desktop key hints.",
-      "html": "<div class=\"ds-switcher\" role=\"group\" aria-label=\"切换文章\"><button class=\"ds-navigation\" type=\"button\" aria-keyshortcuts=\"k\" disabled>上一篇 <kbd aria-hidden=\"true\">k</kbd></button><button class=\"ds-navigation\" type=\"button\" aria-keyshortcuts=\"j\">下一篇 <kbd aria-hidden=\"true\">j</kbd></button></div>",
-      "css": ".ds-navigation{color-scheme:light dark;font-family:var(--font-ui,-apple-system, BlinkMacSystemFont, \"Segoe UI\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif);}.ds-navigation{display:inline-flex;min-width:44px;min-height:44px;align-items:center;justify-content:center;gap:6px;padding:6px 10px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted, light-dark(#62626a, #b0b0b8));font-size:13px;line-height:1.5;text-decoration:none;cursor:pointer;touch-action:manipulation;}.ds-navigation:focus-visible{outline:2px solid var(--focus, light-dark(#2563eb, #a3bfff));outline-offset:2px;}@media(hover:hover){.ds-navigation:enabled:hover{background:var(--hover, light-dark(#f0f0f2, #29292e));color:var(--ink, light-dark(#242427, #ededf0));}}.ds-navigation:disabled{color:var(--muted, light-dark(#62626a, #b0b0b8));opacity:.5;cursor:default;}.ds-switcher{display:flex;gap:2px;}.ds-navigation kbd{display:none;}@media(min-width:1024px){.ds-navigation kbd{display:inline;padding:0 4px;border:1px solid var(--line-strong, light-dark(#d4d4d8, #494951));border-radius:3px;font:inherit;font-size:11px;line-height:1.4;}}"
+      "description": "A compact label retains a generous target for workflow-wide mark-as-read.",
+      "html": "<button class=\"ds-action ds-text-action\" type=\"button\">全部标为已读</button>",
+      "css": ".ds-action{display:inline-flex;min-width:44px;min-height:44px;align-items:center;justify-content:center;gap:7px;padding:6px 10px;border:1px solid transparent;border-radius:0;background:transparent;color:var(--muted,#616557);font:400 .6875rem/1.6 var(--font-ui,system-ui,sans-serif);cursor:pointer;transition:background-color 140ms ease,color 140ms ease}.ds-action svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round}.ds-action:focus-visible{outline:2px solid var(--focus,#78634b);outline-offset:2px}.ds-action:disabled{opacity:.5;cursor:default}@media(hover:hover) and (pointer:fine){.ds-action:enabled:hover{background:var(--hover,#eae5da);color:var(--ink,#37392f)}}@media(prefers-reduced-motion:reduce){.ds-action{transition:none}}.ds-text-action{padding-inline:0}",
+      "refersTo": "button-text"
     },
     {
-      "name": "Workflow text action",
-      "kind": "button",
-      "refersTo": "button-text",
-      "description": "Existing workflow-wide mark-as-read action; compact label with a 44px minimum target.",
-      "html": "<button class=\"ds-text-action\" type=\"button\">将此工作流全部标为已读</button>",
-      "css": ".ds-text-action{color-scheme:light dark;font-family:var(--font-ui,-apple-system, BlinkMacSystemFont, \"Segoe UI\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif);}.ds-text-action{display:inline-flex;min-width:44px;min-height:44px;align-items:center;justify-content:center;gap:6px;padding:6px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted, light-dark(#62626a, #b0b0b8));font-size:12px;line-height:1.5;text-decoration:none;cursor:pointer;touch-action:manipulation;}.ds-text-action:focus-visible{outline:2px solid var(--focus, light-dark(#2563eb, #a3bfff));outline-offset:2px;}@media(hover:hover){.ds-text-action:enabled:hover{background:var(--hover, light-dark(#f0f0f2, #29292e));color:var(--ink, light-dark(#242427, #ededf0));}}.ds-text-action:disabled{color:var(--muted, light-dark(#62626a, #b0b0b8));opacity:.5;cursor:default;}"
-    },
-    {
-      "name": "Original-source link",
-      "kind": "button",
-      "refersTo": "original-link",
-      "description": "The existing original-source link, with ink text and a hover underline.",
-      "html": "<a class=\"ds-original\" href=\"#original\" target=\"_blank\" rel=\"noopener noreferrer\">看原文</a>",
-      "css": ".ds-original{color-scheme:light dark;font-family:var(--font-ui,-apple-system, BlinkMacSystemFont, \"Segoe UI\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif);}.ds-original{display:inline-flex;min-width:44px;min-height:44px;align-items:center;justify-content:center;gap:6px;padding:6px 10px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--ink, light-dark(#242427, #ededf0));font-size:13px;line-height:1.5;text-decoration:none;cursor:pointer;touch-action:manipulation;}.ds-original:focus-visible{outline:2px solid var(--focus, light-dark(#2563eb, #a3bfff));outline-offset:2px;}.ds-original{font-weight:500;}.ds-original:hover{text-decoration:underline;text-underline-offset:4px;}.ds-original:disabled{color:var(--muted, light-dark(#62626a, #b0b0b8));opacity:.5;cursor:default;}@media(max-width:560px){.ds-original{padding-inline:6px;}}"
-    },
-    {
-      "name": "Workflow filter strip",
+      "name": "Subscription shelf",
       "kind": "nav",
-      "refersTo": "filter",
-      "description": "Pressed-state workflow buttons with unboxed counts. The static chevron demonstrates the presentation-only has-more state; production render/scroll/resize updates its visibility.",
-      "html": "<nav class=\"ds-filters ds-has-more\" aria-label=\"按工作流筛选\"><button class=\"ds-filter\" type=\"button\" aria-pressed=\"true\"><span>全部</span><span class=\"ds-filter-count ds-has-unread\" aria-label=\"33 篇未读\">33</span></button><button class=\"ds-filter\" type=\"button\" aria-pressed=\"false\"><span>技术观察</span><span class=\"ds-filter-count ds-has-unread\" aria-label=\"27 篇未读\">27</span></button><button class=\"ds-filter\" type=\"button\" aria-pressed=\"false\"><span>山野摄影</span><span class=\"ds-filter-count ds-has-unread\" aria-label=\"3 篇未读\">3</span></button><button class=\"ds-filter\" type=\"button\" aria-pressed=\"false\"><span>世界各地的城市、建筑与公共空间</span><span class=\"ds-filter-count\" aria-label=\"0 篇未读\">0</span></button></nav>",
-      "css": ".ds-filters{color-scheme:light dark;font-family:var(--font-ui,-apple-system, BlinkMacSystemFont, \"Segoe UI\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif);}.ds-filters{display:flex;gap:4px;max-width:360px;overflow-x:auto;padding-bottom:8px;scrollbar-color:var(--line-strong, light-dark(#d4d4d8, #494951)) var(--line, light-dark(#e4e4e7, #323237));}.ds-filters::-webkit-scrollbar{height:4px;}.ds-filters::-webkit-scrollbar-thumb{border-radius:2px;background:var(--line-strong, light-dark(#d4d4d8, #494951));}.ds-filters::-webkit-scrollbar-track{background:var(--line, light-dark(#e4e4e7, #323237));}.ds-filter{display:inline-flex;min-width:44px;min-height:44px;flex:0 0 auto;align-items:center;gap:8px;padding:6px 10px;border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;color:var(--muted, light-dark(#62626a, #b0b0b8));font:inherit;font-size:13px;line-height:1.5;white-space:nowrap;cursor:pointer;}.ds-filter[aria-pressed=\"true\"]{border-bottom-color:var(--ink, light-dark(#242427, #ededf0));color:var(--ink, light-dark(#242427, #ededf0));font-weight:600;}.ds-filter-count{min-width:18px;color:var(--faint, light-dark(#6c6c74, #a0a0aa));font-size:12px;font-variant-numeric:tabular-nums;text-align:center;}.ds-filter-count.ds-has-unread{color:var(--ink, light-dark(#242427, #ededf0));font-weight:600;}.ds-filters.ds-has-more::after{position:sticky;right:0;display:block;width:8px;height:8px;flex:0 0 8px;align-self:center;margin:0 2px 0 -10px;border-top:2px solid var(--muted, light-dark(#62626a, #b0b0b8));border-right:2px solid var(--muted, light-dark(#62626a, #b0b0b8));background:var(--page, light-dark(#fafafa, #18181b));transform:rotate(45deg);content:\"\";pointer-events:none;}.ds-filter:focus-visible{outline:2px solid var(--focus, light-dark(#2563eb, #a3bfff));outline-offset:-2px;}@media(hover:hover){.ds-filter:hover{background:var(--hover, light-dark(#f0f0f2, #29292e));color:var(--ink, light-dark(#242427, #ededf0));}}@media(forced-colors:active){.ds-filter[aria-pressed=\"true\"]{border-bottom-color:Highlight;}.ds-filter:focus-visible{outline-color:Highlight;}}"
+      "description": "Wrapping names and tabular unread counts; the selected shelf row uses ink and weight.",
+      "html": "<nav class=\"ds-shelf\" aria-label=\"按工作流筛选\"><button class=\"ds-workflow\" type=\"button\" aria-pressed=\"true\"><span>全部</span><span class=\"ds-count\">8</span></button><button class=\"ds-workflow\" type=\"button\" aria-pressed=\"false\"><span>中文文章</span><span class=\"ds-count\">3</span></button></nav>",
+      "css": ".ds-shelf{box-sizing:border-box;width:190px;padding:24px;background:var(--side,#eee9df);color:var(--ink,#37392f)}.ds-workflow{display:grid;width:100%;min-width:44px;min-height:48px;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding:10px 0;border:0;border-radius:0;background:transparent;color:var(--muted,#616557);font:400 .8125rem/1.7 var(--font-ui,system-ui,sans-serif);text-align:start;cursor:pointer}.ds-workflow>span:first-child{overflow-wrap:anywhere}.ds-workflow[aria-pressed=\"true\"]{color:var(--ink,#37392f);font-weight:600}.ds-count{font-size:.75rem;font-weight:400;font-variant-numeric:tabular-nums}.ds-workflow:focus-visible{outline:2px solid var(--focus,#78634b);outline-offset:-2px}@media(hover:hover) and (pointer:fine){.ds-workflow:hover{background:var(--hover,#eae5da);color:var(--ink,#37392f)}.ds-workflow[aria-pressed=\"true\"]:hover{background:transparent}}",
+      "refersTo": "workflow-sidebar"
     },
     {
-      "name": "Current and unread queue rows",
+      "name": "Current article row",
       "kind": "custom",
-      "refersTo": "article-row-current",
-      "description": "Current read row and unread row keep separate selection edges, dots, title weights, metadata, and optional two-line previews.",
-      "html": "<div class=\"ds-rows\"><button class=\"ds-row ds-read\" type=\"button\" aria-current=\"true\" aria-label=\"已读：技术观察 / 软件札记，SQLite in production：一次写入队列的排障记录\"><span class=\"ds-row-source\"><span class=\"ds-workflow\">技术观察</span><span class=\"ds-source-divider\">/</span><span class=\"ds-source-name\">软件札记</span></span><time class=\"ds-row-time\">4分钟前</time><span class=\"ds-row-title\">SQLite in production：一次写入队列的排障记录</span><span class=\"ds-row-preview\">AI 摘要 批处理减少锁竞争；观测延迟比盲目增加并发更有效。</span></button><button class=\"ds-row ds-unread\" type=\"button\" aria-label=\"未读：山野摄影 / Field Notes，山脊上的第一束光 · Alpine light\"><span class=\"ds-row-source\"><span class=\"ds-workflow\">山野摄影</span><span class=\"ds-source-divider\">/</span><span class=\"ds-source-name\">Field Notes</span></span><time class=\"ds-row-time\">1小时前</time><span class=\"ds-row-title\">山脊上的第一束光 · Alpine light</span><span class=\"ds-row-preview\">清晨五点，从山脚出发。这组照片记录了光线掠过山脊的过程。</span></button></div>",
-      "css": ".ds-rows{color-scheme:light dark;font-family:var(--font-ui,-apple-system, BlinkMacSystemFont, \"Segoe UI\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif);}.ds-rows{max-width:360px;background:var(--page, light-dark(#fafafa, #18181b));border-top:1px solid var(--line, light-dark(#e4e4e7, #323237));}.ds-row{position:relative;display:grid;width:100%;min-width:0;grid-template-columns:minmax(0,1fr) auto;gap:7px 12px;padding:18px 10px 18px 20px;border:0;border-bottom:1px solid var(--line, light-dark(#e4e4e7, #323237));border-radius:0;background:transparent;text-align:start;cursor:pointer;font:inherit;}.ds-row.ds-unread::after{position:absolute;top:47px;left:6px;width:5px;height:5px;border-radius:50%;background:var(--ink, light-dark(#242427, #ededf0));content:\"\";}.ds-row[aria-current=\"true\"]{background:var(--selected, light-dark(#ebebee, #303035));}.ds-row[aria-current=\"true\"]::before{position:absolute;top:12px;bottom:12px;left:0;width:2px;background:var(--ink, light-dark(#242427, #ededf0));content:\"\";}.ds-row-source{display:flex;min-width:0;grid-column:1;align-items:center;gap:6px;overflow:hidden;color:var(--muted, light-dark(#62626a, #b0b0b8));font-size:12px;line-height:1.5;white-space:nowrap;}.ds-workflow{max-width:72%;overflow:hidden;font-weight:500;text-overflow:ellipsis;}.ds-source-divider{flex-shrink:0;color:var(--faint, light-dark(#6c6c74, #a0a0aa));}.ds-source-name{min-width:0;overflow:hidden;text-overflow:ellipsis;}.ds-row-time{grid-column:2;grid-row:1;color:var(--muted, light-dark(#62626a, #b0b0b8));font-size:12px;font-variant-numeric:tabular-nums;line-height:1.5;white-space:nowrap;}.ds-row-title,.ds-row-preview{min-width:0;grid-column:1/-1;overflow-wrap:anywhere;}.ds-row-title{color:var(--ink, light-dark(#242427, #ededf0));font-size:15px;font-weight:500;line-height:1.55;}.ds-row.ds-unread .ds-row-title{font-weight:650;}.ds-row.ds-read .ds-row-title{color:var(--read, light-dark(#686870, #b0b0b8));}.ds-row[aria-current=\"true\"] .ds-row-title{color:var(--ink, light-dark(#242427, #ededf0));font-weight:600;}.ds-row-preview{display:-webkit-box;margin:0;overflow:hidden;color:var(--muted, light-dark(#62626a, #b0b0b8));font-size:13px;line-height:1.6;-webkit-box-orient:vertical;-webkit-line-clamp:2;}.ds-row:focus-visible{outline:2px solid var(--focus, light-dark(#2563eb, #a3bfff));outline-offset:-2px;}@media(hover:hover){.ds-row:hover{background:var(--hover, light-dark(#f0f0f2, #29292e));}.ds-row[aria-current=\"true\"]:hover{background:var(--selected, light-dark(#ebebee, #303035));}}@media(max-width:560px){.ds-row{padding-inline:18px 4px;}.ds-row.ds-unread::after{left:4px;}}@media(forced-colors:active){.ds-row[aria-current=\"true\"]{outline:2px solid Highlight;outline-offset:-2px;}.ds-row.ds-unread::after{background:CanvasText;}.ds-row:focus-visible{outline-color:Highlight;}}"
+      "description": "A flat serif directory row retains separate current-paper and unread-dot states.",
+      "html": "<button class=\"ds-entry\" type=\"button\" aria-current=\"true\"><span class=\"ds-source\">中文文章</span><time class=\"ds-time\">12分钟前</time><span class=\"ds-entry-title\">留待慢读的文章</span><span class=\"ds-excerpt\">文章摘要在目录中显示两行，正文从阅读区继续。</span><span class=\"ds-origin\">文章来源</span></button>",
+      "css": ".ds-entry{position:relative;display:grid;width:100%;min-width:0;grid-template-columns:minmax(0,1fr) auto;gap:10px 8px;padding:23px 12px 24px;border:0;border-bottom:1px solid var(--line,#d9d6cb);border-radius:0;background:var(--selected,#eae6db);color:var(--ink,#37392f);text-align:start;cursor:pointer}.ds-entry::after{position:absolute;top:31px;left:3px;width:4px;height:4px;border-radius:50%;background:var(--accent,#78634b);content:\"\"}.ds-source,.ds-time,.ds-origin{color:var(--muted,#616557);font:400 .6875rem/1.8 var(--font-ui,system-ui,sans-serif)}.ds-time{font-variant-numeric:tabular-nums;white-space:nowrap}.ds-entry-title,.ds-excerpt,.ds-origin{grid-column:1/-1;min-width:0;overflow-wrap:anywhere}.ds-entry-title{color:var(--accent,#78634b);font:500 19px/1.7 var(--font-reading,Georgia,serif);letter-spacing:-.015em;text-wrap:pretty}.ds-excerpt{display:-webkit-box;overflow:hidden;color:var(--muted,#616557);font:400 13px/1.9 var(--font-reading,Georgia,serif);-webkit-box-orient:vertical;-webkit-line-clamp:2}.ds-origin{margin-top:4px}.ds-entry:focus-visible{outline:2px solid var(--focus,#78634b);outline-offset:-2px}@media(hover:hover) and (pointer:fine){.ds-entry:hover{background:var(--selected,#eae6db)}}",
+      "refersTo": "article-row-current"
     },
     {
-      "name": "Flat reading surface and artifact blocks",
+      "name": "Open-page preview",
       "kind": "custom",
-      "refersTo": "reading-surface",
-      "description": "Existing fixture content demonstrates lead summary, lead translation, then original. Blocks keep emitted source order, labels, and separators.",
-      "html": "<article class=\"ds-reading\"><div class=\"ds-reading-meta\"><span class=\"ds-reading-source\">技术观察 / 软件札记</span><time datetime=\"2026-12-07T01:49:02Z\">2026年12月7日 01:49:02</time></div><h1 tabindex=\"-1\">SQLite in production：一次写入队列的排障记录</h1><div class=\"ds-prose\"><p><strong>AI 摘要</strong></p><p>批处理减少锁竞争；观测延迟比盲目增加并发更有效。</p><hr><p><strong>AI 翻译</strong></p><p>在生产环境中使用 SQLite</p><p>本次排障从写入队列开始。</p><hr><p><strong>原文</strong></p><h2>写入队列与背压</h2><p>先测量，再决定并发度。</p></div></article>",
-      "css": ".ds-reading{color-scheme:light dark;font-family:var(--font-ui,-apple-system, BlinkMacSystemFont, \"Segoe UI\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif);}.ds-reading{max-width:808px;margin:0 auto;padding:0 0 64px;background:var(--paper, light-dark(#fff, #1e1e21));color:var(--ink, light-dark(#242427, #ededf0));}.ds-reading-meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;margin-bottom:16px;color:var(--muted, light-dark(#62626a, #b0b0b8));font-size:12px;line-height:1.7;}.ds-reading-source{min-width:0;overflow-wrap:anywhere;font-weight:500;}.ds-reading-meta time{font-variant-numeric:tabular-nums;}.ds-reading-meta time:not(:empty)::before{margin-right:12px;color:var(--faint, light-dark(#6c6c74, #a0a0aa));content:\"/\";}.ds-reading>h1{margin:0 0 32px;font-size:clamp(1.625rem,2.3vw,2rem);font-weight:650;letter-spacing:-.025em;line-height:1.4;text-wrap:balance;overflow-wrap:anywhere;}.ds-prose{max-width:75ch;font-size:17px;line-height:1.9;overflow-wrap:anywhere;}.ds-prose>:first-child{margin-top:0;}.ds-prose p{margin:0 0 1.15em;text-wrap:pretty;}.ds-prose strong{font-weight:650;}.ds-prose hr{height:1px;margin:1.75em 0;border:0;background:var(--line, light-dark(#e4e4e7, #323237));}.ds-prose h2{margin:1.8em 0 .65em;font-size:1.3em;font-weight:650;letter-spacing:-.02em;line-height:1.45;text-wrap:balance;}.ds-prose a[href]{color:var(--ink, light-dark(#242427, #ededf0));text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px;}.ds-reading>h1:focus-visible{outline:2px solid var(--focus, light-dark(#2563eb, #a3bfff));outline-offset:2px;}.ds-prose a:focus-visible{outline:2px solid var(--focus, light-dark(#2563eb, #a3bfff));outline-offset:2px;}@media(min-width:1024px){.ds-reading{max-width:704px;}.ds-prose{font-size:18px;}}@media(max-width:560px){.ds-reading-meta{gap:4px 10px;}}@media(prefers-color-scheme:dark){.ds-prose{line-height:1.95;letter-spacing:.005em;}}"
+      "description": "A bounded serif article with quiet provenance and body spacing, without a card frame.",
+      "html": "<article class=\"ds-reading\"><h1 class=\"ds-article-title\">文章标题</h1><div class=\"ds-reading-meta\"><span>文章来源</span><time>2026年12月7日</time></div><div class=\"ds-prose\"><p>文章正文沿用发布内容，衬线文字与留白让阅读保持安静。</p><p>段落保留自己的节奏，来源与操作退到正文之外。</p></div></article>",
+      "css": ".ds-reading{max-width:650px;margin:30px auto 0;padding:0 0 80px;background:var(--paper,#faf7ef);color:var(--ink,#37392f)}.ds-article-title{margin:0 0 24px;font:500 clamp(1.9375rem,2.7vw,2.4375rem)/1.6 var(--font-reading,Georgia,serif);letter-spacing:-.015em;text-wrap:balance;overflow-wrap:anywhere}.ds-reading-meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 19px;margin-bottom:31px;padding-bottom:28px;border-bottom:1px solid var(--line,#d9d6cb);color:var(--muted,#616557);font:400 .6875rem/1.8 var(--font-ui,system-ui,sans-serif)}.ds-reading-meta time{font-variant-numeric:tabular-nums}.ds-prose{min-width:0;max-width:100%;font:400 17px/2.1 var(--font-reading,Georgia,serif);letter-spacing:.015em;overflow-wrap:anywhere}.ds-prose p{margin:0 0 1.3em;text-wrap:pretty}",
+      "refersTo": "reading-preview"
     },
     {
-      "name": "Inline feed status",
+      "name": "Focused reading measure",
       "kind": "custom",
-      "description": "An existing feed notice remains plain wrapping text with a top rule.",
-      "html": "<p class=\"ds-status\" role=\"status\">正在刷新，已显示的文章可以继续阅读。</p>",
-      "css": ".ds-status{color-scheme:light dark;font-family:var(--font-ui,-apple-system, BlinkMacSystemFont, \"Segoe UI\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif);}.ds-status{margin:0;padding:16px 8px;border-top:1px solid var(--line, light-dark(#e4e4e7, #323237));color:var(--muted, light-dark(#62626a, #b0b0b8));font-size:13px;line-height:1.7;overflow-wrap:anywhere;}"
+      "refersTo": "reading-focus",
+      "description": "The centered 660px desktop article measure retains visible refresh feedback at top 64px/right 52px. At 768–959px, the 80px original link centers in the footer with right calc(50% - 40px), top auto, bottom max(8px, env(safe-area-inset-bottom)), and z-index 5; from 960px it sits at right 44px/top 210px. Phone reading feedback uses top 58px plus the safe area and 25px side insets. Failure feedback offers 可点击刷新重试.",
+      "html": "<article class=\"ds-focus-reading\"><h1 class=\"ds-focus-title\">文章标题</h1><div class=\"ds-focus-meta\"><span>文章来源</span><time>2026年12月7日</time></div><div class=\"ds-focus-prose\"><p>正文居中，导航退到页边。衬线标题与宽松行距构成专注阅读的层级。</p></div></article>",
+      "css": ".ds-focus-reading{max-width:660px;margin:52px auto 0;padding:0 0 120px;background:var(--page,#f5f1e8);color:var(--ink,#37392f)}.ds-focus-title{margin:0 0 29px;font:500 47px/1.6 var(--font-reading,Georgia,serif);letter-spacing:.015em;text-align:center;text-wrap:balance;overflow-wrap:anywhere}.ds-focus-meta{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:center;gap:8px 24px;margin-bottom:47px;color:var(--muted,#616557);font:400 .6875rem/1.8 var(--font-ui,system-ui,sans-serif)}.ds-focus-meta time{font-variant-numeric:tabular-nums}.ds-focus-prose{min-width:0;max-width:100%;font:400 18px/2.15 var(--font-reading,Georgia,serif);letter-spacing:.015em;overflow-wrap:anywhere}.ds-focus-prose p{margin:0 0 1.3em;text-wrap:pretty}"
     },
     {
-      "name": "Desktop detail placeholder",
+      "name": "Published artifact label",
       "kind": "custom",
-      "description": "Existing desktop guidance uses centered text and space before an article is selected.",
-      "html": "<section class=\"ds-detail-empty\" aria-label=\"文章阅读区\"><h2>选择一篇文章</h2><p>从左侧列表打开文章，在这里接着读。</p></section>",
-      "css": ".ds-detail-empty{color-scheme:light dark;font-family:var(--font-ui,-apple-system, BlinkMacSystemFont, \"Segoe UI\", Arial, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif);}.ds-detail-empty{display:flex;min-width:0;flex-direction:column;align-items:center;justify-content:center;padding:32px;color:var(--muted, light-dark(#62626a, #b0b0b8));text-align:center;}.ds-detail-empty h2{margin:0;color:var(--ink, light-dark(#242427, #ededf0));font-size:18px;font-weight:600;}.ds-detail-empty p{margin:10px 0 0;font-size:14px;line-height:1.7;}"
+      "description": "A quiet sans label separates the published artifact without a decorative card.",
+      "html": "<div class=\"ds-artifact\"><p class=\"ds-content-label\"><strong>AI 摘要</strong></p><p class=\"ds-artifact-body\">已发布的摘要正文。</p></div>",
+      "css": ".ds-artifact{color:var(--ink,#37392f);font:400 17px/2.1 var(--font-reading,Georgia,serif);letter-spacing:.015em}.ds-content-label{margin:30px 0 14px;color:var(--muted,#616557);font:500 .6875rem/1.8 var(--font-ui,system-ui,sans-serif);letter-spacing:0}.ds-content-label strong{font:inherit}.ds-artifact-body{margin:0 0 1.3em}"
+    },
+    {
+      "name": "Technical code block",
+      "kind": "custom",
+      "description": "Shelf paper and local scrolling retain code formatting within the article measure.",
+      "html": "<pre class=\"ds-code\"><code>async def read_feed(source):\n    return await source.fetch()</code></pre>",
+      "css": ".ds-code{max-width:100%;overflow:auto;margin:1.5em 0;padding:22px;border:0;border-radius:0;background:var(--side,#eee9df);color:var(--ink,#37392f);font:400 .8125rem/1.8 var(--font-code,ui-monospace,monospace);letter-spacing:0;tab-size:4}.ds-code code{padding:0;background:transparent;font:inherit;white-space:pre}@media(max-width:767px){.ds-code{padding:18px}}",
+      "refersTo": "technical-block"
+    },
+    {
+      "name": "Image viewer action",
+      "kind": "button",
+      "description": "Square warm-ink controls on the fixed dark viewer, independent of reader theme.",
+      "html": "<button class=\"ds-viewer-button\" type=\"button\" aria-label=\"关闭大图\"><svg viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path d=\"m5 5 10 10M15 5 5 15\"/></svg></button>",
+      "css": ".ds-viewer-button{display:inline-flex;min-width:44px;min-height:44px;align-items:center;justify-content:center;gap:8px;padding:8px 12px;border:1px solid var(--viewer-line,#484c40);border-radius:0;background:#292c25;color:var(--viewer-ink,#e2dece);font:400 .875rem/1.5 var(--font-ui,system-ui,sans-serif);cursor:pointer}.ds-viewer-button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round}.ds-viewer-button:focus-visible{outline:2px solid #c1ad8b;outline-offset:2px}@media(hover:hover) and (pointer:fine){.ds-viewer-button:hover{background:#33382d}}",
+      "refersTo": "lightbox-button"
     }
   ],
   "narrative": {
-    "northStar": "A flat reading workspace",
-    "overview": "RSS Pipeline's reader is quiet, modern, and precise in the gray character of Linear/Vercel. Neutral surfaces, a shared local sans face, and restrained rules make the reading queue easy to scan while the article receives the widest, clearest surface. The visual system supports frequent personal reading on phone and desktop.\n\nType, alignment, spacing, and explicit state markers supply hierarchy. Sticky bars are opaque, list rows are flat, and the article sits directly on the reading surface. This document describes `/reader`; the admin's existing gray character is a visual reference rather than a claim that every admin component shares these exact tokens.",
+    "northStar": "书间",
+    "overview": "The reader feels like a quiet desk and an open book. Warm paper, dark ink, serif titles, and generous prose spacing give published articles room to breathe. A compact directory supports scanning; focused reading lets the article occupy the center while navigation moves to the page edges.\n\nLight and dark are complete reading themes with the same geometry and type hierarchy. Paper tones define structure without decoration, and real photographs keep their color. This system describes `/reader` and its assets; `/admin` keeps its existing quiet gray, flat interface.",
     "keyCharacteristics": [
-      "Neutral surfaces and strong text roles in both system themes.",
-      "Local sans typography for interface and prose; local monospace for code.",
-      "A square queue with separate unread and current-item markers.",
-      "Opaque bars, fine dividers, and a reading surface without a card frame.",
-      "Static HTML, CSS, and browser JavaScript with no added visual resources."
+      "Warm paper and dark ink, selected by the system color scheme.",
+      "Self-hosted Chinese and Latin serifs for reading; system sans for controls and metadata.",
+      "A quiet directory, a bounded preview, and a centered focus measure.",
+      "Flat surfaces, fine rules, square controls, and explicit unread and current states.",
+      "Natural article imagery and a full-color image viewer."
     ],
     "rules": [
       {
-        "name": "The State Has Structure Rule",
-        "body": "Selection combines a neutral fill with a narrow edge; unread combines a dot with title weight. Keep these structural signals alongside color.",
+        "name": "The Paper Roles Rule",
+        "body": "Keep shelf, directory, and preview as distinct paper tones; use the page role across the focused article.",
+        "section": "colors"
+      },
+      {
+        "name": "The System Theme Rule",
+        "body": "Follow `prefers-color-scheme`; the reader has no manual theme or font-size picker.",
         "section": "colors"
       },
       {
         "name": "The Reading Measure Rule",
-        "body": "Keep article prose comfortable before increasing density: its maximum is 75ch within the available reading width. The smaller metadata, preview, list-title, and key-hint roles are scoped exceptions, not a body-text scale for new reading content.",
+        "body": "Keep the preview at a maximum of 650px and focused desktop prose at a maximum of 660px; let long titles wrap without widening the body.",
         "section": "typography"
       },
       {
         "name": "The Opaque Surface Rule",
-        "body": "Sticky controls retain the paper role while content scrolls beneath them; depth does not depend on transparency or shadow.",
+        "body": "Keep scrolling controls solid so article text and photography never show through them.",
         "section": "elevation"
       }
     ],
     "dos": [
-      "**Do** use the neutral role pairs and let the system scheme choose the theme.",
-      "**Do** retain 44px minimum control targets and visible inset focus inside scrolling regions.",
-      "**Do** give reading content one surface, comfortable prose, and the available phone width.",
-      "**Do** preserve separate unread/current markers, source labels, artifact blocks, and emitted content order.",
-      "**Do** use local fonts, inline SVG/CSS geometry, and existing feed media."
+      "**Do** preserve the warm paper roles and complete dark ink theme selected by the system.",
+      "**Do** use the bundled serifs for titles and reading, and system sans for controls and provenance.",
+      "**Do** retain the 650px preview, 660px focus measure, and generous prose line height.",
+      "**Do** preserve 44px minimum targets, visible keyboard focus, and reduced-motion support.",
+      "**Do** preserve real photograph color, natural article image proportions, thumbnails, and the image viewer.",
+      "**Do** keep published artifact order, source labels, read state, history, and scroll position intact."
     ],
     "donts": [
-      "**Don't** introduce gradients, glassmorphism, translucent sticky bars, shadows, or nested decorative cards.",
-      "**Don't** tint workflow or AI panels or use gray text on colored backgrounds.",
-      "**Don't** load outside fonts, decorative images, a UI framework, or new runtime dependencies for visual styling.",
-      "**Don't** apply compact queue metadata sizes to article prose or invent a display font.",
-      "**Don't** change filtering, read state, history, keyboard navigation, or artifact ordering as a styling choice."
+      "**Don't** introduce gradients, glass, shadows, decorative AI styling, or nested cards.",
+      "**Don't** turn the reader back into a cool white, sans-only workspace.",
+      "**Don't** recolor, desaturate, blend, or force a fixed-height crop onto article photographs.",
+      "**Don't** add manual theme or font-size controls that the reader does not implement.",
+      "**Don't** fetch runtime fonts or decorative resources from outside the application origin.",
+      "**Don't** apply these reader tokens to the admin or change publishing behavior as a visual decision."
     ]
   }
 }

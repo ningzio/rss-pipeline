@@ -22,14 +22,14 @@ FastAPI serves static HTML, CSS, and browser JavaScript. The reader fetches the 
 
 - Preserve workflow filters, unread counts, opening an item marking it read, workflow-wide mark-as-read, previous/next controls, j/k shortcuts, history/deep links, scroll restoration, refresh, and cross-tab read synchronization.
 - Preserve distinct original, AI summary, and AI translation labels and artifact blocks. Do not change feed rendering or artifact ordering in a visual redesign. The reader preserves published order, including summary → original → translation and existing translation-at-lead arrangements; source artifact positions remain authoritative.
-- Keep plain static resources and browser rendering: no frameworks, external fonts, decorative image resources, or new runtime dependencies. Keep the existing PWA shell and system dark mode.
+- Keep plain static resources and browser rendering: no frameworks, remotely fetched fonts, decorative image resources, or new runtime dependencies. The reader uses bundled, self-hosted Noto Serif SC and Literata for reading, with system fonts for controls and code. Keep the existing PWA shell and system dark mode.
 - Keep functionality and information architecture fixed. This task changes visual presentation and usability only.
 - Never read or change production configuration/data while verifying. Use the isolated fixture in `tests/reader_audit_fixture.py`.
 - Bump reader asset and service-worker versions together when shipping static changes. Maintain no-store response policy.
 
 ## Brand Commitments
 
-A simple, modern, flat interface in the quiet gray character of Linear/Vercel, matching the admin. No gradients, glassmorphism, nested decorative cards, gray text on colored panels, or decorative AI styling. Existing Chinese product and control labels remain product truth.
+The reader follows 书间: warm paper in light mode, dark ink and warm white for system night reading, serif titles and prose, a quiet directory, and centered focused reading. Published photographs keep their natural proportions and color. The admin keeps its simple, modern, flat interface in the quiet gray character of Linear/Vercel. Both surfaces avoid gradients, glassmorphism, nested decorative cards, and decorative AI styling. Existing Chinese product and control labels remain product truth.
 
 ## Evidence on Hand
 

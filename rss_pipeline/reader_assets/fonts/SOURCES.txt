@@ -1,0 +1,10 @@
+Noto Serif SC / Reader Song — SIL Open Font License 1.1.
+Source: https://github.com/google/fonts/tree/main/ofl/notoserifsc
+NotoSerifSC[wght].ttf; instanced at weight 400, WOFF2 subsets retain all 30,928 encoded glyphs.
+common: GB2312 + Latin and punctuation; extended: all remaining source characters.
+Produced with FontTools 4.69.1; family renamed in CSS only, font name metadata unchanged.
+
+Literata — SIL Open Font License 1.1.
+Source: https://fonts.google.com/specimen/Literata
+Self-hosted Latin and Latin Extended variable WOFF2 via Impeccable font-fetch.
+No runtime font requests leave this application origin.

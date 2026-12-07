@@ -195,7 +195,7 @@ def test_reader_page_and_shell_routes_are_public(tmp_path, monkeypatch):
         versions = {asset.rsplit("?v=", 1)[1] for asset in assets}
         assert len(versions) == 1
         version = versions.pop()
-        assert version == "20261207.7"
+        assert version == "20261207.8"
         assert f'"rss-reader-shell-{version}"' in worker.text
         manifest_url = f"/reader/manifest.webmanifest?v={version}"
         assert f'href="{manifest_url}"' in page.text
@@ -213,6 +213,28 @@ def test_reader_page_and_shell_routes_are_public(tmp_path, monkeypatch):
             assert response.headers["cache-control"] == "no-store"
         for icon in manifest.json()["icons"]:
             assert icon["src"] in assets
+
+
+def test_reader_fonts_are_public_self_hosted_versioned_assets(tmp_path):
+    app = create_app(config(TECH), tmp_path, fetcher=SourceResponses(**{TECH: []}), ai=UnusedAI())
+    with TestClient(app) as client:
+        page = client.get("/reader").text
+        version = re.search(r'reader.css\?v=([^" ]+)', page).group(1)
+        css = client.get(f"/reader/assets/reader.css?v={version}").text
+        assert f'fonts.css?v={version}' in css
+        fonts = client.get(f"/reader/assets/fonts.css?v={version}")
+        assert fonts.headers["cache-control"] == "no-store"
+        assert "Reader Song" in fonts.text and "Literata" in fonts.text
+        worker = client.get("/reader/sw.js").text
+        assert f'"/reader/assets/fonts.css?v={version}"' in worker
+        resources = re.findall(r"url\('([^']+)'\)", fonts.text)
+        assert len(resources) == 4
+        for resource in resources:
+            assert resource.startswith("fonts/") and resource.endswith(f".woff2?v={version}")
+            response = client.get("/reader/assets/" + resource)
+            assert response.status_code == 200
+            assert response.content.startswith(b"wOF2")
+            assert response.headers["cache-control"] == "no-store"
 
 
 def test_page_favicons_share_reader_brand_asset(tmp_path):
