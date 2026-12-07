@@ -86,9 +86,12 @@ def route_units(page, base):
 def check_history(page, base, out, width):
     load(page, base)
     source(page, "小众软件")
+    page.evaluate("document.fonts.ready")
     row = page.locator(".entry").nth(5)
     row.scroll_into_view_if_needed()
     row.focus()
+    expect(page.locator("#list-meta")).to_have_attribute("aria-hidden", "true")
+    page.wait_for_function("() => document.querySelector('#list-meta').getAnimations().length === 0")
     key = row.get_attribute("data-entry")
     feed, guid = json.loads(key)
     read_key = "rss-reader:read:v1:" + quote(feed, safe="") + ":" + quote(guid, safe="")
@@ -103,25 +106,39 @@ def check_history(page, base, out, width):
     assert page.evaluate("navigation.currentEntry.index") == start + 1
     page.locator("#article-view").evaluate("e => e.scrollTop = 300")
     page.wait_for_function("() => history.state.readTop === 300")
-    page.locator("#next-article").click()
-    second = page.url
-    assert second == base + resource("appinn-6")
-    assert page.evaluate("navigation.currentEntry.index") == start + 2
-    page.locator("#article-view").evaluate("e => e.scrollTop = 450")
-    page.wait_for_function("() => history.state.readTop === 450")
-    page.go_back()
-    expect(page).to_have_url(first)
-    expect(page.locator("#article-view")).to_have_js_property("scrollTop", 300)
-    page.go_forward()
-    expect(page).to_have_url(second)
-    expect(page.locator("#article-view")).to_have_js_property("scrollTop", 450)
+    urls = [first]
+    read_top = 300
+    if width >= 768:
+        # T-78 keeps desktop j/k navigation and removes previous/next buttons.
+        page.keyboard.press("j")
+        second = base + resource("appinn-6")
+        expect(page).to_have_url(second)
+        urls.append(second)
+        assert page.evaluate("navigation.currentEntry.index") == start + 2
+        read_top = 450
+        page.locator("#article-view").evaluate("e => e.scrollTop = 450")
+        page.wait_for_function("() => history.state.readTop === 450")
+        page.go_back()
+        expect(page).to_have_url(first)
+        expect(page.locator("#article-view")).to_have_js_property("scrollTop", 300)
+        page.go_forward()
+        expect(page).to_have_url(second)
+    else:
+        page.go_back()
+        expect(page.locator("#reader-layer")).not_to_be_visible()
+        expect(page.locator("#timeline-scroll")).to_have_js_property("scrollTop", list_top)
+        page.go_forward()
+        expect(page).to_have_url(first)
+    expect(page.locator("#article-view")).to_have_js_property("scrollTop", read_top)
     page.reload()
     wait_reader(page)
-    expect(page.locator("#article-view")).to_have_js_property("scrollTop", 450)
-    assert page.evaluate("navigation.currentEntry.index") == start + 2
-    page.locator("#next-article").click()
-    third = page.url
-    assert third == base + resource("appinn-7")
+    expect(page.locator("#article-view")).to_have_js_property("scrollTop", read_top)
+    assert page.evaluate("navigation.currentEntry.index") == start + len(urls)
+    if width >= 768:
+        page.keyboard.press("j")
+        third = base + resource("appinn-7")
+        expect(page).to_have_url(third)
+        urls.append(third)
     page.locator("#close-reader" if width >= 768 else "#back-to-list").click()
     expect(page.locator("#reader-layer")).not_to_be_visible()
     expect(page).to_have_url(base + "/reader")
@@ -130,7 +147,7 @@ def check_history(page, base, out, width):
     expect(page.locator("#feed-filters")).to_have_js_property("scrollTop", source_top)
     assert page.evaluate("document.activeElement.dataset.entry") == key
     assert page.evaluate("navigation.currentEntry.index") == start
-    for url in (first, second, third):
+    for url in urls:
         page.go_forward()
         expect(page).to_have_url(url)
         wait_reader(page)
@@ -140,9 +157,9 @@ def check_history(page, base, out, width):
     assert page.evaluate("key => localStorage.getItem(key)", read_key) == "1"
     assert page.evaluate("localStorage.getItem('unrelated-preference')") == "keep"
     keys = page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('rss-reader:read:v1:'))")
-    assert len(keys) == 3 and all("urn%3Arss-pipeline%3A" in key for key in keys), keys
+    assert len(keys) == len(urls) and all("urn%3Arss-pipeline%3A" in key for key in keys), keys
     page.screenshot(path=str(out / f"{width}-list-restored.png"))
-    return {"entry_urls": [first, second, third], "list_top": list_top,
+    return {"entry_urls": urls, "list_top": list_top,
             "source_top": source_top, "guid_storage_keys": keys, "refresh_and_history": True}
 
 

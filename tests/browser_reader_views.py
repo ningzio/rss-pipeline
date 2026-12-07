@@ -290,8 +290,11 @@ def docked_reader(page, base, out, theme):
     label = f"1440-{theme}"
     load(page, base)
     source(page, "小众软件")
+    page.evaluate("document.fonts.ready")
     row = page.locator(".entry").nth(8)
     row.scroll_into_view_if_needed()
+    expect(page.locator("#list-meta")).to_have_attribute("aria-hidden", "true")
+    page.wait_for_function("() => document.querySelector('#list-meta').getAnimations().length === 0")
     key = row.get_attribute("data-entry")
     list_top = page.locator("#timeline-scroll").evaluate("e => e.scrollTop")
     assert list_top > 0
@@ -408,6 +411,8 @@ def docked_reader(page, base, out, theme):
     # The 768px shell breakpoint is also the modal/docked-reader breakpoint.
     page.locator(".entry").nth(8).click()
     wait_reader(page)
+    feed_id, guid = json.loads(key)
+    reader_url = base + f"/reader/feeds/{feed_id}/entries/{guid.rsplit(':', 1)[1][:12]}"
     widths = {}
     for width in (767, 768, 1199, 1200, 390, 1440):
         height = 844 if width < 768 else 1000
@@ -424,7 +429,7 @@ def docked_reader(page, base, out, theme):
             widths[str(width)] = box
         else:
             widths[str(width)] = dock_geometry(page, 328 if width >= 1200 else 80)
-        assert page.evaluate("decodeURIComponent(location.hash.slice(7))") == key
+        assert page.url == reader_url
     page.set_viewport_size({"width":768,"height":1000})
     page.locator("#reader-expand-sources").click()
     expect(page.locator("#workflow-navigation")).to_have_attribute("aria-modal", "true")
