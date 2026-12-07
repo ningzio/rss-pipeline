@@ -23,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from .admin import ASSETS
 from .admin import router as admin_router
 from .ai import AIClients
-from .config import AIProvider, Config, WorkflowConfig
+from .config import AIProvider, Config, SourceView, WorkflowConfig, public_source_id
 from .config_file import ConfigFile
 from .config_secrets import SecretStore, resolve_secret
 from .items import Artifact, Item, plain_text, xml_text
@@ -136,7 +136,11 @@ def _render_feed(workflow: WorkflowConfig, url: str, entries: list[FeedEntry]) -
         ET.SubElement(element, "title").text = xml_text(item_title)
         if source:
             public_source_url = urlsplit(str(source.url))._replace(query="").geturl()
-            ET.SubElement(element, "source", url=xml_text(public_source_url)).text = xml_text(
+            ET.SubElement(
+                element, "source", url=xml_text(public_source_url),
+                id=public_source_id(workflow.id, source.key),
+                view=source.view if source.view in SourceView else SourceView.ARTICLE,
+            ).text = xml_text(
                 source_name
             )
         if item.link:
@@ -400,10 +404,34 @@ def create_app(
     @application.get("/reader/api/feeds")
     async def reader_feeds(request: Request) -> JSONResponse:
         async with request.app.state.state_lock:
-            feeds = [
-                {"id": workflow.id, "title": workflow.title or workflow.id}
+            snapshots = [
+                (workflow, request.app.state.pollers.get(workflow.id))
                 for workflow in request.app.state.workflows.values()
             ]
+
+        def directory() -> list[dict]:
+            feeds = []
+            for workflow, poller in snapshots:
+                titles = poller.store.source_titles() if poller else {}
+                sources = []
+                for source in workflow.sources:
+                    title = source.label or titles.get(source.key) or source.id or "未命名来源"
+                    match = _RELEASE_NOTES_TITLE.match(title)
+                    if not source.label and match:
+                        title = match.group(1).strip()
+                    sources.append({
+                        "id": public_source_id(workflow.id, source.key),
+                        "title": title, "view": source.view,
+                    })
+                feeds.append({
+                    "id": workflow.id, "title": workflow.title or workflow.id, "sources": sources,
+                })
+            return feeds
+
+        try:
+            feeds = await asyncio.to_thread(directory)
+        except sqlite3.Error:
+            raise HTTPException(status_code=503, detail="Source directory is unavailable") from None
         return JSONResponse(feeds, headers={"Cache-Control": "no-store"})
 
     @application.get("/feeds/{workflow_id}.xml", response_class=Response, name="feed")

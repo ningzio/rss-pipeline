@@ -22,6 +22,7 @@ workflows:
     token_env: TECH_NEWS_FEED_TOKEN
     sources:
       - id: simon-willison
+        view: article  # article / social / picture / video / notification; default: article
         url: https://simonwillison.net/atom/everything/
       - id: cloudflare
         url: https://blog.cloudflare.com/rss/

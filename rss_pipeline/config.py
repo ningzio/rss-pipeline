@@ -1,5 +1,6 @@
 import hashlib
 import re
+from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
@@ -26,6 +27,26 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class SourceView(StrEnum):
+    ARTICLE = "article"
+    SOCIAL = "social"
+    PICTURE = "picture"
+    VIDEO = "video"
+    NOTIFICATION = "notification"
+
+    @property
+    def label(self) -> str:
+        return {
+            "article": "文章", "social": "社媒", "picture": "图片",
+            "video": "视频", "notification": "通知",
+        }[self.value]
+
+
+def public_source_id(workflow_id: str, source_key: str) -> str:
+    """Stable public navigation identity, without exposing a source URL or key."""
+    return hashlib.sha256(f"{workflow_id}:{source_key}".encode()).hexdigest()
+
+
 def endpoint_url(value: HttpUrl) -> HttpUrl:
     if value.username is not None or value.password is not None or value.fragment is not None:
         raise ValueError("URL must omit credentials and fragments")
@@ -36,6 +57,7 @@ class SourceConfig(StrictModel):
     id: Identifier | None = None
     url: HttpUrl
     label: str | None = None
+    view: SourceView = SourceView.ARTICLE
     full_text: bool = False
     pubdate_offset_hours: float = Field(default=0, ge=-24, le=24, allow_inf_nan=False)
 

@@ -18,7 +18,7 @@ from .actions import registry
 from .ai import AIClients, ResolvedAI
 from .ai_catalog import NON_CHAT_MODEL_PATTERN, catalog_data, supports_chat
 from .ai_models import ModelCatalogError, fetch_models
-from .config import AIProvider, AIReference, Config
+from .config import AIProvider, AIReference, Config, SourceConfig, SourceView
 from .config_file import (
     ConfigDocument,
     InvalidConfig,
@@ -191,6 +191,8 @@ def schema_data() -> dict:
         },
         "ai_providers": catalog_data(),
         "non_chat_model_pattern": NON_CHAT_MODEL_PATTERN,
+        "source": SourceConfig.model_json_schema(),
+        "source_views": [{"id": view.value, "name": view.label} for view in SourceView],
     }
 
 

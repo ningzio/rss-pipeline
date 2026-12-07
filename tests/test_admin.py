@@ -13,7 +13,7 @@ from test_pipeline import TECH, SourceResponses, UnusedAI, rss
 from rss_pipeline.actions import Action, registry
 from rss_pipeline.admin import schema_data
 from rss_pipeline.app import create_app
-from rss_pipeline.config import SourceConfig, StrictModel
+from rss_pipeline.config import SourceConfig, StrictModel, public_source_id
 from rss_pipeline.config_file import dump_yaml, parse_config, read_yaml
 from rss_pipeline.config_secrets import REDACTED, SecretStore
 from rss_pipeline.items import parse_feed
@@ -88,6 +88,36 @@ def test_source_publication_offset_saves_and_hot_applies(config_files):
         saved, _ = read_model(client)
         assert saved["workflows"][0]["sources"][0]["pubdate_offset_hours"] == -8
         assert client.app.state.workflows["tech"].sources[0].pubdate_offset_hours == -8
+
+
+def test_source_view_saves_and_hot_applies_without_changing_cached_identity(config_files):
+    with admin_client(config_files) as client:
+        poller = client.app.state.pollers["tech"]
+        source = poller.workflow.sources[0]
+        poller.store.ingest(
+            source.key, parse_feed(rss(("cached", "Original")), source, TECH), {}, [],
+            feed_title="Upstream",
+        )
+        path = "/feeds/tech.xml?token=feed-test-token"
+        before = client.get(path)
+        before_item = ET.fromstring(before.content).find("channel/item")
+        model, etag = read_model(client)
+        model["workflows"][0]["sources"][0]["view"] = "social"
+        saved = client.put(CONFIG_URL, json=model, headers={**AUTH, "If-Match": "W/" + etag})
+        assert saved.json()["applied"] is True
+        assert saved.json()["restart_required"] is False
+        assert client.app.state.pollers["tech"].store is poller.store
+        after = client.get(path, headers={"If-None-Match": before.headers["etag"]})
+        assert after.status_code == 200
+        after_item = ET.fromstring(after.content).find("channel/item")
+        assert after_item.findtext("guid") == before_item.findtext("guid")
+        assert after_item.find("source").attrib["id"] == before_item.find("source").attrib["id"]
+        assert after_item.find("source").attrib["view"] == "social"
+        directory = client.get("/reader/api/feeds").json()[0]["sources"][0]
+        assert directory["view"] == "social"
+        assert directory["id"] == after_item.find("source").attrib["id"]
+        persisted, _ = read_model(client)
+        assert persisted["workflows"][0]["sources"][0]["view"] == "social"
 
 
 def test_admin_config_requires_an_independent_token(config_files, monkeypatch):
@@ -392,7 +422,10 @@ def test_source_labels_and_prefix_hot_apply_to_cached_feed(config_files):
         item = ET.fromstring(prefixed.content).find("channel/item")
         assert item.findtext("title") == "[Editor & Tools] Original title"
         assert item.findtext("source") == "Editor & Tools"
-        assert item.find("source").attrib == {"url": TECH}
+        assert item.find("source").attrib == {
+            "url": TECH, "view": "article",
+            "id": public_source_id("tech", client.app.state.workflows["tech"].sources[0].key),
+        }
 
         model, etag = read_model(client)
         assert model["workflows"][0]["sources"][0]["label"] == "Editor & Tools"

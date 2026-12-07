@@ -499,6 +499,14 @@ class Store:
     def latest(self, limit: int) -> list[Item]:
         return [entry.item for entry in self.latest_entries(limit)]
 
+    def source_titles(self) -> dict[str, str]:
+        with closing(self.database.connect()) as db:
+            rows = db.execute(
+                "SELECT source_key, feed_title FROM source_state WHERE workflow_id=?",
+                (self.workflow_id,),
+            ).fetchall()
+        return {row["source_key"]: row["feed_title"] for row in rows if row["feed_title"]}
+
     def latest_entries(self, limit: int) -> list[FeedEntry]:
         with closing(self.database.connect()) as db:
             rows = db.execute(

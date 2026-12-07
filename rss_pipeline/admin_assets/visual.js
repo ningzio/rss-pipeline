@@ -1,5 +1,5 @@
-import { runRecords } from "./runs.js?v=20261206.1";
-import { actionCanvas } from "./canvas.js?v=20261206.1";
+import { runRecords } from "./runs.js?v=20261207.11";
+import { actionCanvas } from "./canvas.js?v=20261207.11";
 
 const svgNamespace = "http://www.w3.org/2000/svg";
 const paths = {
@@ -621,9 +621,14 @@ export class VisualEditor {
         this.changed({ render: true });
       }, { glyph: "trash", compact: true, style: "icon" });
       const path = `workflows.${this.selected.workflow}.sources.${index}`;
+      const view = select(source.view || "article", this.schemas.source_views.map((entry) => [entry.id, entry.name]), (value) => {
+        source.view = value;
+        this.changed();
+      }, `来源 ${index + 1} 视图`);
       card.append(field("RSS / Atom URL", url, { path: `${path}.url` }),
         field("来源 ID", id, { path: `${path}.id` }),
         field("显示名", label, { path: `${path}.label` }),
+        field("阅读视图", view, { path: `${path}.view` }),
         checkField("允许抓取全文", source.full_text, (value) => {
           source.full_text = value;
           this.changed();
