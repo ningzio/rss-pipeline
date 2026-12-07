@@ -6,6 +6,7 @@ from contextlib import closing
 
 import pytest
 from fastapi.testclient import TestClient
+from lxml.html import fromstring
 
 from rss_pipeline.app import create_app
 from rss_pipeline.config import Config, WorkflowConfig
@@ -189,7 +190,7 @@ def test_reader_page_and_shell_routes_are_public(tmp_path, monkeypatch):
         assert worker.status_code == 200
         assert worker.headers["service-worker-allowed"] == "/reader"
         # The page, manifest and PWA shell must use the same cache-busted assets.
-        assets = re.findall(r'"(/reader/assets/[^" ]+\?v=[^" ]+)"', page.text)
+        assets = set(re.findall(r'"(/reader/assets/[^" ]+\?v=[^" ]+)"', page.text))
         assert len(assets) == 4
         versions = {asset.rsplit("?v=", 1)[1] for asset in assets}
         assert len(versions) == 1
@@ -204,7 +205,7 @@ def test_reader_page_and_shell_routes_are_public(tmp_path, monkeypatch):
         assert f'"/reader/sw.js?v={version}"' in script
         assert client.get(f"/reader/sw.js?v={version}").text == worker.text
         for shell in (page.text, manifest.text, worker.text, script):
-            assert "20261206.7" not in shell
+            assert "20261207.5" not in shell
         for asset in assets:
             assert f'"{asset}"' in worker.text
             response = client.get(asset)
@@ -212,6 +213,26 @@ def test_reader_page_and_shell_routes_are_public(tmp_path, monkeypatch):
             assert response.headers["cache-control"] == "no-store"
         for icon in manifest.json()["icons"]:
             assert icon["src"] in assets
+
+
+def test_page_favicons_share_reader_brand_asset(tmp_path):
+    app = create_app(config(TECH), tmp_path, fetcher=SourceResponses(**{TECH: []}), ai=UnusedAI())
+    with TestClient(app) as client:
+        reader = fromstring(client.get("/reader").text)
+        logo_url, = reader.xpath('//img[@class="brand-icon"]/@src')
+        assert "?v=" in logo_url
+        for path in ("/reader", "/reader/", "/admin", "/admin/"):
+            page = client.get(path)
+            assert page.status_code == 200
+            assert page.headers["cache-control"] == "no-store"
+            icons = fromstring(page.text).xpath('//link[@rel="icon"]')
+            assert len(icons) == 1
+            assert icons[0].get("href") == logo_url
+            assert icons[0].get("type") == "image/svg+xml"
+        icon = client.get(logo_url)
+        assert icon.status_code == 200
+        assert icon.headers["content-type"].startswith("image/svg+xml")
+        assert icon.headers["cache-control"] == "no-store"
 
 
 def test_reader_feed_directory_exposes_only_workflow_ids_and_titles(tmp_path):

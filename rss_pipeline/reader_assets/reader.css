@@ -36,16 +36,7 @@ button { touch-action: manipulation; }
 }
 .brand { display: inline-flex; min-width: 0; min-height: 44px; align-items: center; gap: 10px; text-decoration: none; }
 .brand-name { overflow: hidden; font-size: .9375rem; font-weight: 650; letter-spacing: -.02em; text-overflow: ellipsis; white-space: nowrap; }
-.brand-icon { position: relative; display: block; width: 26px; height: 26px; flex: 0 0 auto; overflow: hidden; border-radius: 6px; background: var(--ink); }
-.brand-icon::before, .brand-icon::after {
-  position: absolute; bottom: 6px; left: 6px; content: ""; border: 1.7px solid var(--paper);
-  border-bottom-color: transparent; border-left-color: transparent; border-radius: 0 100% 0 0;
-  transform: rotate(-45deg); transform-origin: bottom left;
-}
-.brand-icon::before { width: 17px; height: 17px; }
-.brand-icon::after { width: 10px; height: 10px; }
-.brand-icon i { position: absolute; bottom: 6px; left: 6px; width: 3px; height: 3px; border-radius: 50%; background: var(--paper); }
-.brand-icon b { display: none; }
+.brand-icon { display: block; width: 26px; height: 26px; flex: 0 0 auto; }
 .header-tools { display: flex; min-width: 0; align-items: center; gap: 12px; }
 .sync-status { max-width: 220px; overflow: hidden; color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
 .icon-button, .text-button, .back-button, .original-link {
