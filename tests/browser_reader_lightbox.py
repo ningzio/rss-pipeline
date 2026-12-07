@@ -125,7 +125,7 @@ def check_browser(base, artifacts):
                 page.goto(base + "/reader")
                 expect(page.locator(".entry")).to_have_count(3)
                 page.locator(".entry").first.click()
-                expect(page.locator(".entry").first).to_have_class("entry read")
+                expect(page.locator(".entry").first).to_have_class("entry has-thumbnail read")
                 expect(page.locator("#article-content img")).to_have_count(9)
                 hero = image(page, "晨光中的山谷")
                 expect(hero).to_have_attribute("width", "1200")

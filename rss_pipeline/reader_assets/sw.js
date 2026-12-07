@@ -1,13 +1,16 @@
-const CACHE_NAME = "rss-reader-shell-20261207.7";
+const CACHE_NAME = "rss-reader-shell-20261207.8";
 const SHELL = [
   "/reader",
   "/reader/",
   "/reader/manifest.webmanifest",
-  "/reader/manifest.webmanifest?v=20261207.7",
-  "/reader/assets/reader.css?v=20261207.7",
-  "/reader/assets/reader.js?v=20261207.7",
-  "/reader/assets/icon.svg?v=20261207.7",
-  "/reader/assets/icon-180.png?v=20261207.7",
+  "/reader/manifest.webmanifest?v=20261207.8",
+  "/reader/assets/reader.css?v=20261207.8",
+  "/reader/assets/fonts.css?v=20261207.8",
+  "/reader/assets/reader.js?v=20261207.8",
+  "/reader/assets/icon.svg?v=20261207.8",
+  "/reader/assets/icon-180.png?v=20261207.8",
+  "/reader/assets/fonts/song-common.woff2?v=20261207.8",
+  "/reader/assets/fonts/literata-latin.woff2?v=20261207.8",
 ];
 
 self.addEventListener("install", (event) => {

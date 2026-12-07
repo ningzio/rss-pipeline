@@ -37,6 +37,8 @@ rss_pipeline = [
     "reader_assets/*.svg",
     "reader_assets/*.png",
     "reader_assets/*.webmanifest",
+    "reader_assets/fonts/*.woff2",
+    "reader_assets/fonts/*.txt",
 ]
 
 [tool.pytest.ini_options]

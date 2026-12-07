@@ -3,27 +3,35 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#ffffff">
-  <meta name="theme-color" content="#1e1e21" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f5f1e8">
+  <meta name="theme-color" content="#252821" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="RSS 阅读">
   <meta name="description" content="阅读 RSS Pipeline 发布的文章。">
   <title>阅读 · RSS Pipeline</title>
-  <link rel="manifest" href="/reader/manifest.webmanifest?v=20261207.7">
-  <link rel="apple-touch-icon" href="/reader/assets/icon-180.png?v=20261207.7">
-  <link rel="icon" href="/reader/assets/icon.svg?v=20261207.7" type="image/svg+xml">
-  <link rel="stylesheet" href="/reader/assets/reader.css?v=20261207.7">
-  <script type="module" src="/reader/assets/reader.js?v=20261207.7"></script>
+  <link rel="manifest" href="/reader/manifest.webmanifest?v=20261207.8">
+  <link rel="apple-touch-icon" href="/reader/assets/icon-180.png?v=20261207.8">
+  <link rel="icon" href="/reader/assets/icon.svg?v=20261207.8" type="image/svg+xml">
+  <link rel="stylesheet" href="/reader/assets/reader.css?v=20261207.8">
+  <script type="module" src="/reader/assets/reader.js?v=20261207.8"></script>
 </head>
 <body>
   <div class="app-shell">
     <header class="site-header">
+      <button id="back-to-list" class="back-button" type="button" aria-label="返回目录">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 4-6 6 6 6M2 10h15"/></svg>
+        <span>返回目录</span>
+      </button>
       <a class="brand" href="/reader" aria-label="RSS 阅读首页">
-        <img class="brand-icon" src="/reader/assets/icon.svg?v=20261207.7" width="26" height="26" alt="" aria-hidden="true">
+        <img class="brand-icon" src="/reader/assets/icon.svg?v=20261207.8" width="26" height="26" alt="" aria-hidden="true">
         <span class="brand-name">RSS 阅读</span>
       </a>
       <div class="header-tools">
+        <button id="share-article" class="icon-button share-button" type="button" hidden>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 12V2.5m-3.5 3.5L10 2.5 13.5 6M6 8H4.5v9h11V8H14"/></svg>
+          <span>分享</span>
+        </button>
         <span id="sync-status" class="sync-status" role="status" aria-live="polite"></span>
         <button id="refresh" class="icon-button refresh-button" type="button" aria-label="刷新订阅">
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.1 7.2A6.5 6.5 0 0 0 4.8 5.3L3 7.1M3 7.1V3.8M3 7.1h3.3M3.9 12.8a6.5 6.5 0 0 0 11.3 1.9l1.8-1.8m0 0v3.3m0-3.3h-3.3"/></svg>
@@ -36,21 +44,29 @@
       <aside id="workflow-navigation" class="workflow-navigation" aria-labelledby="timeline-heading">
         <div class="intro-row">
           <div>
-            <h1 id="timeline-heading">今天读什么</h1>
-            <p class="intro-copy">来自你的工作流，按发布时间排列</p>
+            <h1 id="timeline-heading"><span class="desktop-label">我的订阅</span><span class="mobile-label">留待慢读</span></h1>
+            <p id="queue-unread" class="intro-copy"></p>
           </div>
         </div>
 
+        <div class="workflow-actions">
+        <button id="toggle-workflows" class="text-button workflow-toggle" type="button" aria-expanded="false" aria-controls="feed-filters">
+          <span id="workflow-label">全部订阅</span>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg>
+        </button>
+        <button id="mark-workflow-read" class="text-button" type="button" hidden>全部标为已读</button>
+        </div>
         <nav id="feed-filters" class="feed-filters" aria-label="按工作流筛选"></nav>
+        <p class="sidebar-note">阅读进度，只为你保留。</p>
       </aside>
 
       <section id="timeline-view" aria-labelledby="list-title">
+        <h2 class="queue-title">留待慢读</h2>
         <div class="timeline-toolbar">
           <div class="timeline-heading-group">
             <h2 id="list-title">全部文章</h2>
             <span id="unread-summary" class="unread-summary"></span>
           </div>
-          <button id="mark-workflow-read" class="text-button" type="button" hidden>将此工作流全部标为已读</button>
         </div>
 
         <p id="feed-status" class="feed-status" role="status" hidden></p>
@@ -73,9 +89,9 @@
 
       <section id="article-view" class="article-view" aria-labelledby="article-title" hidden>
         <div class="article-navigation">
-          <button id="back-to-list" class="back-button" type="button">
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12.5 4.5-5.5 5.5 5.5 5.5M7.2 10h9"/></svg>
-            <span>返回列表</span>
+          <button id="focus-article" class="back-button focus-button" type="button" aria-pressed="false">
+            <span>专注阅读</span>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4"/></svg>
           </button>
           <div class="article-switcher" role="group" aria-label="切换文章">
             <button id="previous-article" class="back-button" type="button" aria-keyshortcuts="k" title="上一篇（k）" disabled>上一篇 <kbd aria-hidden="true">k</kbd></button>
@@ -84,16 +100,13 @@
           <a id="original-link" class="original-link" href="#" target="_blank" rel="noopener noreferrer" hidden>看原文</a>
         </div>
         <article class="reading-paper">
+          <div class="article-heading">
+            <h1 id="article-title" tabindex="-1"></h1>
+
+          </div>
           <div class="reading-meta">
             <span id="article-source" class="reading-source"></span>
             <time id="article-date"></time>
-          </div>
-          <div class="article-heading">
-            <h1 id="article-title" tabindex="-1"></h1>
-            <button id="share-article" class="icon-button share-button" type="button" hidden>
-              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 12V2.5m-3.5 3.5L10 2.5 13.5 6M6 8H4.5v9h11V8H14"/></svg>
-              <span>分享</span>
-            </button>
           </div>
           <div id="article-content" class="prose"></div>
           <p id="article-body-empty" class="body-empty" hidden></p>

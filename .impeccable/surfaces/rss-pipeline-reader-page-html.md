@@ -13,17 +13,17 @@ Target: `rss_pipeline/reader_page.html`, `/reader`, reader assets. **Read**, wit
 
 ## Direction contract
 
-**THESIS:** A flat reading workspace: the queue is easy to scan and the article is the main surface. Visual hierarchy comes from type, alignment and space. Remove the incumbent indigo wash, blurred masthead and inset paper-card frame.
+**THESIS:** C「书间」, the approved T-47 reading prototype. Preserve the queue and published feed behavior; replace the cool tool surface with warm paper and ink. This is implementation of the selected code prototype, not a new direction round.
 
-**OWN-WORLD:** Neutral white and charcoal surfaces, quieter gray list ground, high-contrast ink and metadata, opaque sticky bars, small consistent control radii. Local system sans for UI and reading, monospace only for code. Selection combines a neutral fill and a narrow edge; unread combines a dot and title weight.
+**OWN-WORLD:** Warm paper #f5f1e8, preview #faf7ef, shelf #eee9df, ink #37392f. System night reading uses #252821, warm white #e2dece and shelf #20231d. Noto Serif SC / Songti for Chinese titles and prose, Literata for Latin prose; quiet sans controls. No gradients, glass, shadows, decorative cards, or content recoloring in the image viewer.
 
-**STORY:** Choose a workflow, scan provenance/title/preview, open an article, distinguish the existing AI/original blocks, and continue with the existing controls. No new capability or new disclosure model.
+**STORY:** Select a subscription, scan the quiet directory, preview an article in three columns, enter 专注阅读, and return to the same directory and scroll position. Source, relative time, read state, summary/translation artifacts, sharing, original links and photography remain available. Refresh feedback stays visible during focused and phone reading; failures offer 可点击刷新重试. 返回目录 keeps its accessible name when its label is hidden. At 768–959px focused reading keeps 看原文 centered in the footer, moving it to the side from 960px. All feed text remains genuine published content; no fabricated subtitle or reading-time data.
 
-**FIRST VIEWPORT:** From 1200px, a 224px workflow sidebar, 360px queue and independent right reading pane form three columns. Sidebar rows wrap workflow names and show total articles, unread badges and selected fill; each column scrolls independently. From 768px to 1199px, workflow navigation becomes a horizontal row above the two reading columns. A compact header sits above the workspace. At 390px the existing single-pane list/detail transition remains; article body uses the available width with one 20px gutter instead of two nested insets. Article navigation stays sticky, with 44px targets and visible focus. The article title leads, provenance supports, then comfortable prose. Signature interaction is the existing selection moving between list and article without rebuilding the queue or losing scroll. No new motion; pending refresh retains text feedback with reduced-motion support.
+**FIRST VIEWPORT:** At 1440, 77px masthead over 190px subscription / 330px directory / remaining preview. The queue leads with 留待慢读 and serif titles; photographs keep small previews. Article preview is at most 650px. Desktop focus puts 660px of prose at the center of the viewport, with 47px centered serif heading, 18px / 2.15 prose, and navigation at the edges. Phone at 390 has a 75px masthead, 27px gutters, 32px directory heading, 23px item titles, collapsible subscription navigation and single-pane reading. Article body is 17px / 2.15. Keep 44px controls and inset focus. Hover changes paper tint; refresh alone rotates, respecting reduced motion.
 
-**FORM:** `seed: none (pinned)` — the briefs pin both world and surface: “简洁现代（Linear/Vercel 气质）”, wide desktop three columns, medium two columns and mobile single pane. Preserve reading behavior and implement directly in code; no comp or outside visual assets.
+**FORM:** `seed: none (pinned)` — the user's T-48 brief explicitly selects T-47 C-01 through C-04 and c-reading.html. Use the supplied HTML/CSS, colors, typography and screenshots as visual authority; keep the live application's data and behavior. No new image generation or concept selection.
 
-**FINISH:** unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+**FINISH:** Compare four required captures to T-47; verify both system themes, all functional regressions and photography; finish review and critique, then document the implemented book reading system in DESIGN.md. Evidence and critique reports belong to T-48 output, never git.
 
 ## Verification
 
