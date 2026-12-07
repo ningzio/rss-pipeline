@@ -223,13 +223,18 @@ def test_structured_edit_accepts_base_urls_used_by_runtime(config_files, base_ur
     "invalid", ["workflows: [", CONFIG.replace("10m", "bad"), CONFIG + "bad_date: 2026-99-01\n"]
 )
 def test_invalid_yaml_reports_issue_without_writing(config_files, invalid):
+    destination = config_files[1]
     with admin_client(config_files) as client:
         _, etag = read_model(client)
+        # Startup materializes legacy full_text defaults before any save request.
+        original = destination.read_bytes()
+        mtime = destination.stat().st_mtime_ns
         assert client.post(YAML_URL + "/validate", content=invalid, headers=AUTH).status_code == 422
         reply = client.put(YAML_URL, content=invalid, headers={**AUTH, "If-Match": etag})
         assert reply.status_code == 422
         assert client.get(YAML_URL, headers=AUTH).headers["etag"] == etag
-    assert not config_files[1].exists()
+    assert destination.read_bytes() == original
+    assert destination.stat().st_mtime_ns == mtime
 
 
 def test_etag_protects_both_yaml_and_structured_saves(config_files):

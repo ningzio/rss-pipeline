@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
 import pytest
+import yaml
 from test_admin import AUTH, admin_client, read_model
 from test_admin import config_files as config_files  # noqa: F401
 from test_pipeline import TECH, SourceResponses, UnusedAI, config, rss
@@ -155,12 +156,13 @@ def test_manual_override_applies_to_durable_pending_items(tmp_path, mode, queued
 
 def test_full_text_string_enum_and_boolean_migration_is_idempotent():
     raw = {"workflows": [{"sources": [{"full_text": True}, {"full_text": False},
-                                      {"full_text": "on"}, {"url": TECH}]}]}
+                                      {"full_text": "on"}, {"full_text": "off"},
+                                      {"full_text": "auto"}, {"url": TECH}]}]}
     original = deepcopy(raw)
     migrated = migrate_full_text(raw)
     assert raw == original
     assert [s.get("full_text") for s in migrated["workflows"][0]["sources"]] == [
-        "auto", "off", "on", None]
+        "auto", "off", "on", "off", "auto", "off"]
     assert migrate_full_text(migrated) is None
     assert SourceConfig(url=TECH).full_text is FullTextMode.AUTO
     assert SourceConfig(url=TECH).model_dump(mode="json")["full_text"] == "auto"
@@ -184,6 +186,37 @@ def test_stored_boolean_config_backup_precedes_migration_and_is_idempotent(tmp_p
     assert loader.load()[0] == document
     assert path.stat().st_mtime_ns == mtime
     assert len(list(tmp_path.glob("*.bak"))) == 1
+
+
+@pytest.mark.parametrize("with_boolean_source", [False, True])
+def test_stored_missing_full_text_stays_off_and_migrates_once(tmp_path, with_boolean_source):
+    path = tmp_path / "config.yaml"
+    raw = config(TECH).model_dump(mode="json")
+    sources = raw["workflows"][0]["sources"]
+    sources[0].pop("full_text")
+    sources.extend({"url": f"https://example.org/implicit-{i}.xml"} for i in range(2))
+    expected = ["off"] * 3
+    if with_boolean_source:
+        sources.append({"url": "https://example.org/explicit.xml", "full_text": True})
+        expected.append("auto")
+    # New sources still serialize their default as auto, even beside legacy omissions.
+    sources.append(SourceConfig(url="https://example.org/new.xml").model_dump(mode="json"))
+    expected.append("auto")
+    original = dump_yaml(raw)
+    path.write_text(original)
+    loader = ConfigFile(path, path)
+
+    document, settings = loader.load()
+
+    assert [s.full_text for s in settings.workflows[0].sources] == expected
+    assert [s["full_text"] for s in yaml.safe_load(document.text)["workflows"][0]["sources"]] == expected
+    (backup,) = tmp_path.glob("config.yaml.*.full-text.bak")
+    assert backup.read_text() == original
+    assert stat.S_IMODE(backup.stat().st_mode) == 0o600
+    mtimes = (path.stat().st_mtime_ns, backup.stat().st_mtime_ns)
+    assert loader.load() == (document, settings)
+    assert (path.stat().st_mtime_ns, backup.stat().st_mtime_ns) == mtimes
+    assert list(tmp_path.glob("*.bak")) == [backup]
 
 
 def test_invalid_migration_does_not_rewrite_or_backup(tmp_path):
@@ -221,8 +254,12 @@ def test_admin_status_and_mode_save_hot_apply(config_files):
         reply = client.get(endpoint, headers=AUTH)
         assert reply.status_code == 200 and reply.headers["cache-control"] == "no-store"
         source = reply.json()["sources"][0]
-        assert source["full_text"] == "auto"
+        assert source["full_text"] == "off"  # The stored fixture omits the legacy switch.
         assert source["full_text_status"]["enabled"] is False
+        model, etag = read_model(client)
+        model["workflows"][0]["sources"][0]["full_text"] = "auto"
+        saved = client.put("/admin/api/config", json=model, headers={**AUTH, "If-Match": etag})
+        assert saved.status_code == 200 and saved.json()["applied"] is True
         poller = client.app.state.pollers["tech"]
         configured = poller.workflow.sources[0]
         status = asyncio.run(sample_source(configured, [], None, now=10))
