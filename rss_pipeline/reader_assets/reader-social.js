@@ -117,7 +117,6 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
     const segments = [];
     const outsideImages = [];
     let text = document.createDocumentFragment();
-    let mediaAdded = false;
     const flush = () => {
       normalizeWhitespace(text);
       if (text.textContent.trim()) segments.push({ type: "text", fragment: text });
@@ -147,8 +146,12 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
       if (node.matches("img")) {
         flush();
         const image = addImage(node);
-        if (image && !outsideImages.includes(image)) outsideImages.push(image);
-        if (!mediaAdded && image) { segments.push({ type: "images" }); mediaAdded = true; }
+        if (image && !outsideImages.includes(image)) {
+          outsideImages.push(image);
+          const previous = segments.at(-1);
+          if (previous?.type === "images") previous.images.push(image);
+          else segments.push({ type: "images", images: [image] });
+        }
         return;
       }
       if (node.matches("video")) {
@@ -276,14 +279,16 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
         while (body.lastChild?.nodeType === Node.TEXT_NODE && !body.lastChild.textContent.trim()) body.lastChild.remove();
         content.append(body);
       } else if (segment.type === "images") {
+        const visible = segment.images.filter((image) => info.outsideImages.indexOf(image) < 4);
+        if (!visible.length) continue;
         if (info.origin === "B站" && info.outsideImages.length === 1) {
           content.append(cover(entry, info.outsideImages[0].preview));
           continue;
         }
-        const grid = element("div", "social-media count-" + Math.min(4, info.outsideImages.length));
-        for (const [index, image] of info.outsideImages.slice(0, 4).entries()) {
+        const grid = element("div", "social-media count-" + visible.length);
+        for (const image of visible) {
           const button = imageButton(image, info.images.length);
-          if (index === 3 && info.outsideImages.length > 4) button.append(element("span", "social-more-images", "+" + (info.outsideImages.length - 4)));
+          if (info.outsideImages.indexOf(image) === 3 && info.outsideImages.length > 4) button.append(element("span", "social-more-images", "+" + (info.outsideImages.length - 4)));
           grid.append(button);
         }
         content.append(grid);

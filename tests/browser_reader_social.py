@@ -20,7 +20,7 @@ from reader_views_fixture import fixture_guid
 ROOT = Path(__file__).resolve().parents[1]
 LONG_TITLE = "很长的社区真实标题用于验证两行截断。" * 15
 LONG_NAME = "很长的作者姓名用于验证省略与完整阅读。" * 15
-TOTAL = 20
+TOTAL = 21
 FEEDS = [
     {"id": "x-subscriptions", "title": "X 订阅", "sources": [
         {"id": "x", "title": "测试作者", "view": "social"},
@@ -69,6 +69,9 @@ def fixtures(base):
         item("nested", "[测试作者] 嵌套引用", '<div class="rsshub-quote"><p>第一层引用。</p><blockquote class="rsshub-quote"><p class="rsshub-quote-author">仅属于内层的作者</p><p>更深引用。</p></blockquote></div>'
              '<div class="rsshub-reply-context"><blockquote><a href="https://example.org/author">第二引用作者</a><p>第二引用正文。</p></blockquote></div>'),
         item("video", "[测试作者] 没有视频封面", '<video><source src="https://example.org/video.mp4"></video>'),
+        item("interleaved", "[测试作者] 图文交错", '<p>文字 A。</p>' + image(60) + '<p>文字 B。</p>' + image(61) + image(62)
+             + '<div class="rsshub-quote"><p>引用边界。</p></div>' + image(63)
+             + f'<video poster="{base}/fixtures/mountain.jpg?poster=2"></video>' + image(64) + image(65)),
     ]
     community = [
         item("community", "[V2EX 最热主题] 社区的真实标题", "<p>" + "这是社区长文，保留真实标题并控制时间线的文字预算。" * 35 + "</p>",
@@ -155,6 +158,27 @@ def walk(page, context, base, out, width, theme):
     expect(short).to_have_class(re.compile("read"))
     close_reader(page)
     expect(short).to_be_focused()
+    interleaved = row(page, "interleaved")
+    expect(interleaved.locator(".social-media")).to_have_count(3)
+    expect(interleaved.locator(".social-media .social-image")).to_have_count(4)
+    expect(interleaved.locator(".social-more-images")).to_have_text("+2")
+    flow = interleaved.locator(".social-post-content").evaluate("""e=>[...e.children].map(n=>
+      n.matches('.social-body') ? n.textContent.trim() :
+      n.matches('.social-media') ? [...n.querySelectorAll('img')].map(i=>i.alt).join(',') :
+      n.matches('blockquote') ? '引用边界' : n.matches('a') ? '视频封面' : '阅读全文')""")
+    assert flow == ['文字 A。', '合成配图 60', '文字 B。', '合成配图 61,合成配图 62', '引用边界', '合成配图 63', '视频封面', '阅读全文'], flow
+    interleaved.locator(".social-image").last.click()
+    expect(page.locator("#lightbox-position")).to_have_text("4 / 6")
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#lightbox-position")).to_have_text("6 / 6")
+    page.keyboard.press("Escape")
+    expect(page.locator("#image-lightbox")).not_to_be_visible()
+    expect(interleaved.locator(".social-image").last).to_be_focused()
+    interleaved.evaluate("e=>e.scrollIntoView({block:'start'})")
+    interleaved.locator(".social-media img").evaluate_all("es=>Promise.all(es.map(e=>e.decode()))")
+    assert interleaved.locator(".social-media img").evaluate_all("es=>es.every(e=>e.complete && e.naturalWidth>0)")
+    page.screenshot(path=str(out / f"interleaved-{width}-{theme}.png"))
 
     q = row(page, "quote")
     assert "合成摘要" not in q.inner_text() and "合成译文" not in q.inner_text()
@@ -301,7 +325,8 @@ def walk(page, context, base, out, width, theme):
     return {"shape_checks": True, "links_do_not_open_reader": True, "original_section_and_published_order": True,
             "clamps_6_3_2": True, "gallery_4_plus9_full13": True, "history_focus_scroll": True,
             "read_and_undo": True, "safe_html": True, "contrast_min": min(v["ratio"] for v in colors), "text_200_percent": True,
-            "partial_failure_retains_posts": True, "distinct_empty_states": True, "nested_quotes": True}
+            "partial_failure_retains_posts": True, "distinct_empty_states": True, "nested_quotes": True,
+            "interleaved_sequence_and_total_media_budget": True}
 
 
 def main():
