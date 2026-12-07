@@ -1,5 +1,5 @@
-import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261207.17";
-import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261207.17";
+import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261207.18";
+import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261207.18";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
@@ -1456,7 +1456,7 @@ new ResizeObserver(() => {
 }).observe($("read-undo-toast"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.17", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.18", { scope: "/reader" }).catch(() => {}));
 }
 
 initializeShell();
