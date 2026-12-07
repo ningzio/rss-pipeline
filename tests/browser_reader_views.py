@@ -19,6 +19,7 @@ from urllib.request import urlopen
 
 from browser_reader_design import contrast
 from playwright.sync_api import expect, sync_playwright
+from reader_views_fixture import fixture_guid
 
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "rss-reader:read:v1:"
@@ -151,14 +152,15 @@ def walk(page, context, base, out, width, theme):
     assert page.evaluate("document.getElementById('shell-root').inert")
     expect(page.locator("#article-title")).to_be_focused()
     assert page.locator(".reader-article").bounding_box()["width"] == (660 if width == 1440 else 338)
-    assert page.evaluate("decodeURIComponent(location.hash.slice(7))") == key
+    feed_id, guid = json.loads(key)
+    assert page.url == base + f"/reader/feeds/{feed_id}/entries/{guid.rsplit(':', 1)[1][:12]}"
     check_targets(page, ["#close-reader", "#back-to-list", "#reader-dock .icon"])
     capture(page, out, label, "reader")
     # A white-space click does not dismiss the opaque reading layer.
     page.locator("#article-view").click(position={"x": 8, "y": 240})
     wait_reader(page)
     page.locator("#next-article").click()
-    assert page.evaluate("navigation.currentEntry.index") == length + 1
+    assert page.evaluate("navigation.currentEntry.index") == length + 2
     page.locator("#article-title").focus()
     page.mouse.move(100, 100)
     page.wait_for_timeout(220)
@@ -182,7 +184,7 @@ def walk(page, context, base, out, width, theme):
     read_top = page.locator("#article-view").evaluate("e => e.scrollTop")
     page.reload()
     wait_reader(page)
-    assert page.evaluate("navigation.currentEntry.index") == length + 1
+    assert page.evaluate("navigation.currentEntry.index") == length + 2
     expect(page.locator("#article-view")).to_have_js_property("scrollTop", read_top)
     page.keyboard.press("Escape")
     expect(page.locator("#reader-layer")).not_to_be_visible()
@@ -190,6 +192,8 @@ def walk(page, context, base, out, width, theme):
     expect(page.locator("#timeline-scroll")).to_have_js_property("scrollTop", snapshot)
     expect(page.locator(".entry")).to_have_count(18)
     assert page.evaluate("document.activeElement.dataset.entry") == key
+    page.go_forward()
+    wait_reader(page)
     page.go_forward()
     wait_reader(page)
     expect(page.locator("#article-view")).to_have_js_property("scrollTop", read_top)
@@ -236,7 +240,7 @@ def walk(page, context, base, out, width, theme):
     page.go_back()
     expect(page.locator("#image-lightbox")).not_to_be_visible()
     wait_reader(page)
-    assert page.evaluate("location.hash.startsWith('#entry=')")
+    assert "/reader/feeds/articles-zh/entries/" in page.url
     page.go_back()
     expect(page.locator("#reader-layer")).not_to_be_visible()
     view(page, "social")
@@ -260,7 +264,8 @@ def read_undo_and_sync(context, base, out):
     page.evaluate("localStorage.clear()")
     load(page, base)
     source(page, "小众软件")
-    page.evaluate("localStorage.setItem('unrelated-preference','keep'); localStorage.setItem('rss-reader:read:v1:articles-zh:appinn-1','0')")
+    stored_key = PREFIX + "articles-zh:" + quote(fixture_guid("appinn-1"), safe="")
+    page.evaluate("key => {localStorage.setItem('unrelated-preference','keep'); localStorage.setItem(key,'0')}", stored_key)
     page.locator("#mark-workflow-read").click()
     expect(page.locator("#read-undo-message")).to_have_text("已将 18 篇文章标为已读")
     page.locator(".entry").first.click()
@@ -277,7 +282,7 @@ def read_undo_and_sync(context, base, out):
     expect(page.locator("#reader-layer")).not_to_be_visible()
     expect(page.locator(".entry.read")).to_have_count(1)
     assert page.evaluate("localStorage.getItem('unrelated-preference')") == "keep"
-    assert page.evaluate("localStorage.getItem('rss-reader:read:v1:articles-zh:appinn-1')") == "0"
+    assert page.evaluate("key => localStorage.getItem(key)", stored_key) == "0"
     other = context.new_page()
     load(other, base)
     page.locator("#mark-workflow-read").click()
@@ -314,7 +319,7 @@ def read_undo_and_sync(context, base, out):
 
 def deep_links(context, base, out):
     page = context.new_page()
-    key = json.dumps(["articles-zh", "appinn-0"], separators=(",", ":"))
+    key = json.dumps(["articles-zh", fixture_guid("appinn-0")], separators=(",", ":"))
     url = base + "/reader#entry=" + quote(key)
     pending = []
     page.route("**/feeds/**", lambda route: pending.append(route))
@@ -343,12 +348,12 @@ def deep_links(context, base, out):
     page.goto(base + "/reader#entry=" + quote('["articles-zh","missing"]'))
     expect(page.locator("#reader-layer")).not_to_be_visible()
     expect(page.locator("#reader-notice")).to_be_visible()
-    page.wait_for_function("!location.hash")
+    page.wait_for_function("() => !location.hash")
     assert "#" not in page.url
     capture(page, out, "390", "direct-missing")
     page.goto(base + "/reader#entry=%invalid")
     expect(page.locator("#reader-notice")).to_be_visible()
-    page.wait_for_function("!location.hash")
+    page.wait_for_function("() => !location.hash")
     assert "#" not in page.url
     page.close()
     return {"cold_loading_back": True, "partial_failure_retry": True, "missing_and_malformed": True}
@@ -370,7 +375,7 @@ def supplemental(context, base, out):
     page.locator(".entry").first.click()
     wait_reader(page)
     expect(page.locator("#article-title")).to_have_text("多图阅读验证：文章、图注与原图")
-    assert json.loads(page.evaluate("decodeURIComponent(location.hash.slice(7))")) == ["articles-zh", "appinn-0"]
+    assert page.url == base + "/reader/feeds/articles-zh/entries/" + fixture_guid("appinn-0").rsplit(":", 1)[1][:12]
     # Focus remains within the modal, including after the chrome hides.
     page.locator("#original-link").focus()
     for _ in range(12):
@@ -415,12 +420,12 @@ def supplemental(context, base, out):
     page.set_viewport_size({"width":1440,"height":1000})
     page.goto(base + "/reader")
     page.evaluate("navigator.serviceWorker.ready")
-    page.wait_for_function("navigator.serviceWorker.controller !== null")
+    page.wait_for_function("() => navigator.serviceWorker.controller !== null")
     cached = page.evaluate("""async () => {
-      const cache = await caches.open('rss-reader-shell-20261207.12');
+      const cache = await caches.open('rss-reader-shell-20261207.14');
       return (await cache.keys()).map(r => r.url);
     }""")
-    assert any("reader-chrome.js?v=20261207.12" in url for url in cached)
+    assert any("reader-chrome.js?v=20261207.14" in url for url in cached)
     context.set_offline(True)
     page.reload()
     expect(page.locator("#view-rail [data-view]")).to_have_count(5)

@@ -4,9 +4,14 @@ All bodies, GUIDs, URLs and counts are synthetic. Familiar display names exercis
 same-name sources and the approved classification; no production data is read.
 """
 
+import hashlib
 import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+
+
+def fixture_guid(identity):
+    return "urn:rss-pipeline:" + hashlib.sha256(identity.encode()).hexdigest()
 
 
 def serve(state, port):
@@ -79,7 +84,7 @@ def serve(state, port):
                 if view == "notification":
                     title, content = f"Fixture release {index + 1}.0", "<p>Release notes.</p>"
                 entries.append(Item(
-                    guid=f"{sid}-{index}", title=title,
+                    guid=fixture_guid(f"{sid}-{index}"), title=title,
                     link="" if sid == "appinn" and index == 17 else f"https://fixtures.example.org/{sid}/{index}",
                     published=now - timedelta(minutes=index * 60 + (0 if sid == "appinn" else 10)),
                     content=content, summary="", source="fixture",
@@ -87,7 +92,7 @@ def serve(state, port):
             store.ingest(source.key, entries, {}, [], feed_title=label)
         if workflow.id == "articles-zh":
             store.ingest("removed-legacy-source", [Item(
-                guid="legacy", title="旧条目仍然可达", link="", published=now - timedelta(days=2),
+                guid=fixture_guid("legacy"), title="旧条目仍然可达", link="", published=now - timedelta(days=2),
                 content="<p>没有来源元信息的旧正文。</p>", summary="", source="fixture",
             )], {}, [])
     app = create_app(settings, state, fetcher=FixtureFetcher())

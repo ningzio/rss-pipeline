@@ -1,4 +1,5 @@
-import { createReaderChrome } from "./reader-chrome.js?v=20261207.12";
+import { createReaderChrome } from "./reader-chrome.js?v=20261207.14";
+import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261207.14";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
@@ -151,7 +152,7 @@ function initializeShell() {
     sidebarCollapsed = saved?.collapsed === true;
     if (Number.isFinite(saved?.width)) sidebarWidth = saved.width;
   } catch { /* Ignore unavailable or malformed preferences. */ }
-  if (!location.hash && history.state?.list) {
+  if (history.state?.list) {
     state.activeView = normalizeView(history.state.list.view);
     state.activeSource = history.state.list.source || "*";
   }
@@ -914,7 +915,11 @@ function snapshotList(focusKey = null) {
   };
 }
 
-function baseURL() { return location.pathname + location.search; }
+function baseURL() { return "/reader" + location.search; }
+
+function currentRoute() { return parseReaderRoute(location.pathname, location.hash); }
+
+function hasEntryRoute() { return currentRoute().kind !== "list"; }
 
 function saveReadingPosition() {
   if (!state.readerOpen || !history.state?.readerBack) return;
@@ -1040,34 +1045,34 @@ function showTimeline() {
 }
 
 function ensureReaderHistory() {
-  if (!location.hash.startsWith("#entry=")) return;
   if (history.state?.readerVersion === 2 && history.state.readerBack) {
     state.baseSnapshot = history.state.list;
     return;
   }
-  const hash = location.hash;
-  state.baseSnapshot = snapshotList();
+  const url = location.pathname + location.search + location.hash;
+  state.baseSnapshot = history.state?.list || snapshotList();
   history.replaceState({ readerVersion: 2, list: state.baseSnapshot }, "", baseURL());
-  history.pushState({ readerVersion: 2, readerBack: true, list: state.baseSnapshot, cold: true }, "", hash);
+  history.pushState({ readerVersion: 2, readerBack: true, readerDepth: 1, list: state.baseSnapshot, cold: true }, "", url);
 }
 
-function routeFromHash(event) {
+function routeFromLocation(event) {
   if (event?.type === "popstate" || event?.type === "hashchange") state.exitPending = false;
-  const match = location.hash.match(/^#entry=(.*)$/);
-  if (!match) {
+  const route = currentRoute();
+  if (route.kind === "list") {
     showTimeline();
     syncSourceDrawer(Boolean(history.state?.drawer));
     history.replaceState({ ...history.state, readerVersion: 2, list: snapshotList() }, "");
     return;
   }
-  let key;
-  try {
-    key = decodeURIComponent(match[1]);
-    const identity = JSON.parse(key);
-    if (!Array.isArray(identity) || identity.length !== 2 || !identity.every((part) => typeof part === "string")) throw new Error("invalid identity");
-  } catch { return unavailableEntry(true); }
-  const entry = state.entries.find((candidate) => candidate.key === key);
+  if (route.kind === "invalid") return unavailableEntry(true);
+  ensureReaderHistory();
+  const entry = resolveEntry(state.entries, route);
   if (!entry) return unavailableEntry(false);
+  if (route.kind === "legacy") {
+    const path = entryPath(entry);
+    if (!path) return unavailableEntry(true);
+    history.replaceState({ ...history.state, entry: entry.key }, "", path + location.search);
+  }
   state.baseSnapshot = history.state?.list || state.baseSnapshot || snapshotList();
   if (!state.navigationKeys.length || history.state?.cold) {
     if (history.state?.cold) {
@@ -1103,7 +1108,7 @@ function unavailableEntry(malformed) {
   if (state.exitPending) return;
   if (history.state?.readerBack) {
     state.exitPending = true;
-    history.back();
+    history.go(-(history.state.readerDepth || 1));
   } else {
     history.replaceState({ readerVersion: 2 }, "", baseURL());
     showTimeline();
@@ -1113,15 +1118,19 @@ function unavailableEntry(malformed) {
 }
 
 function openEntry(entry, keyboard = false) {
+  const path = entryPath(entry);
+  if (!path) return unavailableEntry(true);
   const reading = state.readerOpen;
+  if (reading) saveReadingPosition();
   if (!reading) {
     state.baseSnapshot = snapshotList(entry.key);
     state.navigationKeys = filteredEntries().map((entry) => entry.key);
     history.replaceState({ readerVersion: 2, list: state.baseSnapshot }, "", baseURL());
   }
-  history[reading ? "replaceState" : "pushState"]({
-    readerVersion: 2, readerBack: true, entry: entry.key, list: state.baseSnapshot, readTop: 0,
-  }, "", "#entry=" + encodeURIComponent(entry.key));
+  history.pushState({
+    readerVersion: 2, readerBack: true, readerDepth: reading ? (history.state?.readerDepth || 1) + 1 : 1,
+    entry: entry.key, list: state.baseSnapshot, readTop: 0,
+  }, "", path + location.search);
   showArticle(entry);
   if (!keyboard) chrome.revealFor(2400);
 }
@@ -1132,7 +1141,7 @@ function closeReader() {
   saveReadingPosition();
   if (history.state?.readerBack) {
     state.exitPending = true;
-    history.back();
+    history.go(-(history.state.readerDepth || 1));
   } else {
     history.replaceState({ readerVersion: 2 }, "", baseURL());
     showTimeline();
@@ -1182,7 +1191,7 @@ async function refreshFeeds() {
         } finally {
           state.pendingFeeds.delete(feed.id);
           renderTimeline();
-          if (location.hash.startsWith("#entry=")) routeFromHash();
+          if (hasEntryRoute()) routeFromLocation();
         }
       }
     };
@@ -1197,7 +1206,7 @@ async function refreshFeeds() {
       state.restorePending = false;
     }
     renderTimeline();
-    if (window.location.hash.startsWith("#entry=")) routeFromHash();
+    if (hasEntryRoute()) routeFromLocation();
   } catch {
     state.directoryError = true;
     $("sync-status").textContent = "工作流列表暂不可用，可点击刷新重试";
@@ -1214,7 +1223,7 @@ async function refreshFeeds() {
     $("refresh").disabled = false;
     $("refresh").setAttribute("aria-busy", "false");
     $("article-list").setAttribute("aria-busy", "false");
-    if (location.hash.startsWith("#entry=")) routeFromHash();
+    if (hasEntryRoute()) routeFromLocation();
   }
 }
 
@@ -1361,8 +1370,8 @@ desktop.addEventListener("change", syncShell);
 wide.addEventListener("change", syncShell);
 $("article-view").addEventListener("scroll", saveReadingPosition, { passive: true });
 window.addEventListener("pagehide", saveReadingPosition);
-window.addEventListener("popstate", routeFromHash);
-window.addEventListener("hashchange", routeFromHash);
+window.addEventListener("popstate", routeFromLocation);
+window.addEventListener("hashchange", routeFromLocation);
 window.addEventListener("storage", (event) => {
   if (event.storageArea !== localStorage) return;
   if (event.key === null) pendingReadUndo?.snapshot.clear();
@@ -1379,10 +1388,9 @@ new ResizeObserver(() => {
 }).observe($("read-undo-toast"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.12", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.14", { scope: "/reader" }).catch(() => {}));
 }
 
 initializeShell();
-ensureReaderHistory();
-routeFromHash();
+routeFromLocation();
 refreshFeeds();
