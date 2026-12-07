@@ -414,6 +414,7 @@ def create_app(
 
     @application.get("/reader", include_in_schema=False)
     @application.get("/reader/", include_in_schema=False)
+    @application.get("/reader/feeds/{resource_path:path}", include_in_schema=False)
     async def reader_page() -> FileResponse:
         return FileResponse(
             READER_ASSETS.with_name("reader_page.html"),
