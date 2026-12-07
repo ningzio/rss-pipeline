@@ -20,7 +20,7 @@ from xml.etree import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 12, 6, 12, tzinfo=UTC)
-VERSION = "20261207.5"
+VERSION = "20261207.6"
 LONG_TITLE = "标题开头：长标题应完整换行 " + "NoSpacesInThisLongToken" * 16
 LONG_URL = "https://outside.example.org/" + "longpath" * 48
 SIGNED_URL = "https://outside.example.org/story?signature=" + "fixture" * 60 + "#section"
@@ -342,8 +342,7 @@ def assert_links(page, context, ingested=False):
             "译文危险链接",
         ):
             assert label in invalid, (label, invalid)
-    # At source ingestion, feedparser can replace a stripped unsafe href with
-    # the source URL. It must remain harmless after the reader's second cleanup.
+    # Both ingested and stored HTML stay harmless after the reader's cleanup.
     assert page.locator("#article-content a[href]").evaluate_all(
         "els => els.every(el => ['http:', 'https:'].includes(new URL(el.href).protocol))",
     )

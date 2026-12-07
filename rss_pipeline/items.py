@@ -15,6 +15,13 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .config import SourceConfig
 from .github_images import github_image_url
+from .image_sources import (
+    IMAGE_HINT_ATTRIBUTES,
+    IMAGE_SRCSET_ATTRIBUTES,
+    IMAGE_URL_ATTRIBUTES,
+    clean_image_srcset,
+    safe_image_url,
+)
 
 TAGS = {
     "a",
@@ -81,7 +88,12 @@ BLOCKS = TAGS - {
 MAX_IMAGE_DIMENSION = 32768
 
 
-def _html_attribute(tag: str, attribute: str, value: str) -> str | None:
+def _html_attribute(tag: str, attribute: str, value: str, base: str) -> str | None:
+    if tag == "img":
+        if attribute in IMAGE_URL_ATTRIBUTES:
+            return safe_image_url(value, base)
+        if attribute in IMAGE_SRCSET_ATTRIBUTES:
+            return clean_image_srcset(value, base)
     if (tag, attribute) in {("img", "src"), ("a", "href")}:
         return github_image_url(value)
     if tag in {"img", "video"} and attribute in {"width", "height"}:
@@ -140,12 +152,12 @@ def clean_html(value: str, base: str) -> str:
         clean_content_tags={"script", "style"},
         attributes={
             "a": {"href", "title"},
-            "img": {"src", "alt", "title", "width", "height"},
+            "img": {"src", "alt", "title", "width", "height"} | IMAGE_HINT_ATTRIBUTES,
             "video": {"src", "poster", "width", "height"},
             "source": {"src", "type"},
         },
         set_tag_attribute_values={"video": {"controls": "", "preload": "none"}},
-        attribute_filter=_html_attribute,
+        attribute_filter=lambda tag, attr, value: _html_attribute(tag, attr, value, base),
         url_schemes={"http", "https", "mailto"},
         url_relative=lambda value: urljoin(base, value),
     )
@@ -242,7 +254,11 @@ def parse_source_feed(body: bytes, source: SourceConfig, url: str) -> ParsedFeed
     root_name = root.tag.rsplit("}", 1)[-1].lower()
     if root_name != "feed" and (root_name not in {"rss", "rdf"} or root.find("{*}channel") is None):
         raise ValueError("invalid RSS or Atom document")
-    parsed = feedparser.parse(BytesIO(body), response_headers={"content-location": url})
+    # nh3 below owns HTML sanitizing. Feedparser's older HTML allowlist drops
+    # srcset/data image hints before our URL-aware sanitizer can validate them.
+    parsed = feedparser.parse(
+        BytesIO(body), response_headers={"content-location": url}, sanitize_html=False,
+    )
     if not parsed.version or (root_name == "feed" and not parsed.feed and not parsed.entries):
         raise ValueError("invalid RSS or Atom document")
 

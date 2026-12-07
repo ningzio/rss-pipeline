@@ -7,6 +7,11 @@ const ALLOWED_TAGS = new Set([
   "thead", "tr", "u", "ul", "var", "video",
 ]);
 const DROP_CONTENT = new Set(["iframe", "object", "script", "style", "svg", "template"]);
+const FULL_IMAGE_ATTRIBUTES = [
+  "data-orig-file", "data-original", "data-full-url", "data-full-src", "data-full",
+  "data-zoom-image",
+];
+const LARGE_IMAGE_ATTRIBUTES = ["data-large-file", "data-large-src", "data-large", "data-src", "data-lazy-src"];
 
 const $ = (id) => document.getElementById(id);
 const desktop = window.matchMedia("(min-width: 768px)");
@@ -22,6 +27,7 @@ const state = {
   directoryError: false,
   listScrollY: 0,
 };
+const lightbox = { images: [], index: 0, trigger: null, fallback: false };
 
 function readKey(entry) {
   const identity = entry.guid || entry.link || entry.title + ":" + (entry.published || "");
@@ -44,6 +50,52 @@ function safeWebURL(value, base = window.location.href) {
     const url = new URL(value, base);
     return ["http:", "https:"].includes(url.protocol) ? url.href : "";
   } catch { return ""; }
+}
+
+function largestImageCandidate(value, base) {
+  // Tokenize URLs before descriptors: a CDN URL may itself contain commas.
+  let remaining = value || "";
+  let largest = null;
+  while (remaining) {
+    remaining = remaining.replace(/^[\s,]+/u, "");
+    const token = remaining.match(/^(\S+)([\s\S]*)$/u);
+    if (!token) break;
+    let url = token[1];
+    remaining = token[2];
+    let descriptor = "";
+    if (url.endsWith(",")) url = url.replace(/,+$/u, "");
+    else {
+      const comma = remaining.indexOf(",");
+      descriptor = (comma < 0 ? remaining : remaining.slice(0, comma)).trim();
+      remaining = comma < 0 ? "" : remaining.slice(comma + 1);
+    }
+    if (descriptor && !/^(?:[0-9]+w|(?:[0-9]*\.)?[0-9]+x)$/u.test(descriptor)) continue;
+    const size = descriptor ? Number(descriptor.slice(0, -1)) : 1;
+    const src = safeWebURL(url, base);
+    if (src && Number.isFinite(size) && size > 0 && (!largest || size > largest.size)) largest = { src, size };
+  }
+  return largest;
+}
+
+function fullImageSource(image, base) {
+  for (const name of FULL_IMAGE_ATTRIBUTES) {
+    const src = safeWebURL(image.getAttribute(name), base);
+    if (src) return src;
+  }
+  const candidates = ["srcset", "data-srcset", "data-lazy-srcset"]
+    .map((name) => largestImageCandidate(image.getAttribute(name), base))
+    .filter(Boolean).sort((a, b) => b.size - a.size);
+  if (candidates.length) return candidates[0].src;
+  for (const name of LARGE_IMAGE_ATTRIBUTES) {
+    const src = safeWebURL(image.getAttribute(name), base);
+    if (src) return src;
+  }
+  return safeWebURL(image.getAttribute("src"), base);
+}
+
+function imageFileURL(value) {
+  const url = safeWebURL(value);
+  return url && /\.(?:avif|bmp|gif|ico|jpe?g|png|svg|tiff?|webp)$/iu.test(new URL(url).pathname) ? url : "";
 }
 
 function directChild(element, name) {
@@ -166,6 +218,9 @@ function copySafeNode(node, outputDocument, base, linkify = true) {
   if (tag === "img") {
     safe.setAttribute("loading", "lazy");
     safe.setAttribute("decoding", "async");
+    const fullSource = fullImageSource(node, base);
+    if (fullSource) safe.dataset.readerFullSrc = fullSource;
+    if (!safe.hasAttribute("src") && fullSource) safe.src = fullSource;
   }
   if (tag === "video") {
     safe.setAttribute("controls", "");
@@ -188,6 +243,61 @@ function safeArticleFragment(markup, base) {
   const fragment = document.createDocumentFragment();
   for (const child of parsed.body.childNodes) fragment.append(copySafeNode(child, document, base));
   return fragment;
+}
+
+function prepareArticleImages() {
+  for (const image of $("article-content").querySelectorAll("img")) {
+    const anchor = image.closest("a[href]");
+    // An image that links to a web page remains an ordinary external link.
+    if (anchor && !imageFileURL(anchor.href)) continue;
+    if (!image.dataset.readerFullSrc && !imageFileURL(anchor?.href)) continue;
+    image.classList.add("image-preview");
+    const trigger = anchor || image;
+    trigger.setAttribute("aria-haspopup", "dialog");
+    if (!anchor) {
+      trigger.tabIndex = 0;
+      trigger.setAttribute("role", "button");
+      trigger.setAttribute("aria-label", image.alt ? image.alt + "，查看大图" : "查看大图");
+    }
+  }
+}
+
+function showLightboxImage(index) {
+  lightbox.index = (index + lightbox.images.length) % lightbox.images.length;
+  lightbox.fallback = false;
+  const item = lightbox.images[lightbox.index];
+  const image = $("lightbox-image");
+  image.hidden = true;
+  image.alt = item.image.alt;
+  $("lightbox-position").textContent = (lightbox.index + 1) + " / " + lightbox.images.length;
+  $("lightbox-caption").textContent = item.image.alt;
+  $("lightbox-navigation").hidden = lightbox.images.length < 2;
+  $("lightbox-status").hidden = false;
+  $("lightbox-status").textContent = "正在载入图片…";
+  image.src = item.src;
+}
+
+function openLightbox(image) {
+  lightbox.images = Array.from($("article-content").querySelectorAll("img.image-preview"), (image) => ({
+    image,
+    src: imageFileURL(image.closest("a[href]")?.href) || image.dataset.readerFullSrc,
+  }));
+  const index = lightbox.images.findIndex((item) => item.image === image);
+  if (index < 0) return;
+  lightbox.trigger = image.closest("a[href]") || image;
+  showLightboxImage(index);
+  document.documentElement.classList.add("image-lightbox-open");
+  $("image-lightbox").showModal();
+}
+
+function closeLightbox() {
+  if (!$("image-lightbox").open) return;
+  $("image-lightbox").close();
+  document.documentElement.classList.remove("image-lightbox-open");
+  $("lightbox-image").removeAttribute("src");
+  if (lightbox.trigger?.isConnected) lightbox.trigger.focus({ preventScroll: true });
+  lightbox.images = [];
+  lightbox.trigger = null;
 }
 
 function getExcerpt(markup) {
@@ -406,6 +516,7 @@ function showArticle(entry) {
   if (!entry) return showTimeline();
   const changed = state.activeArticle?.key !== entry.key;
   const contentChanged = state.activeArticle?.html !== entry.html;
+  if (changed || contentChanged) closeLightbox();
   const scrollTop = $("article-view").scrollTop;
   const scrollY = window.scrollY;
   state.activeArticle = entry;
@@ -417,7 +528,10 @@ function showArticle(entry) {
   date.dateTime = Number.isFinite(Date.parse(entry.published)) ? new Date(entry.published).toISOString() : "";
   date.title = exactTime(entry.published);
   $("article-title").textContent = entry.title;
-  if (contentChanged) $("article-content").replaceChildren(safeArticleFragment(entry.html, entry.baseURL));
+  if (contentChanged) {
+    $("article-content").replaceChildren(safeArticleFragment(entry.html, entry.baseURL));
+    prepareArticleImages();
+  }
   const content = $("article-content");
   $("article-body-empty").hidden = Boolean(content.textContent.trim()
     || content.querySelector("img[src]:not([src='']), video[src]:not([src='']), video source[src]:not([src=''])"));
@@ -462,6 +576,7 @@ function switchArticle(offset) {
 }
 
 function showTimeline() {
+  closeLightbox();
   const previous = state.activeArticle;
   state.activeArticle = null;
   $("reader-notice").hidden = true;
@@ -605,10 +720,68 @@ $("back-to-list").addEventListener("click", () => {
 });
 
 $("refresh").addEventListener("click", refreshFeeds);
+$("article-content").addEventListener("click", (event) => {
+  const image = event.target.closest("img.image-preview")
+    || event.target.closest("a[href]")?.querySelector("img.image-preview");
+  if (!image || event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  event.preventDefault();
+  openLightbox(image);
+});
+$("article-content").addEventListener("keydown", (event) => {
+  if (!event.target.matches("img.image-preview") || !["Enter", " "].includes(event.key)
+      || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  event.preventDefault();
+  openLightbox(event.target);
+});
+$("lightbox-close").addEventListener("click", closeLightbox);
+$("image-lightbox").addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeLightbox();
+});
+$("image-lightbox").addEventListener("click", (event) => {
+  if (!event.target.closest("button, #lightbox-image, #lightbox-caption")) closeLightbox();
+});
+$("lightbox-previous").addEventListener("click", () => showLightboxImage(lightbox.index - 1));
+$("lightbox-next").addEventListener("click", () => showLightboxImage(lightbox.index + 1));
+$("image-lightbox").addEventListener("keydown", (event) => {
+  if (event.key === "Tab") {
+    const buttons = Array.from($("image-lightbox").querySelectorAll("button"))
+      .filter((button) => !button.disabled && button.getClientRects().length);
+    const index = buttons.indexOf(document.activeElement);
+    if (event.shiftKey ? index <= 0 : index === buttons.length - 1) {
+      event.preventDefault();
+      buttons[event.shiftKey ? buttons.length - 1 : 0].focus();
+    }
+    return;
+  }
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (["ArrowLeft", "ArrowRight"].includes(event.key)) {
+    event.preventDefault();
+    showLightboxImage(lightbox.index + (event.key === "ArrowLeft" ? -1 : 1));
+  }
+});
+$("lightbox-image").addEventListener("load", () => {
+  if (!$("image-lightbox").open) return;
+  $("lightbox-image").hidden = false;
+  $("lightbox-status").hidden = true;
+});
+$("lightbox-image").addEventListener("error", () => {
+  if (!$("image-lightbox").open) return;
+  const original = lightbox.images[lightbox.index].image;
+  const fallback = safeWebURL(original.currentSrc) || safeWebURL(original.getAttribute("src"));
+  if (!lightbox.fallback && fallback && fallback !== $("lightbox-image").src) {
+    lightbox.fallback = true;
+    $("lightbox-image").src = fallback;
+    return;
+  }
+  $("lightbox-image").hidden = true;
+  $("lightbox-status").hidden = false;
+  $("lightbox-status").textContent = "图片暂时无法加载，可切换其他图片或关闭后重试。";
+});
 $("previous-article").addEventListener("click", () => switchArticle(-1));
 $("next-article").addEventListener("click", () => switchArticle(1));
 document.addEventListener("keydown", (event) => {
-  if (!desktop.matches || !state.activeArticle || event.defaultPrevented
+  if ($("image-lightbox").open || !desktop.matches || !state.activeArticle || event.defaultPrevented
       || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
       || event.target.closest("input, textarea, select, [contenteditable], [role='textbox']")) return;
   const offset = event.key === "j" ? 1 : event.key === "k" ? -1 : 0;
@@ -628,7 +801,7 @@ $("feed-filters").addEventListener("scroll", updateFilterOverflow, { passive: tr
 new ResizeObserver(updateFilterOverflow).observe($("feed-filters"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.5", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.6", { scope: "/reader" }).catch(() => {}));
 }
 
 syncViews();

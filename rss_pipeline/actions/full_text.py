@@ -6,6 +6,7 @@ import trafilatura
 from lxml.etree import tostring
 
 from ..config import StrictModel
+from ..image_sources import IMAGE_HINT_ATTRIBUTES
 from ..items import Item, clean_html, plain_text
 from . import Action, ActionContext, ActionResult
 
@@ -34,15 +35,27 @@ async def run(item: Item, params: Params, context: ActionContext) -> ActionResul
 
 def _extract_html(body: bytes, url: str) -> str | None:
     tree = trafilatura.load_html(body)
-    dimensions: dict[str, tuple[str | None, str | None] | None] = {}
+    image_attributes: dict[str, dict[str, str]] = {}
     if tree is not None:
         for image in tree.iter("img"):
             if src := image.get("src"):
                 key = urljoin(url, src)
-                size = (image.get("width"), image.get("height"))
-                # Repeated URLs can have different display sizes. Do not guess
-                # which occurrence the extractor retained in that case.
-                dimensions[key] = size if key not in dimensions or dimensions[key] == size else None
+                attributes = {
+                    name: image.get(name)
+                    for name in {"width", "height"} | IMAGE_HINT_ATTRIBUTES
+                    if image.get(name) is not None
+                }
+                # Keep only unambiguous hints when a URL occurs more than once.
+                if key not in image_attributes:
+                    image_attributes[key] = attributes
+                elif previous := image_attributes[key]:
+                    image_attributes[key] = {
+                        name: value for name, value in previous.items()
+                        if attributes.get(name) == value
+                    }
+                    if any(previous.get(name) != attributes.get(name) for name in ("width", "height")):
+                        for name in ("width", "height"):
+                            image_attributes[key].pop(name, None)
 
     extracted = trafilatura.extract(
         tree if tree is not None else body,
@@ -53,16 +66,15 @@ def _extract_html(body: bytes, url: str) -> str | None:
         include_images=True,
         include_formatting=True,
     )
-    if not extracted or not dimensions:
+    if not extracted or not image_attributes:
         return extracted
     article = trafilatura.load_html(extracted)
     if article is None:
         return extracted
     for image in article.iter("img"):
-        if size := dimensions.get(urljoin(url, image.get("src", ""))):
-            for attribute, value in zip(("width", "height"), size, strict=True):
-                if value is not None:
-                    image.set(attribute, value)
+        if attributes := image_attributes.get(urljoin(url, image.get("src", ""))):
+            for attribute, value in attributes.items():
+                image.set(attribute, value)
     # The caller sanitizes the restored attributes along with the article.
     return tostring(article, encoding="unicode", method="html")
 
