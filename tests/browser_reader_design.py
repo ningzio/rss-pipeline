@@ -81,10 +81,13 @@ def check_matrix(browser, base, output):
             page.locator(".entry").first.click()
             checks += contrast(page, [
                 ".entry.read .entry-title", ".reading-meta", ".reading-source",
-                ".prose", ".original-link", "#next-article",
+                ".prose", ".original-link", "#next-article", ".share-button",
             ])
             assert checks and min(c["ratio"] for c in checks) >= 4.5, checks
-            targets(page, ["#back-to-list", "#previous-article", "#next-article", "#original-link"])
+            targets(page, [
+                "#back-to-list", "#previous-article", "#next-article", "#original-link",
+                "#share-article",
+            ])
             no_overflow(page)
             if width == 390:
                 assert page.locator(".prose").bounding_box()["width"] >= 340
@@ -219,7 +222,8 @@ def main():
         ROOT / "rss_pipeline/reader_page.html", ROOT / "rss_pipeline/reader_assets/reader.css",
         ROOT / "rss_pipeline/reader_assets/reader.js",
     )}
-    assert sum(sizes.values()) <= 52000, sizes
+    # Allow the native share control and clipboard fallback; keep the shell below 54 KB.
+    assert sum(sizes.values()) <= 54000, sizes
     result["bootstrap_bytes"] = {"before": 47288, "after": sum(sizes.values()), "files": sizes}
     (args.artifacts / "design-results.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))
     print(json.dumps(result, ensure_ascii=False, indent=2))

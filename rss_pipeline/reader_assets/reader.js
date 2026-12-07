@@ -402,6 +402,69 @@ function renderEntry(entry) {
   return button;
 }
 
+let shareToastTimer;
+
+function showShareToast(message) {
+  const toast = $("share-toast");
+  clearTimeout(shareToastTimer);
+  toast.textContent = message;
+  toast.hidden = false;
+  shareToastTimer = setTimeout(() => { toast.hidden = true; }, 5000);
+}
+
+async function copyOriginalLink(url) {
+  try {
+    await navigator.clipboard.writeText(url);
+    return;
+  } catch { /* Older browsers or denied clipboard access can still allow selection copying. */ }
+  const previousFocus = document.activeElement;
+  const input = document.createElement("textarea");
+  input.value = url;
+  input.className = "clipboard-copy";
+  input.readOnly = true;
+  input.tabIndex = -1;
+  input.setAttribute("aria-hidden", "true");
+  document.body.append(input);
+  try {
+    input.focus({ preventScroll: true });
+    input.select();
+    input.setSelectionRange(0, url.length);
+    if (!document.execCommand("copy")) throw new Error("复制失败");
+  } finally {
+    input.remove();
+    if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+  }
+}
+
+async function shareArticle() {
+  // Capture the current article before awaiting the system share sheet.
+  const entry = state.activeArticle;
+  const button = $("share-article");
+  if (!entry?.link || button.disabled) return;
+  const hadFocus = document.activeElement === button;
+  button.disabled = true;
+  $("share-toast").hidden = true;
+  try {
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title: entry.title, url: entry.link });
+        return;
+      } catch { /* All share failures, including cancellation, fall back to copying. */ }
+    }
+    try {
+      await copyOriginalLink(entry.link);
+      showShareToast("链接已复制，可粘贴到 Karakeep");
+    } catch {
+      showShareToast("复制失败，请从「看原文」复制链接");
+    }
+  } finally {
+    button.disabled = false;
+    if (hadFocus && state.activeArticle?.key === entry.key && document.activeElement === document.body) {
+      button.focus({ preventScroll: true });
+    }
+  }
+}
+
 function showArticle(entry) {
   if (!entry) return showTimeline();
   const changed = state.activeArticle?.key !== entry.key;
@@ -431,6 +494,8 @@ function showArticle(entry) {
     original.removeAttribute("href");
     original.hidden = true;
   }
+  $("share-article").hidden = !entry.link;
+  if (changed) $("share-toast").hidden = true;
   syncViews();
   document.title = entry.title + " · RSS 阅读";
   updateReadState();
@@ -464,6 +529,7 @@ function switchArticle(offset) {
 function showTimeline() {
   const previous = state.activeArticle;
   state.activeArticle = null;
+  $("share-toast").hidden = true;
   $("reader-notice").hidden = true;
   syncViews();
   document.title = "阅读 · RSS Pipeline";
@@ -605,6 +671,7 @@ $("back-to-list").addEventListener("click", () => {
 });
 
 $("refresh").addEventListener("click", refreshFeeds);
+$("share-article").addEventListener("click", shareArticle);
 $("previous-article").addEventListener("click", () => switchArticle(-1));
 $("next-article").addEventListener("click", () => switchArticle(1));
 document.addEventListener("keydown", (event) => {
@@ -628,7 +695,7 @@ $("feed-filters").addEventListener("scroll", updateFilterOverflow, { passive: tr
 new ResizeObserver(updateFilterOverflow).observe($("feed-filters"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.5", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.6", { scope: "/reader" }).catch(() => {}));
 }
 
 syncViews();
