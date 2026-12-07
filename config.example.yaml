@@ -26,7 +26,7 @@ workflows:
         url: https://simonwillison.net/atom/everything/
       - id: cloudflare
         url: https://blog.cloudflare.com/rss/
-        full_text: true
+        full_text: auto
       - id: martin-fowler
         url: https://martinfowler.com/feed.atom
     actions:

@@ -158,7 +158,7 @@ def test_dimensions_survive_pipeline_restart_and_rss_output(tmp_path, mode):
     settings = config(TECH, actions=steps)
     workflow = settings.workflows[0]
     workflow.token_env = None
-    workflow.sources[0].full_text = True
+    workflow.sources[0].full_text = "on"
     image = '<img src="/photo.jpg" width="1200" height="800" alt="Mountain">'
     html = "<p>Read the guide.</p>" + image
     fetcher = SourceResponses(**{
@@ -207,6 +207,7 @@ def test_dimensions_survive_pipeline_restart_and_rss_output(tmp_path, mode):
 def test_first_success_retains_dimensions_and_bypasses_actions(tmp_path):
     settings = config(TECH, actions=[{"type": "full_text"}])
     workflow = settings.workflows[0]
+    workflow.sources[0].full_text = "on"
     html = '<img src="/photo.jpg" width="1200" height="800">'
     fetcher = SourceResponses(**{TECH: [(200, {}, source_feed(html))]})
     store = Store(Database(tmp_path / "pipeline.sqlite3"), workflow.id)

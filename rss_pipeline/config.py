@@ -42,6 +42,12 @@ class SourceView(StrEnum):
         }[self.value]
 
 
+class FullTextMode(StrEnum):
+    AUTO = "auto"
+    ON = "on"
+    OFF = "off"
+
+
 def public_source_id(workflow_id: str, source_key: str) -> str:
     """Stable public navigation identity, without exposing a source URL or key."""
     return hashlib.sha256(f"{workflow_id}:{source_key}".encode()).hexdigest()
@@ -58,7 +64,7 @@ class SourceConfig(StrictModel):
     url: HttpUrl
     label: str | None = None
     view: SourceView = SourceView.ARTICLE
-    full_text: bool = False
+    full_text: FullTextMode = FullTextMode.AUTO
     pubdate_offset_hours: float = Field(default=0, ge=-24, le=24, allow_inf_nan=False)
 
     _without_credentials = field_validator("url")(endpoint_url)

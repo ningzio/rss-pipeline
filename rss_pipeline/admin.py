@@ -388,6 +388,29 @@ async def workflow_store(workflow_id: str, request: Request):
     return poller.store
 
 
+@admin_api.get("/workflows/{workflow_id}/sources")
+async def workflow_source_status(workflow_id: str, request: Request) -> JSONResponse:
+    from .full_text_detection import current_status
+
+    store = await workflow_store(workflow_id, request)
+    async with request.app.state.state_lock:
+        workflow = request.app.state.workflows.get(workflow_id)
+    if workflow is None:
+        raise HTTPException(404, "工作流不存在", headers=NO_STORE)
+    sources = []
+    try:
+        for source in workflow.sources:
+            saved = await asyncio.to_thread(store.full_text_status, source.key)
+            sources.append({
+                "source_key": source.key, "url": str(source.url), "id": source.id,
+                "full_text": source.full_text.value,
+                "full_text_status": current_status(source, saved),
+            })
+    except sqlite3.Error:
+        raise HTTPException(503, "无法读取来源状态", headers=NO_STORE) from None
+    return JSONResponse({"sources": sources}, headers=NO_STORE)
+
+
 @admin_api.get("/workflows/{workflow_id}/runs")
 async def workflow_runs(
     workflow_id: str,
