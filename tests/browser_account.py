@@ -188,7 +188,7 @@ def run(base, output, widths=None):
                         "尚未登录"
                     )
                     capture(page, prefix + "-settings-directory")
-                    page.locator(".settings-public-directory").get_by_role(
+                    page.locator(".settings-directory").get_by_role(
                         "button", name="登录", exact=True
                     ).click()
                 modal = page.locator("dialog.account-dialog").last
