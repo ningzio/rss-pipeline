@@ -39,6 +39,12 @@ class FeedEntry:
     item: Item
     source_key: str | None
     feed_title: str | None
+    # Keep ingestion metadata alongside the item so rendering can heal an
+    # undated entry without rewriting its stored Item payload. ``sort_date``
+    # remains a compatibility fallback for rows created before fetched_at was
+    # recorded.
+    fetched_at: datetime | None = None
+    sort_date: datetime | None = None
 
 
 class Database:
@@ -541,7 +547,8 @@ class Store:
     def latest_entries(self, limit: int) -> list[FeedEntry]:
         with closing(self.database.connect()) as db:
             rows = db.execute(
-                "SELECT e.item, e.source_key, s.feed_title FROM entries e "
+                "SELECT e.item, e.source_key, s.feed_title, e.fetched_at, e.sort_date "
+                "FROM entries e "
                 "LEFT JOIN source_state s "
                 "ON s.workflow_id=e.workflow_id AND s.source_key=e.source_key "
                 "WHERE e.workflow_id=? AND e.state='published' "
@@ -549,7 +556,15 @@ class Store:
                 (self.workflow_id, limit),
             ).fetchall()
         return [
-            FeedEntry(Item.model_validate_json(row["item"]), row["source_key"], row["feed_title"])
+            FeedEntry(
+                Item.model_validate_json(row["item"]),
+                row["source_key"],
+                row["feed_title"],
+                datetime.fromtimestamp(row["fetched_at"], UTC)
+                if row["fetched_at"] is not None else None,
+                datetime.fromtimestamp(row["sort_date"], UTC)
+                if row["sort_date"] is not None else None,
+            )
             for row in rows
         ]
 

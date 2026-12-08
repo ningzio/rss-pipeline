@@ -148,8 +148,13 @@ def _render_feed(workflow: WorkflowConfig, url: str, entries: list[FeedEntry]) -
             )
         if item.link:
             ET.SubElement(element, "link").text = xml_text(item.link)
-        if item.published:
-            ET.SubElement(element, "pubDate").text = format_datetime(item.published, usegmt=True)
+        # Sources are allowed to omit dates. Keep the Item payload faithful to
+        # the source, while exposing the first fetch time in the output feed so
+        # readers can display and order the entry. sort_date only covers old
+        # rows from before fetched_at was persisted.
+        publication = item.published or entry.fetched_at or entry.sort_date
+        if publication:
+            ET.SubElement(element, "pubDate").text = format_datetime(publication, usegmt=True)
         if item.artifacts:
             # Both RSS reader paths get the same final presentation; downstream
             # actions never see this merged string in either body field.
