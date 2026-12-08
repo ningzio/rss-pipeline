@@ -1,4 +1,4 @@
-@import url("fonts.css?v=20261208.3");
+@import url("fonts.css?v=20261208.4");
 
 :root {
   --page:#f5f1e8;
@@ -1173,8 +1173,11 @@ body:not(.sources-collapsed) #expand-sources { display: none; }
 .social-entry:has(a:hover, button:hover) { background: transparent; }
 .social-entry:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 .social-byline { display: flex; align-items: center; gap: 12px; min-height: 34px; min-width: 0; font: 12px/1.6 var(--ui); letter-spacing: 0; }
-.social-avatar { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; flex: none; border: 1px solid var(--line); border-radius: 50%; background: var(--side); color: var(--muted); font: 500 11px/1 var(--ui); user-select: none; }
+.social-avatar { position: relative; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; flex: none; overflow: hidden; border: 1px solid var(--line); border-radius: 50%; background: var(--side); color: var(--muted); font: 500 11px/1 var(--ui); user-select: none; }
 .social-avatar.source-fallback { border-radius: 0; font-size: 12px; }
+.social-avatar.has-image { border-radius: 50%; }
+.social-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; visibility: hidden; }
+.social-avatar.has-image img { visibility: visible; }
 .social-identity { min-width: 0; font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .social-identity.unknown { font-weight: 400; color: var(--muted); }
 .social-time { flex: none; color: var(--muted); font-size: 11px; white-space: nowrap; }
