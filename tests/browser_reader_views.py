@@ -289,14 +289,22 @@ def docked_reader(page, base, out, theme):
     """Desktop docking and list/navigation semantics use real pointer/key events."""
     label = f"1440-{theme}"
     load(page, base)
+    page.evaluate("document.fonts.ready")
     source(page, "小众软件")
+    page.evaluate("document.fonts.ready")
     row = page.locator(".entry").nth(8)
     row.scroll_into_view_if_needed()
+    # T-76 moves the row while its meta header collapses. A click during that
+    # transition retries scrolling, so a pre-transition snapshot is stale.
+    expect(page.locator("#list-meta")).to_have_attribute("aria-hidden", "true")
+    page.wait_for_function("() => document.querySelector('#list-meta').getAnimations().length === 0")
     key = row.get_attribute("data-entry")
     list_top = page.locator("#timeline-scroll").evaluate("e => e.scrollTop")
+    row_top = row.bounding_box()["y"]
     assert list_top > 0
     row.click()
     wait_reader(page)
+    assert page.evaluate("history.state.list.listTop") == list_top
     page.evaluate("document.fonts.ready")
     geometry = dock_geometry(page, 328)
     assert geometry[".reader-article"]["width"] == 660
@@ -347,12 +355,14 @@ def docked_reader(page, base, out, theme):
         expect(page.locator("#reader-layer")).not_to_be_visible()
         assert not page.evaluate("location.hash")
         expect(page.locator("#timeline-scroll")).to_have_js_property("scrollTop", list_top)
+        assert abs(row.bounding_box()["y"] - row_top) < 1
         expect(page.locator(".entry").nth(8)).to_have_class(re.compile(r"\bread\b"))
         assert page.locator(".entry").nth(8).get_attribute("data-entry") == key
         assert page.evaluate("document.activeElement.dataset.entry") == key
         if method != "back":
             page.locator(".entry").nth(8).click()
             wait_reader(page)
+            assert page.evaluate("history.state.list.listTop") == list_top
 
     # A source or view change exits reading and displays the requested new list.
     page.locator(".entry").nth(8).click()
@@ -408,6 +418,8 @@ def docked_reader(page, base, out, theme):
     # The 768px shell breakpoint is also the modal/docked-reader breakpoint.
     page.locator(".entry").nth(8).click()
     wait_reader(page)
+    feed_id, guid = json.loads(key)
+    reader_url = base + f"/reader/feeds/{feed_id}/entries/{guid.rsplit(':', 1)[1][:12]}"
     widths = {}
     for width in (767, 768, 1199, 1200, 390, 1440):
         height = 844 if width < 768 else 1000
@@ -424,7 +436,7 @@ def docked_reader(page, base, out, theme):
             widths[str(width)] = box
         else:
             widths[str(width)] = dock_geometry(page, 328 if width >= 1200 else 80)
-        assert page.evaluate("decodeURIComponent(location.hash.slice(7))") == key
+        assert page.url == reader_url
     page.set_viewport_size({"width":768,"height":1000})
     page.locator("#reader-expand-sources").click()
     expect(page.locator("#workflow-navigation")).to_have_attribute("aria-modal", "true")

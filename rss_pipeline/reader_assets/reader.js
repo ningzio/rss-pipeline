@@ -827,14 +827,26 @@ function sourcesForView() {
   for (const feed of state.feeds) {
     if (normalizeView(feed.view) !== state.activeView) continue;
     const id = subscriptionIdentity(feed);
-    sources.set(id, { id, title: feed.title, status: feed.status });
+    sources.set(id, { id, title: feed.title, status: feed.status, workflowId: feed.id });
   }
   for (const entry of viewEntries()) {
     if (!sources.has(entry.sourceId)) sources.set(entry.sourceId, {
-      id: entry.sourceId, title: sourceLabel(entry), workflowTitle: entry.workflowTitle,
+      id: entry.sourceId, title: sourceLabel(entry),
+      workflowId: entry.workflowId, workflowTitle: entry.workflowTitle,
     });
   }
   return [...sources.values()];
+}
+
+function reconcileSourceSelection() {
+  if (state.activeSource === "*" || sourcesForView().some((source) => source.id === state.activeSource)) return;
+  // Only a completed directory/feed refresh can prove the selected source is
+  // gone. Match the existing "全部" fallback in both filtering and history.
+  state.activeSource = "*";
+  $("timeline-scroll").scrollTop = 0;
+  listMeta.reset();
+  if (state.baseSnapshot) state.baseSnapshot = { ...state.baseSnapshot, source: "*", listTop: 0, focusKey: null };
+  history.replaceState({ ...history.state, list: snapshotList() }, "");
 }
 
 function renderFilters() {
@@ -911,7 +923,8 @@ function renderTimeline() {
   renderFilters();
   const entries = filteredEntries();
   const view = VIEWS.find((view) => view.id === state.activeView);
-  const source = sourcesForView().find((source) => source.id === state.activeSource);
+  const sources = sourcesForView();
+  const source = sources.find((source) => source.id === state.activeSource);
   const sourceMessage = {
     preparing: "第一次抓取正在进行，内容准备好后会自动出现。",
     paused: "暂停中，暂停前的内容仍可阅读。",
@@ -932,7 +945,8 @@ function renderTimeline() {
   if (focusedKey) entryRow(focusedKey)?.focus({ preventScroll: true });
   $("timeline-scroll").scrollTop = scrollTop;
   list.setAttribute("aria-busy", String(state.loading));
-  const failed = state.directoryError || state.failures > 0;
+  const failed = state.directoryError || sources.some((source) => state.feedErrors.has(source.workflowId)
+    && (state.activeSource === "*" || source.id === state.activeSource));
   $("loading-state").hidden = entries.length > 0 || !state.loading;
   $("feed-status").hidden = !sourceMessage && !failed && !(state.loading && entries.length);
   $("feed-status").textContent = failed
@@ -940,7 +954,7 @@ function renderTimeline() {
     : sourceMessage || "正在刷新，已显示的文章可以继续阅读。";
   const empty = !entries.length && !state.loading;
   $("empty-state").hidden = !empty;
-  const noSources = !sourcesForView().length;
+  const noSources = !sources.length;
   $("empty-title").textContent = failed ? "订阅暂时不可用" : noSources ? "这里还没有订阅源" : source ? source.title + "暂时没有条目" : "暂时没有条目";
   $("empty-copy").textContent = sourceMessage || (failed ? "请点击刷新重试，已发布的内容会继续保留。"
     : noSources ? view.title + "视图尚未分配订阅源。现有内容仍可从对应的视图阅读。"
@@ -1526,6 +1540,7 @@ async function refreshFeeds() {
       : "已更新 · " + new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
     state.loading = false;
     state.loaded = true;
+    reconcileSourceSelection();
     if (state.restorePending) {
       if (state.readerOpen) state.navigationKeys = filteredEntries().map((entry) => entry.key);
       state.restorePending = false;
@@ -1573,7 +1588,7 @@ for (const nav of [$("view-rail"), $("view-bottom")]) nav.addEventListener("clic
 });
 $("empty-action").addEventListener("click", () => {
   if (!sourcesForView().length) selectView("article");
-  else { state.activeSource = "*"; renderTimeline(); }
+  else selectList(state.activeView, "*");
 });
 
 $("article-list").addEventListener("click", (event) => {
