@@ -1,4 +1,4 @@
-import { authRequest, refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261208.153";
+import { authRequest, refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261208.160";
 const AUTH = "/reader/api/auth";
 const NAMES = { google: "Google", github: "GitHub", linuxdo: "Linux.do" };
 const KEY = "rss-reader:auth-position:v1";
@@ -46,8 +46,8 @@ function dialog(title, cls = "") {
   const node = element("dialog", "", `account-surface account-dialog ${cls}`);
   const header = element("div", "", "ac-dialog-head");
   const brand = element("span", "", "ac-brand");
-  const img = element("img"); img.src = "/reader/assets/icon.svg?v=20261208.153"; img.width = img.height = 24; img.alt = "";
-  brand.append(img, document.createTextNode("书间"));
+  const img = element("img"); img.src = "/reader/assets/icon.svg?v=20261208.160"; img.width = img.height = 24; img.alt = "";
+  brand.append(img, document.createTextNode("RSS 阅读"));
   const close = button("×", () => node.close(), "ac-close ac-quiet"); close.setAttribute("aria-label", "关闭");
   header.append(brand, close);
   const heading = element("h1", title); heading.id = `ac-title-${crypto.randomUUID()}`; heading.tabIndex = -1;
@@ -82,16 +82,16 @@ async function providerButtons(parent, intent, returnTo) {
     if (!providers.length) { list.append(element("p", "暂未启用登录方式。你可以继续公开阅读。", "ac-muted")); return; }
     for (const provider of providers) {
       const control = button(`${intent === "link" ? "绑定" : "使用"} ${provider.name}${intent === "link" ? "" : " 登录"}${provider.available ? "" : "（暂不可用）"}`, () => void begin(provider.id, intent, returnTo, parent, control), "ac-provider");
-      if (provider.id === "google") { const img = element("img"); img.src = "/reader/assets/google-g.png?v=20261208.153"; img.alt = ""; control.prepend(img); }
+      if (provider.id === "google") { const img = element("img"); img.src = "/reader/assets/google-g.png?v=20261208.160"; img.alt = ""; control.prepend(img); }
       control.disabled = !provider.available; list.append(control);
     }
   } catch { list.append(element("p", "登录服务暂不可用。请稍后重试，或继续阅读。", "ac-error")); }
 }
 export function openLogin({ intent = "login", returnTo = "/reader", result = "", admin = false } = {}) {
   const copy = {
-    not_allowlisted: ["此账号尚未获准登录", "书间目前仅接受受邀账号。你可以换用已受邀的账号，或继续公开阅读。", "此次未建立本站账号，也未登录。"],
+    not_allowlisted: ["此账号尚未获准登录", "RSS 阅读目前仅接受受邀账号。你可以换用已受邀的账号，或继续公开阅读。", "此次未建立本站账号，也未登录。"],
     account_disabled: ["此账号已停用", "请联系站点管理员。公开阅读仍可继续。"],
-    cancelled: ["已取消这次登录", "你还没有登录书间，阅读位置已保留。"],
+    cancelled: ["已取消这次登录", "你还没有登录RSS 阅读，阅读位置已保留。"],
     state_invalid: ["登录链接已失效", "请重新开始登录。阅读位置已保留。"],
     identity_in_use: ["该登录方式已被绑定", "此账号已属于另一个阅读账户，请使用其他登录方式。"],
     identity_context_changed: ["账号或会话已改变", "请回到账户页重新开始绑定。"],
@@ -99,7 +99,7 @@ export function openLogin({ intent = "login", returnTo = "/reader", result = "",
     login_failed: ["这次没能完成登录", "请重试，或选择其他登录方式。阅读位置已保留。"],
   };
   const state = copy[result];
-  const node = dialog(state?.[0] || (intent === "reauth" ? "重新验证身份" : intent === "bootstrap" ? "绑定管理员登录方式" : "登录书间"));
+  const node = dialog(state?.[0] || (intent === "reauth" ? "重新验证身份" : intent === "bootstrap" ? "绑定管理员登录方式" : "登录RSS 阅读"));
   node.append(element("p", state?.[1] || (intent === "reauth" ? "请选择已绑定的登录方式。验证后请再次确认原操作。" : intent === "bootstrap" ? "验证第三方身份后，还需要你明确确认授予管理员权限。" : "同步已读、收藏文章，在另一台设备继续阅读。"), "ac-muted"));
   if (state?.[2]) node.append(element("p", state[2], "ac-muted"));
   errorBox(node);
@@ -126,7 +126,7 @@ export function openAccountMenu() {
   items.append(button("退出登录", () => { node.close(); confirmLogout(); }, "ac-danger")); node.append(items);
 }
 export function confirmLogout(all = false) {
-  confirmAction(all ? "退出全部设备？" : "退出书间？", all ? "包含当前设备，所有本站会话将立即失效。公开阅读仍可继续。" : "仅退出本站，不影响第三方账号。公开阅读仍可继续。", all ? "退出全部设备" : "退出登录", async () => {
+  confirmAction(all ? "退出全部设备？" : "退出RSS 阅读？", all ? "包含当前设备，所有本站会话将立即失效。公开阅读仍可继续。" : "仅退出本站，不影响第三方账号。公开阅读仍可继续。", all ? "退出全部设备" : "退出登录", async () => {
     await authRequest(all ? "/logout-all" : "/logout", json("POST"));
     await identityChanged(); closeAccount();
     window.dispatchEvent(new Event("reader:explicitlogout"));

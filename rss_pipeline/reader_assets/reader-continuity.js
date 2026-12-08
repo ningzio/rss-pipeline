@@ -106,6 +106,99 @@ export function chromeOpacity(p) {
   return 1 - x * x * (3 - 2 * x);
 }
 
+// A fitted photograph has no document scroll. Measure wheel/touch travel instead,
+// then use the same intent thresholds, opacity curve and idle completion as Read.
+// The photograph is never resized or translated by these gestures.
+export function createImageChrome(layer) {
+  const regions = [layer.querySelector(".lightbox-toolbar"), layer.querySelector(".lightbox-footer")];
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const mobile = matchMedia("(max-width:767px)");
+  const model = new ChromeIntent(mobile.matches);
+  let position = 1000000, pending = 0, frame = 0, animation = 0, idle = 0, lastInput = 0;
+  let touch = null, dragged = false;
+
+  function paint(p) {
+    model.p = p;
+    regions.forEach((region, index) => {
+      region.style.opacity = String(chromeOpacity(p));
+      region.style.transform = `translate3d(0,${reduced.matches ? 0 : (index ? 100 : -100) * p}%,0)`;
+      region.inert = p > 0;
+      region.setAttribute("aria-hidden", String(p === 1));
+    });
+  }
+  function cancel() {
+    clearTimeout(idle); cancelAnimationFrame(animation); animation = 0;
+  }
+  function show() {
+    cancel(); pending = 0; model.resetRun(); model.activeDir = 0; paint(0);
+  }
+  function reset() {
+    show(); position = 1000000; lastInput = 0; touch = null; dragged = false;
+    model.mobile = mobile.matches; model.rebase(position, performance.now());
+  }
+  function settle() {
+    if (!layer.open || !model.activeDir) return;
+    const start = model.p, target = model.activeDir > 0 ? 1 : 0;
+    const duration = Math.max(48, (target ? 120 : 160) * Math.abs(target - start));
+    const started = performance.now();
+    function step(now) {
+      if (!layer.open) return;
+      const elapsed = Math.min(1, (now - started) / duration);
+      paint(elapsed === 1 ? target : start + (target - start) * completionEase(elapsed));
+      animation = elapsed < 1 ? requestAnimationFrame(step) : 0;
+    }
+    animation = requestAnimationFrame(step);
+  }
+  function sample(now) {
+    frame = 0;
+    if (!layer.open) { pending = 0; return; }
+    position += pending;
+    pending = 0;
+    paint(model.sample(position, 2000000, now, { fresh: true }));
+    idle = setTimeout(settle, 80);
+  }
+  function travel(delta) {
+    if (!layer.open || Math.abs(delta) < .6 || window.getSelection()?.toString()) return;
+    if ((window.visualViewport?.scale || 1) > 1.01) return show();
+    const now = performance.now();
+    cancel();
+    if (now - lastInput > 140) { model.input(); model.rebase(position, now); }
+    lastInput = now;
+    if (regions.some(region => region.contains(document.activeElement))) layer.focus({ preventScroll: true });
+    pending += delta;
+    if (!frame) frame = requestAnimationFrame(sample);
+  }
+  layer.addEventListener("wheel", event => {
+    if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)
+        || event.target.closest(".lightbox-caption")) return;
+    travel(event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1));
+  }, { passive: true });
+  layer.addEventListener("touchstart", event => {
+    dragged = false;
+    touch = event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
+    if (!touch) show();
+  }, { passive: true });
+  layer.addEventListener("touchmove", event => {
+    if (!touch || event.touches.length !== 1) return;
+    const point = event.touches[0], dy = touch.y - point.clientY, dx = touch.x - point.clientX;
+    touch = { x: point.clientX, y: point.clientY };
+    if (Math.abs(dx) >= Math.abs(dy)) return;
+    dragged ||= Math.abs(dy) > 4;
+    travel(dy);
+  }, { passive: true });
+  layer.addEventListener("click", event => {
+    if (!dragged) return;
+    dragged = false; event.preventDefault(); event.stopImmediatePropagation();
+  }, true);
+  layer.addEventListener("keydown", show, true);
+  layer.addEventListener("focusin", () => { if (layer.open && model.p > 0 && document.activeElement !== layer) show(); });
+  layer.addEventListener("close", reset);
+  window.addEventListener("resize", () => { if (layer.open) reset(); });
+  window.visualViewport?.addEventListener("resize", () => { if (layer.open) reset(); });
+  reduced.addEventListener("change", show);
+  return { show, reset };
+}
+
 // Invert the x component of cubic-bezier(.22,1,.36,1) for the idle completion only.
 function completionEase(x) {
   let lo = 0, hi = 1, u = x;
