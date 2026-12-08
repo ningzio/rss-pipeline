@@ -188,6 +188,10 @@ function persistSidebar() {
 function syncShell() {
   const continuity = ["article", "social", "notification"].includes(state.activeView);
   document.body.classList.toggle("continuity", continuity);
+  document.body.classList.toggle("source-index-open", continuity && state.sourceIndex);
+  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+    meta.content = meta.media ? (continuity ? "#1c1e1f" : "#252821") : (continuity ? "#f5f5f4" : "#f5f1e8");
+  }
   const header = document.querySelector(".list-header");
   if (continuity && header.parentElement !== $("timeline-scroll")) $("timeline-scroll").prepend(header);
   if (!continuity && header.parentElement === $("timeline-scroll")) $("timeline-view").prepend(header);
@@ -250,12 +254,15 @@ function syncSourceDrawer(open) {
 
 function openSources() {
   if (document.body.classList.contains("continuity") && !state.readerOpen) {
-    state.sourceIndex = !state.sourceIndex;
+    if (state.sourceIndex) return history.back();
+    history.replaceState({ ...history.state, list: snapshotList() }, "");
+    state.sourceIndex = true;
     state.sourceQuery = "";
     $("continuity-source-search").value = "";
     renderTimeline();
     $("timeline-scroll").scrollTop = 0;
-    (state.sourceIndex ? $("continuity-source-search") : $("toggle-workflows")).focus({ preventScroll: true });
+    history.pushState({ readerVersion: 2, list: snapshotList() }, "");
+    $("continuity-source-search").focus({ preventScroll: true });
     return;
   }
   if (state.filtersOpen || (state.readerOpen && !desktop.matches)) return;
@@ -300,6 +307,9 @@ function initializeShell() {
   } catch { /* Ignore unavailable or malformed preferences. */ }
   if (history.state?.list) {
     state.unreadOnly = Boolean(history.state.list.unreadOnly);
+    state.sourceIndex = Boolean(history.state.list.sourceIndex);
+    state.sourceQuery = history.state.list.sourceQuery || "";
+    $("continuity-source-search").value = state.sourceQuery;
     state.activeView = normalizeView(history.state.list.view);
     state.activeSource = history.state.list.source || "*";
   }
@@ -892,8 +902,8 @@ function sourceMonogram(title, imageURL = "") {
   if (imageURL) {
     const image = document.createElement("img");
     image.alt = ""; image.src = imageURL; image.loading = "lazy"; image.decoding = "async";
-    image.addEventListener("error", () => image.remove(), { once: true });
-    mark.append(image);
+    image.addEventListener("error", () => { mark.textContent = Array.from(title || "RSS").slice(0, 2).join("").toUpperCase(); }, { once: true });
+    mark.replaceChildren(image);
   }
   return mark;
 }
@@ -902,6 +912,7 @@ function renderSourceIndex() {
   const panel = $("continuity-source-index");
   panel.hidden = !state.sourceIndex;
   if (!state.sourceIndex) return;
+  $("continuity-source-summary").textContent = sourcesForView().length + " 个来源，" + unreadCount(viewEntries()) + " 篇未读";
   const rows = sourcesForView().filter(source => source.title.toLocaleLowerCase().includes(state.sourceQuery.toLocaleLowerCase()));
   $("continuity-source-list").replaceChildren(...rows.map(source => {
     const entries = viewEntries().filter(entry => entry.sourceId === source.id);
@@ -1030,7 +1041,7 @@ function renderFilters() {
   const selected = sources.find((source) => source.id === state.activeSource) || sources[0];
   const unread = state.activeView === "podcast" ? scopedEntries().filter(audio.unfinished).length : unreadCount(scopedEntries());
   $("source-picker-name").textContent = document.body.classList.contains("continuity") && selected.id === "*" ? "全部来源" : selected.title;
-  $("source-picker-count").textContent = document.body.classList.contains("continuity") ? sources.length - 1 : unread;
+  $("source-picker-count").textContent = document.body.classList.contains("continuity") ? selected.id === "*" ? sources.length - 1 : "" : unread;
   $("toggle-workflows").title = selected.title;
   $("toggle-workflows").setAttribute("aria-label", "选择来源：" + selected.title + "，" + unread + (state.activeView === "podcast" ? " 条未听完" : " 篇未读"));
 }
@@ -1049,11 +1060,12 @@ function renderTimeline() {
     paused: "暂停中，暂停前的内容仍可阅读。",
     invalid: "订阅失效：聚合已删除。已有内容仍可阅读，可在设置中移除此订阅。",
   }[source?.status];
-  $("timeline-heading").textContent = state.sourceIndex ? "来源" : view.title;
+  $("timeline-heading").textContent = document.body.classList.contains("continuity") && source ? source.title : view.title;
   $("list-title").textContent = source?.title || "全部" + view.title;
   const unread = unreadCount(scopedEntries());
   $("unread-summary").textContent = state.activeView === "podcast" ? entries.filter(audio.unfinished).length + " 条未听完"
     : state.loading && !state.entries.length ? "正在读取" : unread + " 篇未读";
+  $("continuity-summary").textContent = $("unread-summary").textContent;
   $("mark-workflow-read").hidden = state.activeView === "podcast" || unread === 0;
   $("toggle-workflows").setAttribute("aria-expanded", String(state.sourceIndex || state.filtersOpen));
   $("toggle-workflows").setAttribute("aria-controls", document.body.classList.contains("continuity") ? "continuity-source-index" : "workflow-navigation");
@@ -1095,12 +1107,13 @@ function renderTimeline() {
     $("empty-title").textContent = "这里还没有可听的内容";
     $("empty-copy").textContent = "订阅原声播客，或在文章中点“听”按需生成朗读。也可以切换类型和状态筛选。";
   }
-  if (!failed && state.unreadOnly && scopedEntries().length && !entries.length) {
+  const unreadEmpty = document.body.classList.contains("continuity") && !failed && state.unreadOnly && scopedEntries().length && !entries.length;
+  if (unreadEmpty) {
     $("empty-title").textContent = "未读已经读完";
     $("empty-copy").textContent = "所有文章仍在这里，可以切回全部继续阅读。";
   }
-  $("empty-action").hidden = failed || (!noSources && !source);
-  $("empty-action").textContent = noSources ? "查看文章" : "查看全部" + view.title;
+  $("empty-action").hidden = !unreadEmpty && (failed || (!noSources && !source));
+  $("empty-action").textContent = unreadEmpty ? "查看全部文章" : noSources ? "查看文章" : "查看全部" + view.title;
 }
 
 function entryRow(key) {
@@ -1127,6 +1140,9 @@ function updateEntryState(button, entry) {
 
 function updateReadState() {
   if (state.activeView === "podcast") { renderTimeline(); return; }
+  if (!state.readerOpen && document.body.classList.contains("continuity") && (state.unreadOnly || state.sourceIndex)) {
+    renderTimeline(); return;
+  }
   const scrollTop = $("timeline-scroll").scrollTop;
   const entriesByKey = new Map(state.entries.map((entry) => [entry.key, entry]));
   for (const button of $("article-list").children) {
@@ -1136,7 +1152,8 @@ function updateReadState() {
   renderFilters();
   const unread = unreadCount(scopedEntries());
   $("unread-summary").textContent = unread + " 篇未读";
-  $("mark-workflow-read").hidden = unread === 0;
+  $("continuity-summary").textContent = $("unread-summary").textContent;
+  $("mark-workflow-read").hidden = unread === 0 || state.sourceIndex;
   if (state.unreadOnly && document.body.classList.contains("continuity")) {
     const visibleKeys = new Set(filteredEntries().map(entry => entry.key));
     for (const row of $("article-list").children) row.hidden = !visibleKeys.has(row.dataset.entry);
@@ -1164,7 +1181,7 @@ function renderEntry(entry) {
   const dot = document.createElement("span");
   dot.className = "dot";
   dot.setAttribute("aria-hidden", "true");
-  source.append(dot, ...(entry.view === "article" ? [sourceMonogram(sourceLabel(entry), entry.sourceImageURL)] : []), sourceLabel(entry));
+  source.append(dot, ...(["article", "notification"].includes(entry.view) ? [sourceMonogram(sourceLabel(entry), entry.sourceImageURL)] : []), sourceLabel(entry));
   const right = document.createElement("span");
   right.className = "entry-end";
   const time = document.createElement("time");
@@ -1198,16 +1215,17 @@ function renderEntry(entry) {
     button.append(image);
   }
   updateEntryState(button, entry);
-  if (entry.view === "article") {
+  if (["article", "notification"].includes(entry.view)) {
     const content = document.createElement("span"); content.className = "entry-content";
     content.append(title);
     const excerpt = button.querySelector(".entry-excerpt"); if (excerpt) content.append(excerpt);
     button.append(content);
     const wrapper = document.createElement("div");
-    wrapper.className = "entry-with-audio";
+    wrapper.className = entry.view === "article" ? "entry-with-audio" : "continuity-entry-row";
     wrapper.dataset.entry = entry.key;
     wrapper.tabIndex = -1;
-    wrapper.append(button, audio.listButton(entry));
+    wrapper.append(button);
+    if (entry.view === "article") wrapper.append(audio.listButton(entry));
     return wrapper;
   }
   return button;
@@ -1284,6 +1302,7 @@ async function shareArticle() {
 function snapshotList(focusKey = null) {
   return {
     view: state.activeView, source: state.activeSource, unreadOnly: state.unreadOnly,
+    sourceIndex: state.sourceIndex, sourceQuery: state.sourceQuery,
     listTop: $("timeline-scroll").scrollTop, sourceTop: $("feed-filters").scrollTop,
     windowY: window.scrollY, focusKey,
   };
@@ -1365,6 +1384,8 @@ function showArticle(entry) {
   }
   lockShell();
   syncReaderPresentation();
+  $("article-origin").hidden = false;
+  $("article-tail").hidden = false;
   $("article-origin").replaceChildren(sourceMonogram(sourceLabel(entry), entry.sourceImageURL), sourceLabel(entry));
   $("reader-context").textContent = (VIEWS.find(view => view.id === state.activeView)?.title || "文章") + " / " + (sourcesForView().find(source => source.id === state.activeSource)?.title || sourceLabel(entry));
   $("reader-ai-slot").hidden = !$("reader-layer").classList.contains("continuity-reader");
@@ -1403,6 +1424,10 @@ function showArticle(entry) {
     }
   }
   const content = $("article-content");
+  const text = content.textContent;
+  const cjk = (text.match(/[\u3400-\u9fff]/g) || []).length;
+  const words = (text.replace(/[\u3400-\u9fff]/g, " ").match(/[\p{L}\p{N}]+/gu) || []).length;
+  $("article-duration").textContent = "约 " + Math.max(1, Math.ceil(cjk / 400 + words / 200)) + " 分钟";
   const empty = !content.textContent.trim() && !content.querySelector("img[src], .reader-video");
   $("article-body-empty").hidden = !empty;
   $("article-body-empty").textContent = entry.link
@@ -1460,10 +1485,14 @@ function updateAdjacentLinks() {
 
 function restoreList(snapshot) {
   if (!snapshot) return;
-  if (state.activeView !== snapshot.view || state.activeSource !== snapshot.source || state.unreadOnly !== Boolean(snapshot.unreadOnly)) {
+  if (state.activeView !== snapshot.view || state.activeSource !== snapshot.source || state.unreadOnly !== Boolean(snapshot.unreadOnly)
+      || state.sourceIndex !== Boolean(snapshot.sourceIndex) || state.sourceQuery !== (snapshot.sourceQuery || "")) {
     state.unreadOnly = Boolean(snapshot.unreadOnly);
     state.activeView = normalizeView(snapshot.view);
     state.activeSource = snapshot.source || "*";
+    state.sourceIndex = Boolean(snapshot.sourceIndex);
+    state.sourceQuery = snapshot.sourceQuery || "";
+    $("continuity-source-search").value = state.sourceQuery;
     renderTimeline();
   }
   $("timeline-scroll").scrollTop = Number(snapshot.listTop) || 0;
@@ -1547,6 +1576,7 @@ function routeFromLocation(event) {
       restoreSocialLightbox(viewerEntry, history.state.imageIndex || 0);
       return;
     }
+    if (!state.readerOpen) restoreList(history.state?.list);
     showTimeline();
     syncSourceDrawer(Boolean(history.state?.drawer));
     history.replaceState({ ...history.state, readerVersion: 2, list: snapshotList() }, "");
@@ -1582,6 +1612,7 @@ function routeFromLocation(event) {
 
 function unavailableEntry(malformed) {
   if (!malformed && (state.loading || !state.loaded || state.failures || state.directoryError)) {
+    $("reader-layer").classList.toggle("continuity-reader", ["article", "social", "notification"].includes(state.activeView));
     lockShell();
     state.activeArticle = null;
     $("reader-layer").classList.add("loading");
@@ -1594,7 +1625,11 @@ function unavailableEntry(malformed) {
     $("retry-entry").hidden = state.loading || !state.loaded;
     $("reading-meta").hidden = true;
     $("article-body-empty").hidden = true;
+    $("article-origin").hidden = true;
+    $("article-tail").hidden = true;
+    for (const control of $("reader-layer").querySelectorAll("button[data-adjacent]")) control.disabled = true;
     $("article-content").replaceChildren();
+    chrome.reset();
     $("article-title").focus({ preventScroll: true });
     return;
   }
@@ -1805,11 +1840,15 @@ for (const control of document.querySelectorAll(".rail-settings, .mobile-setting
 }
 
 $("continuity-refresh").addEventListener("click", () => $("refresh").click());
+$("continuity-source-back").addEventListener("click", () => history.back());
 $("continuity-source-list").addEventListener("click", event => {
   const row = event.target.closest("[data-source]");
   if (row) selectList(state.activeView, row.dataset.source);
 });
-$("continuity-source-search").addEventListener("input", event => { state.sourceQuery = event.target.value; renderSourceIndex(); });
+$("continuity-source-search").addEventListener("input", event => {
+  state.sourceQuery = event.target.value; renderSourceIndex();
+  history.replaceState({ ...history.state, list: snapshotList() }, "");
+});
 for (const button of document.querySelectorAll("[data-read-filter]")) button.addEventListener("click", () => {
   state.unreadOnly = button.dataset.readFilter === "unread";
   renderTimeline(); $("timeline-scroll").scrollTop = 0;
@@ -1847,6 +1886,9 @@ for (const nav of [$("view-rail"), $("view-bottom")]) nav.addEventListener("clic
   if (button) selectView(button.dataset.view);
 });
 $("empty-action").addEventListener("click", () => {
+  if (state.unreadOnly && document.body.classList.contains("continuity")) {
+    state.unreadOnly = false; selectList(state.activeView, state.activeSource); return;
+  }
   if (!sourcesForView().length) selectView("article");
   else selectList(state.activeView, "*");
 });
@@ -2005,6 +2047,7 @@ document.addEventListener("keydown", (event) => {
   }
 });
 desktop.addEventListener("change", () => {
+  closeViewPicker();
   if (state.readerOpen && state.filtersOpen) syncSourceDrawer(false);
   syncReaderPresentation();
 });

@@ -9,6 +9,7 @@ Run with Playwright's Python environment, --base-url http://127.0.0.1:8153
 """
 
 import argparse
+import base64
 import hashlib
 import html
 import json
@@ -60,6 +61,30 @@ def wheel(page, delta):
 def actual_scroll(page, delta, wait=20):
     page.locator("#article-view").evaluate("(e, dy) => e.scrollTop += dy", delta)
     page.wait_for_timeout(wait)
+
+
+def motion_screenshot(page, session, path):
+    """Pause the real JS frame with DevTools so screenshot encoding cannot skip a state."""
+    paused = []
+    session.on("Debugger.paused", lambda event: paused.append(event))
+    session.send("Runtime.evaluate", {"expression": "setTimeout(() => { debugger; }, 0)"})
+    for _ in range(100):
+        if paused:
+            break
+        page.wait_for_timeout(5)
+    assert paused, "DevTools did not pause the screenshot frame"
+    try:
+        state = session.send("Debugger.evaluateOnCallFrame", {
+            "callFrameId": paused[0]["callFrames"][0]["callFrameId"],
+            "expression": "(() => { const b=document.querySelector('#reader-bar'); return {p:-new DOMMatrixReadOnly(getComputedStyle(b).transform).m42/b.offsetHeight,opacity:Number(b.style.opacity)}; })()",
+            "returnByValue": True,
+        })["result"]["value"]
+        assert 0 < state["p"] < 1, state
+        shot = session.send("Page.captureScreenshot", {"format": "png", "fromSurface": True})
+        path.write_bytes(base64.b64decode(shot["data"]))
+        return state
+    finally:
+        session.send("Debugger.resume")
 
 
 def unit_contract(page):
@@ -123,6 +148,8 @@ def capture_motion(page, out, label):
     page.wait_for_timeout(30)
     page.mouse.move(200 if page.viewport_size["width"] > 767 else 120, 500)
     page.screenshot(path=str(out / f"{label}-chrome-01-visible.png"))
+    session = page.context.new_cdp_session(page)
+    session.send("Debugger.enable")
     before = geometry(page)
     page.evaluate("""() => {
       window.__chromeMutations=[];window.__chromeShifts=[];
@@ -138,7 +165,7 @@ def capture_motion(page, out, label):
     page.wait_for_function("() => Number(document.querySelector('#reader-bar').style.opacity)<1")
     hiding = chrome_state(page)
     assert 0 < hiding["p"] < 1 and hiding["inert"], hiding
-    page.screenshot(path=str(out / f"{label}-chrome-02-hiding.png"))
+    hiding_capture = motion_screenshot(page, session, out / f"{label}-chrome-02-hiding.png")
     page.wait_for_function("() => document.querySelector('#reader-bar').getAttribute('aria-hidden')==='true'")
     hidden = chrome_state(page)
     assert hidden["p"] == 1 and hidden["inert"] and hidden["hidden"] == "true", hidden
@@ -151,10 +178,11 @@ def capture_motion(page, out, label):
     assert chrome_state(page)["p"] == 1
     wheel(page, -7)
     page.wait_for_timeout(20)
-    actual_scroll(page, -15, 20)
+    actual_scroll(page, -17 if page.viewport_size["width"] < 768 else -23, 20)
     revealing = chrome_state(page)
     assert 0 < revealing["p"] < 1 and revealing["inert"], revealing
-    page.screenshot(path=str(out / f"{label}-chrome-04-revealing.png"))
+    revealing_capture = motion_screenshot(page, session, out / f"{label}-chrome-04-revealing.png")
+    session.detach()
     page.wait_for_function("() => document.querySelector('#reader-bar').style.transform==='translate3d(0px, 0%, 0px)'")
     assert chrome_state(page)["p"] == 0
     assert geometry(page) == before
@@ -171,7 +199,8 @@ def capture_motion(page, out, label):
     assert y >= 200
     return {"visible": {"p": 0}, "hiding": hiding, "hidden": hidden, "revealing": revealing,
             "geometry_unchanged": before, "style_writes": len(evidence["mutations"]),
-            "cls": sum(evidence["shifts"]), "tail_reversals": 30}
+            "cls": sum(evidence["shifts"]), "tail_reversals": 30,
+            "frozen_screenshot_states": {"hiding": hiding_capture, "revealing": revealing_capture}}
 
 
 def behavior(page, base, out, label):
@@ -221,17 +250,25 @@ def behavior(page, base, out, label):
     page.locator("#timeline-scroll").evaluate("e => e.scrollTop=0")
     page.locator("#toggle-workflows").click()
     expect(page.locator("#continuity-source-index")).to_be_visible()
+    page.locator("#continuity-source-back").click()
+    expect(page.locator("#continuity-source-index")).to_be_hidden()
+    page.go_forward()
+    expect(page.locator("#continuity-source-index")).to_be_visible()
     page.locator("#continuity-source-search").fill("小众")
     expect(page.locator(".continuity-source-row")).to_have_count(1)
     page.locator(".continuity-source-row").click()
     expect(page.locator(".entry")).to_have_count(18)
+    expect(page.locator("#timeline-heading")).to_have_text("小众软件")
     page.locator('[data-read-filter="unread"]').click()
     count = page.locator(".entry:visible").count()
     page.locator("#mark-workflow-read").click()
     expect(page.locator("#read-undo-toast")).to_be_visible()
     expect(page.locator("#unread-summary")).to_have_text("0 篇未读")
+    expect(page.locator("#empty-title")).to_have_text("未读已经读完")
+    expect(page.locator(".entry:visible")).to_have_count(0)
     page.locator("#undo-read").click()
     expect(page.locator("#unread-summary")).to_have_text(f"{count} 篇未读")
+    expect(page.locator(".entry:visible")).to_have_count(count)
     # All six entries stay reachable; media retains the previous shell and stylesheet.
     if width < 768:
         page.locator("#continuity-views").click()
@@ -260,11 +297,113 @@ def behavior(page, base, out, label):
     return states
 
 
+def history_and_edges(page, base):
+    """Read state, navigation depth and list anchors survive the new presentation."""
+    read(page, base)
+    first_url = page.url
+    assert "/reader/feeds/" in first_url and "/entries/" in first_url
+    page.keyboard.press("Tab")
+    page.locator("#article-view").evaluate("e => e.scrollTop=300")
+    page.wait_for_function("() => history.state.readTop===300")
+    next_button = page.locator('#reader-bottom [data-adjacent="1"]' if page.viewport_size["width"] < 768 else '#reader-bar [data-adjacent="1"]')
+    next_button.click()
+    second_url = page.url
+    assert first_url != second_url
+    page.locator("#article-view").evaluate("e => e.scrollTop=450")
+    page.wait_for_function("() => history.state.readTop===450")
+    page.go_back()
+    expect(page).to_have_url(first_url)
+    expect(page.locator("#article-view")).to_have_js_property("scrollTop", 300)
+    page.go_forward()
+    expect(page).to_have_url(second_url)
+    expect(page.locator("#article-view")).to_have_js_property("scrollTop", 450)
+    page.reload()
+    expect(page.locator("#article-title")).to_have_text(re.compile("阅读验证"))
+    expect(page.locator("#article-view")).to_have_js_property("scrollTop", 450)
+    assert not page.locator('[data-reader-pin][aria-pressed="true"]').count()
+    page.keyboard.press("Tab")
+    page.locator("#back-to-list").click()
+    expect(page.locator("#reader-layer")).to_be_hidden()
+    assert page.locator(".entry.read").count() >= 2
+    # Empty-body article remains readable, with original/share correctly unavailable.
+    page.locator(".entry", has_text="只有标题的夹具条目").click()
+    expect(page.locator("#article-body-empty")).to_be_visible()
+    expect(page.locator("#original-link")).to_have_attribute("aria-disabled", "true")
+    expect(page.locator("#share-article")).to_be_disabled()
+    assert chrome_state(page)["p"] == 0
+    page.locator("#back-to-list").click()
+    expect(page.locator("#reader-layer")).to_be_hidden()
+    # A pinned tool preference belongs only to its article.
+    page.locator(".entry").nth(5).click()
+    pin = page.locator("#reader-bottom [data-reader-pin]" if page.viewport_size["width"] < 768 else ".reader-pin")
+    pin.click()
+    expect(pin).to_have_attribute("aria-pressed", "true")
+    page.locator('#article-tail a[data-adjacent="1"]').click()
+    expect(pin).to_have_attribute("aria-pressed", "false")
+    return {"rest_routes": [first_url, second_url], "history_reload_positions": [300, 450],
+            "read_state": True, "title_only": True, "pin_resets_per_article": True}
+
+
+def input_edges(page, base):
+    page.emulate_media(reduced_motion="no-preference")
+    read(page, base)
+    page.keyboard.press("Tab")
+    page.locator("#article-view").evaluate("e => {e.focus({preventScroll:true});e.scrollTop=400}")
+    page.wait_for_timeout(30)
+    wheel(page, 200)
+    page.wait_for_function("() => document.querySelector('#reader-bar').getAttribute('aria-hidden')==='true'")
+    # Entering the real bottom freezes progress. Old momentum cannot release it.
+    page.locator("#article-view").evaluate("e => e.scrollTop=e.scrollHeight-e.clientHeight")
+    page.wait_for_timeout(30)
+    actual_scroll(page, -35)
+    actual_scroll(page, -35)
+    page.wait_for_timeout(250)
+    assert chrome_state(page)["p"] == 1
+    wheel(page, -30)
+    page.wait_for_timeout(30)
+    assert chrome_state(page)["p"] == 1  # first 24px only establishes the new baseline
+    wheel(page, -24)
+    page.wait_for_timeout(30)
+    wheel(page, -24)
+    page.wait_for_function("() => document.querySelector('#reader-bar').style.opacity==='1'")
+    # Horizontal wheel and zoom must reveal, without adding reading intent.
+    page.mouse.wheel(120, 1)
+    page.wait_for_timeout(30)
+    assert chrome_state(page)["p"] == 0
+    session = page.context.new_cdp_session(page)
+    session.send("Emulation.setPageScaleFactor", {"pageScaleFactor": 1.5})
+    page.wait_for_timeout(250)
+    wheel(page, 100)
+    page.wait_for_timeout(200)
+    assert chrome_state(page)["p"] == 0
+    session.send("Emulation.setPageScaleFactor", {"pageScaleFactor": 1})
+    page.wait_for_timeout(250)
+    result = {"native_bottom_lock": True, "fresh_gesture_rebases": True, "horizontal_wheel": True, "viewport_zoom": True}
+    if page.viewport_size["width"] < 768:
+        page.keyboard.press("Tab")
+        page.locator("#article-view").evaluate("e => {e.focus({preventScroll:true});e.scrollTop=400}")
+        page.wait_for_timeout(30)
+        def touch(start, end):
+            session.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": 180, "y": start}]})
+            for step in range(1, 9):
+                session.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": 180, "y": start+(end-start)*step/8}]})
+                page.wait_for_timeout(20)
+            session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            page.wait_for_timeout(250)
+        touch(600, 300)
+        assert chrome_state(page)["p"] == 1
+        touch(300, 550)
+        assert chrome_state(page)["p"] == 0
+        result["native_touch_down_up"] = True
+    session.detach()
+    return result
+
+
 def text_content(value):
     return html.unescape(re.sub(r"<[^>]*>", "", value)).strip()
 
 
-def design_fixture(page, base, source):
+def design_fixture(page, base, source, reader=False):
     """Use the approved comp's own synthetic rows/prose for measured comparisons."""
     raw = (source / "home.html").read_text()
     rows = []
@@ -288,10 +427,7 @@ def design_fixture(page, base, source):
         for index, row in enumerate(rows):
             if row["source"] != name:
                 continue
-            body = prose if index == 0 else "<p>"+escape(row["excerpt"])+"</p>"
-            # A later paragraph supplies real scrolling without changing the comp's first viewport.
-            if index == 0:
-                body += "<p>阅读验证保留原生滚动与稳定的正文平面。</p>"*40
+            body = prose if reader and index == 0 else "<p>"+escape(row["excerpt"])+"</p>"
             items.append(f'<item><guid>{row["guid"]}</guid><title>{escape(row["title"])}</title>'
                          f'<link>https://fixtures.example.org/design/{index}</link>'
                          f'<source>{escape(name)}</source><pubDate>Tue, 08 Dec 2026 {15-index:02d}:42:00 GMT</pubDate>'
@@ -309,30 +445,34 @@ def design_fixture(page, base, source):
     page.goto(base+"/reader")
     expect(page.locator(".entry")).to_have_count(len(rows))
     expect(page.locator("#refresh")).to_be_enabled()
-    # Excerpts come from the feed body. Set the fixture feed projection to the comp excerpt only.
-    page.locator(".entry-excerpt").evaluate_all("(nodes, rows) => nodes.forEach((e,i)=>e.textContent=rows[i].excerpt)", rows)
     return rows
 
 
 def compare_design(page, base, out, source, label):
     width = page.viewport_size["width"]
     design_fixture(page, base, source)
+    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
     page.screenshot(path=str(out/f"{label}-home.png"))
     live = page.evaluate("""() => {
       const rect=s=>{const r=document.querySelector(s).getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height}};
-      return {heading:rect('#timeline-heading'),scope:rect('.header-bottom'),entry:rect('.entry'),title:rect('.entry-title')};
+      return {scope:rect('.header-bottom'),entry:rect('.entry'),title:rect('.entry-title'),second:rect('.entry-with-audio:nth-child(2)'),third:rect('.entry-with-audio:nth-child(3)')};
     }""")
     comp = page.context.new_page()
     comp.goto((source / ("dark-home.html" if "dark" in label else "home.html")).as_uri())
     comp.evaluate("document.fonts.ready")
     reference = comp.evaluate("""() => {
       const rect=s=>{const r=document.querySelector(s).getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height}};
-      return {heading:rect('.heading h1'),scope:rect('.scope'),entry:rect('.entry-link'),title:rect('.entry-title')};
+      return {scope:rect('.scope'),entry:rect('.entry-link'),title:rect('.entry-title'),second:rect('.entry:nth-child(2) .entry-link'),third:rect('.entry:nth-child(3) .entry-link')};
     }""")
-    # Compare content edges, first-row origin and type measure; h1 wraps its mobile view picker.
-    for key in ["scope", "entry", "title"]:
-        for axis in ["x", "y", "w"]:
-            assert abs(live[key][axis]-reference[key][axis]) <= (12 if axis == "y" else 2), (label, key, axis, live, reference)
+    for key in live:
+        for axis in ["x", "y", "w", "h"]:
+            assert abs(live[key][axis]-reference[key][axis]) <= 2, (label, key, axis, live, reference)
+    tokens = ["page", "surface", "paper", "ink", "muted", "line", "strong", "accent", "selected", "error", "success", "ring", "on-accent"]
+    live_tokens = page.locator("#shell-root").evaluate("(e, names) => names.map(n=>getComputedStyle(e).getPropertyValue('--'+n).trim().toLowerCase())", tokens)
+    comp_tokens = comp.locator("html").evaluate("(e, names) => names.map(n=>getComputedStyle(e).getPropertyValue('--'+n).trim().toLowerCase())", tokens)
+    assert [v.replace("#fff", "#ffffff") if v == "#fff" else v for v in live_tokens] == comp_tokens
+    # A separate feed fixture supplies the comp's prose. No rendered DOM or styles are changed.
+    design_fixture(page, base, source, reader=True)
     page.locator(".entry").first.click()
     expect(page.locator("#reader-layer")).to_be_visible()
     page.screenshot(path=str(out/f"{label}-read.png"))
@@ -379,6 +519,8 @@ def main():
                 if "model" not in results:
                     results["model"] = unit_contract(page)
                 results[label] = behavior(page, args.base_url, out, label)
+                results[label]["history"] = history_and_edges(page, args.base_url)
+                results[label]["input_edges"] = input_edges(page, args.base_url)
                 context.close()
                 if args.design_source:
                     context = browser.new_context(viewport={"width": width, "height": height},

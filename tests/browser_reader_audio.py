@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def nav(page, name):
+    if page.viewport_size["width"] < 768 and page.locator("body.continuity").count():
+        page.locator("#continuity-views").click()
     rail = "#view-bottom" if page.viewport_size["width"] < 768 else "#view-rail"
     page.locator(rail + f' [data-view="{name}"]').click()
 
@@ -26,6 +28,13 @@ def row(page, title):
 
 def geometry(page):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "horizontal overflow"
+    if page.locator("body.continuity").count():
+        controls = page.locator('#reader-bar button, #reader-bottom button')
+        for control in controls.all():
+            if control.is_visible():
+                bounds = control.bounding_box()
+                assert min(bounds["width"], bounds["height"]) >= 44, bounds
+        return
     nav_id = "#view-bottom" if page.viewport_size["width"] < 768 else "#view-rail"
     buttons = page.locator(nav_id + " [data-view]")
     assert buttons.count() == 6
@@ -129,6 +138,8 @@ def walk(page, base):
     nav(page, "podcast")
     nav(page, "article")
     page.locator(".entry").filter(has_text="把一段通勤时间").click()
+    if page.viewport_size["width"] < 768:
+        page.locator("#reader-tools-toggle").click()
     page.locator("#listen-article").click()
     expect(page.locator("#article-audio-state")).to_contain_text("生成朗读需要登录")
     geometry(page)
@@ -148,7 +159,7 @@ def owner_flow(browser, base):
     page.locator("#listen-article").click()
     expect(page.locator("#article-audio-state")).to_contain_text("生成", timeout=10000)
     expect(page.locator("#article-audio-state")).to_contain_text("AI 朗读", timeout=15000)
-    page.locator("#close-reader").click()
+    page.locator("#back-to-list").click()
     nav(page, "podcast")
     page.locator("#podcast-filters").get_by_role("button", name="私有订阅", exact=True).click()
     page.locator("#audio-panel").get_by_role("button", name="创建私有订阅", exact=True).click()
@@ -251,7 +262,9 @@ def owner_edge_flow(browser, base):
     jobs = []
     page.on("request", lambda request: jobs.append(request.url) if request.url.endswith("/audio/jobs") else None)
     nav(page, "article")
-    page.locator(".entry-with-audio").filter(has_text="慢一点理解复杂系统").locator(".entry-listen").click()
+    article = page.locator(".entry-with-audio").filter(has_text="慢一点理解复杂系统")
+    article.hover()
+    article.locator(".entry-listen").click()
     nav(page, "podcast")
     expect(row(page, "慢一点理解复杂系统：从日常细节开始")).to_be_visible()
     assert not jobs, "Rejoining a ready narration must reuse the cached asset"

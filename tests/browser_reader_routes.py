@@ -90,7 +90,7 @@ def check_history(page, base, out, width):
     row = page.locator(".entry").nth(5)
     row.scroll_into_view_if_needed()
     row.focus()
-    expect(page.locator("#list-meta")).to_have_attribute("aria-hidden", "true")
+    expect(page.locator("#list-meta")).to_have_attribute("aria-hidden", "false")
     page.wait_for_function("() => document.querySelector('#list-meta').getAnimations().length === 0")
     key = row.get_attribute("data-entry")
     feed, guid = json.loads(key)
@@ -109,7 +109,7 @@ def check_history(page, base, out, width):
     urls = [first]
     read_top = 300
     if width >= 768:
-        # T-78 keeps desktop j/k navigation and removes previous/next buttons.
+        # Desktop j/k navigation still shares the same resource history.
         page.keyboard.press("j")
         second = base + resource("appinn-6")
         expect(page).to_have_url(second)
@@ -139,7 +139,7 @@ def check_history(page, base, out, width):
         third = base + resource("appinn-7")
         expect(page).to_have_url(third)
         urls.append(third)
-    page.locator("#close-reader" if width >= 768 else "#back-to-list").click()
+    page.locator("#back-to-list").click()
     expect(page.locator("#reader-layer")).not_to_be_visible()
     expect(page).to_have_url(base + "/reader")
     expect(page.locator(".entry")).to_have_count(18)
@@ -218,7 +218,7 @@ def check_recovery(page, base, out, width):
         page.route("**/feeds/articles-zh.xml", lambda route: held.append(route))
         page.goto(base + url)
         expect(page.locator("#article-title")).to_have_text("正在打开这篇文章")
-        page.locator("#close-reader").click()
+        page.locator("#back-to-list").click()
         expect(page.locator("#reader-layer")).not_to_be_visible()
         expect(page).to_have_url(base + "/reader")
         for route in held:

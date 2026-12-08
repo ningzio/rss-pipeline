@@ -128,6 +128,7 @@ export function createContinuityChrome({ layer, scroller, tools, backToTop, isPr
   let max = 0, frame = 0, animation = 0, idle = 0, resizeTimer = 0, programTimer = 0;
   let pinned = false, keyboard = false, pinching = false, resizing = false, programmatic = false;
   let freshUntil = 0, lastWheel = 0, horizontalUntil = 0, hovering = false;
+  let touchOrigin = null, horizontalTouch = false;
   let tooltip = null, tooltipTimer = 0, tooltipWarm = false;
   const active = () => layer.open && layer.classList.contains("continuity-reader");
   const protectedNow = () => pinned || keyboard || pinching || resizing || document.hidden
@@ -224,16 +225,29 @@ export function createContinuityChrome({ layer, scroller, tools, backToTop, isPr
   }, { passive: true });
   scroller.addEventListener("touchstart", event => {
     if (!active()) return;
+    horizontalTouch = false;
+    touchOrigin = event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
     pinching = event.touches.length !== 1;
     if (pinching) return show();
     newInput(event);
     if (event.isTrusted) { model.input(); model.resetRun(); }
   }, { passive: true });
   scroller.addEventListener("touchmove", event => {
+    if (!active()) return;
     if (event.touches.length > 1) { pinching = true; show(); }
+    if (touchOrigin && event.touches.length === 1) {
+      const dx = Math.abs(event.touches[0].clientX - touchOrigin.x);
+      const dy = Math.abs(event.touches[0].clientY - touchOrigin.y);
+      horizontalTouch ||= dx > 8 && dx > dy;
+      if (horizontalTouch) { horizontalUntil = performance.now() + 160; show(); model.rebase(scroller.scrollTop, performance.now()); }
+    }
   }, { passive: true });
   scroller.addEventListener("touchend", event => {
-    if (event.touches.length === 0) pinching = false;
+    if (event.touches.length === 0) {
+      pinching = false; touchOrigin = null;
+      if (horizontalTouch) horizontalUntil = performance.now() + 160;
+      horizontalTouch = false;
+    }
   }, { passive: true });
   scroller.addEventListener("touchcancel", () => { pinching = false; show(); measure(); }, { passive: true });
   scroller.addEventListener("pointerdown", event => {
@@ -320,7 +334,9 @@ export function createContinuityChrome({ layer, scroller, tools, backToTop, isPr
     if (!active()) return;
     show(); resizing = true;
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => { resizing = false; measure(); }, 200);
+    resizeTimer = setTimeout(() => {
+      resizing = false; model.boundary = false; model.releaseBoundary = false; measure();
+    }, 200);
   }
   window.addEventListener("resize", resize, { passive: true });
   window.addEventListener("orientationchange", resize, { passive: true });
@@ -337,6 +353,7 @@ export function createContinuityChrome({ layer, scroller, tools, backToTop, isPr
     show, ignoreScroll, escape,
     reset() {
       clearTimeout(resizeTimer); resizing = false; keyboard = false; pinching = false; hovering = false;
+      touchOrigin = null; horizontalTouch = false; horizontalUntil = 0;
       model.boundary = false; model.releaseBoundary = false; model.activeDir = 0;
       model.inward = 0; lastWheel = 0; freshUntil = 0;
       setPinned(false); closeTools(false); measure();

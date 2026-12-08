@@ -116,6 +116,8 @@ def row(page, identity, feed="x-subscriptions"):
 
 
 def choose_social(page):
+    if page.viewport_size["width"] < 768 and page.locator("body.continuity").count():
+        page.locator("#continuity-views").click()
     nav = "#view-bottom" if page.viewport_size["width"] < 768 else "#view-rail"
     page.locator(nav + ' [data-view="social"]').click()
     expect(page.locator(".social-entry")).to_have_count(TOTAL)
@@ -305,7 +307,7 @@ def walk(page, context, base, out, width, theme):
     def failed_feed(route):
         route.fulfill(status=503, body="fixture unavailable")
     context.route("**/feeds/community.xml", failed_feed)
-    page.locator("#refresh").click()
+    page.locator("#continuity-refresh" if width < 768 else "#refresh").click()
     expect(page.locator("#refresh")).to_be_enabled()
     expect(page.locator(".social-entry")).to_have_count(TOTAL)
     expect(page.locator("#feed-status")).to_contain_text("已保留")
@@ -319,7 +321,7 @@ def walk(page, context, base, out, width, theme):
     expect(page.locator("#feed-status")).to_contain_text("已保留")
     source(page, "全部")
     context.unroute("**/feeds/community.xml", failed_feed)
-    page.locator("#refresh").click()
+    page.locator("#continuity-refresh" if width < 768 else "#refresh").click()
     expect(page.locator("#refresh")).to_be_enabled()
     expect(row(page, "short")).to_have_class(re.compile("read"))
     source(page, "空来源")
@@ -329,7 +331,7 @@ def walk(page, context, base, out, width, theme):
     page.locator("#empty-action").click()
     expect(page.locator(".social-entry")).to_have_count(TOTAL)
     context.route("**/reader/api/subscriptions", lambda r: r.fulfill(json={"subscriptions": []}))
-    page.locator("#refresh").click()
+    page.locator("#continuity-refresh" if width < 768 else "#refresh").click()
     expect(page.locator("#refresh")).to_be_enabled()
     expect(page.locator("#empty-title")).to_have_text("还没有社媒订阅")
     page.screenshot(path=str(out / f"no-sources-{width}-{theme}.png"))
@@ -358,7 +360,7 @@ def settings_view_changes(page, base):
         page.evaluate("document.querySelector('.rail-settings').click()")
         expect(page.locator("#settings-root")).to_be_visible()
         mode["view"] = view
-        page.get_by_role("link", name="返回阅读", exact=True).click()
+        page.locator('.settings-back-reading:visible, .settings-auth-return:visible, .settings-auth-top button:visible').first.click()
         expect(page.locator("#settings-root")).to_be_hidden()
         expect(page.locator("#refresh")).to_be_enabled()
         expect(page.locator("#reader-layer")).to_be_visible()

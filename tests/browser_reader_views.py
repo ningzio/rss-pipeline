@@ -33,12 +33,25 @@ def load(page, base):
 
 
 def view(page, name):
+    if page.viewport_size["width"] < 768 and page.locator("body.continuity").count():
+        page.locator("#continuity-views").click()
     nav = "#view-rail" if page.viewport_size["width"] >= 768 else "#view-bottom"
     page.locator(nav + f' [data-view="{name}"]').click()
     expect(page.locator(".entry")).to_have_count(COUNTS[name])
 
 
 def source(page, title):
+    if page.locator("body.continuity").count():
+        if title == "全部":
+            if page.viewport_size["width"] < 768:
+                page.locator("#continuity-views").click()
+            nav = "#view-rail" if page.viewport_size["width"] >= 768 else "#view-bottom"
+            page.locator(nav + " .active").click()
+            return
+        page.locator("#toggle-workflows").click()
+        page.locator(".continuity-source-row").filter(has=page.locator(".source-index-name", has_text=re.compile("^" + re.escape(title)))).click()
+        expect(page.locator("#continuity-source-index")).to_be_hidden()
+        return
     if page.viewport_size["width"] < 768:
         page.locator("#toggle-workflows").click()
     page.locator(".source-row").filter(has=page.locator(".filter-name", has_text=re.compile("^" + re.escape(title) + "$"))).click()
