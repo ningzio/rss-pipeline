@@ -634,6 +634,19 @@ export function createAudioController(hooks) {
   function renderFilters() {
     filters.hidden = !hooks.podcastActive();
     if (filters.hidden || filters.childElementCount) return;
+    const quick = node("div", "podcast-quick-filter");
+    quick.setAttribute("aria-label", "收听状态");
+    for (const [value, label] of [["all", "全部节目"], ["unfinished", "未听完"]]) {
+      const choice = button(label, () => {
+        status = value; select.value = value;
+        quick.querySelectorAll("button").forEach(control => control.setAttribute("aria-pressed", String(control === choice)));
+        hooks.changed();
+      });
+      choice.setAttribute("aria-pressed", String(status === value)); quick.append(choice);
+    }
+    const options = node("details", "podcast-options"); options.id = "podcast-options";
+    const summary = node("summary", "text-button", "更多筛选");
+    const advanced = node("div", "podcast-options-content");
     const kinds = node("div", "audio-type-filter"); kinds.setAttribute("aria-label", "音频类型");
     for (const [value, label] of [["all", "全部音频"], ["native", "原声"], ["tts", "AI 朗读"]]) {
       const choice = button(label, () => { type = value; kinds.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === choice))); hooks.changed(); });
@@ -643,11 +656,16 @@ export function createAudioController(hooks) {
     for (const [value, label] of [["all", "全部状态"], ["unfinished", "未听完"], ["generating", "生成中"], ["failed", "需处理"]]) {
       const option = node("option", "", label); option.value = value; select.append(option);
     }
-    select.addEventListener("change", () => { status = select.value; hooks.changed(); });
+    select.addEventListener("change", () => {
+      status = select.value;
+      quick.querySelectorAll("button").forEach((control, index) => control.setAttribute("aria-pressed", String(status === (index ? "unfinished" : "all"))));
+      hooks.changed();
+    });
     const mine = button("我的听单", () => { personal = !personal; mine.setAttribute("aria-pressed", String(personal)); hooks.changed(); });
     mine.setAttribute("aria-pressed", "false");
     const sort = button("最近可听", () => { oldest = !oldest; sort.textContent = oldest ? "最早可听" : "最近可听"; hooks.changed(); });
-    filters.append(kinds, select, mine, sort, button("私有订阅", () => openPanel("subscription")));
+    advanced.append(kinds, select, mine, sort, button("私有订阅", () => openPanel("subscription")));
+    options.append(summary, advanced); filters.append(quick, options);
   }
   function viewEntries(entries) {
     const selected = [...entries, ...extraEntries(entries)].filter((entry) => {
@@ -698,13 +716,13 @@ export function createAudioController(hooks) {
     if (playable(asset)) {
       const control = button(current?.id === asset.id && !media.paused ? "暂停" : "播放", () => current?.id === asset.id && !media.paused ? media.pause() : play(asset), current?.id === asset.id && !media.paused ? "pause" : "play");
       control.dataset.audioRowToggle = asset.id;
-      actions.append(control, button("入队", () => enqueue(asset)));
+      actions.append(control);
     } else if (!ACTIVE.has(asset.state)) actions.append(button("重试", () => requestListen(entry)));
     else actions.append(button("入队", () => enqueue(asset)));
     const more = node("details", "audio-more");
     const summary = node("summary", "text-button", "更多"); summary.setAttribute("aria-label", "更多音频操作");
     const menu = node("div", "audio-more-menu");
-    menu.append(button(library.has(asset.id) ? "移出听单" : "加入听单", () => setLibrary(asset, !library.has(asset.id))),
+    menu.append(button("入队", () => { enqueue(asset); more.open = false; }), button(library.has(asset.id) ? "移出听单" : "加入听单", () => setLibrary(asset, !library.has(asset.id))),
       button(value.completed ? "标为未听完" : "标为已听完", () => markCompleted(asset, !value.completed)));
     if (ACTIVE.has(asset.state)) menu.append(button("取消生成", async () => {
       try { await api("/assets/" + asset.id + "/cancel", { method: "POST" }); refresh(); } catch (error) { onError(error); }

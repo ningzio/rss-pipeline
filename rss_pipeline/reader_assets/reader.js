@@ -1403,7 +1403,7 @@ function showArticle(entry) {
   if (contentChanged) { disposeLightbox(); videoPlayer?.dispose(); videoPlayer = null; }
   const restoreTop = changed ? Number(history.state?.readTop) || 0 : $("article-view").scrollTop;
   state.activeArticle = entry;
-  $("reader-layer").classList.toggle("continuity-reader", ["article", "social", "notification"].includes(entry.view));
+  $("reader-layer").classList.add("continuity-reader");
   if (changed) {
     $("reader-tools").classList.remove("tools-open");
     $("reader-tools-toggle").setAttribute("aria-expanded", "false");
@@ -1638,7 +1638,7 @@ function routeFromLocation(event) {
 
 function unavailableEntry(malformed) {
   if (!malformed && (state.loading || !state.loaded || state.failures || state.directoryError)) {
-    $("reader-layer").classList.toggle("continuity-reader", ["article", "social", "notification"].includes(state.activeView));
+    $("reader-layer").classList.add("continuity-reader");
     lockShell();
     state.activeArticle = null;
     $("reader-layer").classList.add("loading");

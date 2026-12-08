@@ -198,16 +198,10 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
       image.referrerPolicy = "no-referrer";
       image.loading = reading ? "eager" : "lazy";
       image.decoding = "async";
-      image.addEventListener("load", () => {
-        avatar.replaceChildren(image);
-        avatar.classList.add("has-image");
-      }, { once: true });
-      image.addEventListener("error", () => {
-        avatar.textContent = initials;
-        avatar.classList.remove("has-image");
-      }, { once: true });
-      image.src = entry.sourceImageURL;
       avatar.append(image);
+      image.addEventListener("load", () => avatar.classList.add("has-image"), { once: true });
+      image.addEventListener("error", () => { image.remove(); avatar.classList.remove("has-image"); }, { once: true });
+      image.src = entry.sourceImageURL;
     }
     const identity = element("span", "social-identity" + (info.author ? "" : " unknown"), info.author || "作者未提供");
     identity.title = identity.textContent;
