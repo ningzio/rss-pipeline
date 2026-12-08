@@ -173,7 +173,12 @@ def check_direct_links(page, base, out, width):
         wait_reader(page)
         expect(page).to_have_url(base + target)
         title = page.locator("#article-title").text_content()
-        assert title == ("引用与媒体顺序验证" if target == social else "多图阅读验证：文章、图注与原图")
+        # T-70 uses an author-based accessible title for X, never the RSS title.
+        assert title == ("作者未提供的帖子" if target == social else "多图阅读验证：文章、图注与原图")
+        if target == social:
+            expect(page.locator("#article-title")).to_have_class("social-accessible-title")
+            expect(page.locator("#social-reading-meta .social-identity")).to_have_text("作者未提供")
+            expect(page.locator("#social-reading-meta .social-origin")).to_have_text("X")
         assert page.evaluate("history.state.readerDepth") == 1
         page.reload()
         wait_reader(page)
@@ -189,7 +194,7 @@ def check_direct_links(page, base, out, width):
         wait_reader(page)
         expect(page).to_have_url(base + target)
         expect(page.locator("#article-title")).to_have_text(title)
-        result.append({"input": link, "resolved": target, "refresh_back_forward": True})
+        result.append({"input": link, "resolved": target, "title": title, "refresh_back_forward": True})
     # Viewer history remains on the same resource path and closes one layer at a time.
     page.locator("#article-content img").first.click()
     expect(page.locator("#image-lightbox")).to_be_visible()
