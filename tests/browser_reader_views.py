@@ -419,7 +419,7 @@ def docked_reader(page, base, out, theme):
     page.locator(".entry").nth(8).click()
     wait_reader(page)
     feed_id, guid = json.loads(key)
-    reader_url = base + "/reader/feeds/" + feed_id + "/entries/" + guid.rsplit(":", 1)[1][:12]
+    reader_url = base + f"/reader/feeds/{feed_id}/entries/{guid.rsplit(':', 1)[1][:12]}"
     widths = {}
     for width in (767, 768, 1199, 1200, 390, 1440):
         height = 844 if width < 768 else 1000
