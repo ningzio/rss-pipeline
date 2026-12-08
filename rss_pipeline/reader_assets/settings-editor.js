@@ -1,11 +1,11 @@
 import {
   VisualEditor, icon, element, button, input, select, field, checkField, section,
   modal, actionDescription, setValue, schemaProperty, schemaControl, fieldLabels,
-} from "/admin/assets/visual.js?v=20261208.140";
-import { runRecords } from "/admin/assets/runs.js?v=20261208.140";
-import { actionCanvas } from "/admin/assets/canvas.js?v=20261208.140";
+} from "/admin/assets/visual.js?v=20261208.153";
+import { runRecords } from "/admin/assets/runs.js?v=20261208.153";
+import { actionCanvas } from "/admin/assets/canvas.js?v=20261208.153";
 
-import { settingsIcon } from "./settings-icons.js?v=20261208.140";
+import { settingsIcon } from "./settings-icons.js?v=20261208.153";
 
 export const VIEWS = [["article", "文章"], ["social", "社媒"], ["picture", "图片"], ["video", "视频"], ["notification", "通知"], ["podcast", "播客"]];
 const labels = { full_text: "抓取全文", ai_filter: "AI 筛选", ai_summary: "AI 摘要", ai_translate: "AI 翻译" };

@@ -1,9 +1,9 @@
-import { configureAccount, initAccount, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261208.140";
-import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261208.140";
-import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261208.140";
-import { createSocialRenderer } from "./reader-social.js?v=20261208.140";
-import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261208.140";
-import { createAudioController } from "./reader-audio.js?v=20261208.140";
+import { configureAccount, initAccount, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261208.153";
+import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261208.153";
+import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261208.153";
+import { createSocialRenderer } from "./reader-social.js?v=20261208.153";
+import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261208.153";
+import { createAudioController } from "./reader-audio.js?v=20261208.153";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
@@ -50,6 +50,9 @@ const state = {
   entries: [],
   activeView: "article",
   activeSource: "*",
+  unreadOnly: false,
+  sourceIndex: false,
+  sourceQuery: "",
   navigationKeys: [],
   loaded: false,
   readerOpen: false,
@@ -90,7 +93,7 @@ const audio = createAudioController({
 const chrome = createReaderChrome({
   layer: $("reader-layer"), scroller: $("article-view"), tools: $("reader-tools"),
   backToTop: $("back-to-top"), close: $("close-reader"),
-  isProtected: () => $("image-lightbox").open || !$("share-toast").hidden || shareBusy,
+  isProtected: () => $("image-lightbox").open || $("audio-panel")?.open || !$("share-toast").hidden || shareBusy,
   isShort: () => !$("article-body-empty").hidden,
 });
 const listMeta = createListMeta({
@@ -126,9 +129,9 @@ async function openSettings(path = "/reader/settings", fromHistory = false) {
     if (!settingsUI) {
       const style = document.createElement("link");
       style.rel = "stylesheet";
-      style.href = "/reader/assets/settings.css?v=20261208.140";
+      style.href = "/reader/assets/settings.css?v=20261208.153";
       document.head.append(style);
-      const { mountSettings } = await import("./settings.js?v=20261208.140");
+      const { mountSettings } = await import("./settings.js?v=20261208.153");
       settingsUI = await mountSettings($("settings-root"), {
         onReturn: () => {
           settingsReturnAuthorized = true;
@@ -183,7 +186,12 @@ function persistSidebar() {
 }
 
 function syncShell() {
-  const overlay = !wide.matches && state.filtersOpen;
+  const continuity = ["article", "social", "notification"].includes(state.activeView);
+  document.body.classList.toggle("continuity", continuity);
+  const header = document.querySelector(".list-header");
+  if (continuity && header.parentElement !== $("timeline-scroll")) $("timeline-scroll").prepend(header);
+  if (!continuity && header.parentElement === $("timeline-scroll")) $("timeline-view").prepend(header);
+  const overlay = !continuity && !wide.matches && state.filtersOpen;
   if (overlay) listMeta.show();
   document.body.classList.toggle("sources-collapsed", wide.matches ? sidebarCollapsed : !overlay);
   document.body.classList.toggle("sources-open", overlay);
@@ -215,6 +223,10 @@ function selectList(view, source, resetSources = false) {
   }
   state.activeView = normalizeView(view);
   state.activeSource = source;
+  state.sourceIndex = false;
+  state.sourceQuery = "";
+  $("continuity-source-search").value = "";
+  closeViewPicker();
   $("reader-notice").hidden = true;
   renderTimeline();
   $("timeline-scroll").scrollTop = 0;
@@ -237,6 +249,15 @@ function syncSourceDrawer(open) {
 }
 
 function openSources() {
+  if (document.body.classList.contains("continuity") && !state.readerOpen) {
+    state.sourceIndex = !state.sourceIndex;
+    state.sourceQuery = "";
+    $("continuity-source-search").value = "";
+    renderTimeline();
+    $("timeline-scroll").scrollTop = 0;
+    (state.sourceIndex ? $("continuity-source-search") : $("toggle-workflows")).focus({ preventScroll: true });
+    return;
+  }
   if (state.filtersOpen || (state.readerOpen && !desktop.matches)) return;
   // The desktop reader already owns a history entry. Its temporary source
   // drawer closes locally so selecting a source needs just one history back.
@@ -278,6 +299,7 @@ function initializeShell() {
     if (Number.isFinite(saved?.width)) sidebarWidth = saved.width;
   } catch { /* Ignore unavailable or malformed preferences. */ }
   if (history.state?.list) {
+    state.unreadOnly = Boolean(history.state.list.unreadOnly);
     state.activeView = normalizeView(history.state.list.view);
     state.activeSource = history.state.list.source || "*";
   }
@@ -851,10 +873,59 @@ function viewEntries(view = state.activeView) {
   return state.entries.filter((entry) => entry.view === view && (view !== "video" || entry.video));
 }
 
-function filteredEntries() {
+function scopedEntries() {
   const entries = viewEntries().filter((entry) => state.activeSource === "*" || entry.sourceId === state.activeSource);
   return state.activeView === "podcast" ? entries : entries
     .sort((a, b) => b.timestamp - a.timestamp || a.title.localeCompare(b.title, "zh-CN"));
+}
+
+function filteredEntries() {
+  const entries = scopedEntries();
+  return state.unreadOnly && ["article", "social", "notification"].includes(state.activeView) ? entries.filter(entry => !isRead(entry)) : entries;
+}
+
+function sourceMonogram(title, imageURL = "") {
+  const mark = document.createElement("span");
+  mark.className = "source-monogram";
+  mark.setAttribute("aria-hidden", "true");
+  mark.textContent = Array.from(title || "RSS").slice(0, 2).join("").toUpperCase();
+  if (imageURL) {
+    const image = document.createElement("img");
+    image.alt = ""; image.src = imageURL; image.loading = "lazy"; image.decoding = "async";
+    image.addEventListener("error", () => image.remove(), { once: true });
+    mark.append(image);
+  }
+  return mark;
+}
+
+function renderSourceIndex() {
+  const panel = $("continuity-source-index");
+  panel.hidden = !state.sourceIndex;
+  if (!state.sourceIndex) return;
+  const rows = sourcesForView().filter(source => source.title.toLocaleLowerCase().includes(state.sourceQuery.toLocaleLowerCase()));
+  $("continuity-source-list").replaceChildren(...rows.map(source => {
+    const entries = viewEntries().filter(entry => entry.sourceId === source.id);
+    const row = document.createElement("button");
+    row.type = "button"; row.className = "continuity-source-row"; row.dataset.source = source.id;
+    row.append(sourceMonogram(source.title));
+    const name = document.createElement("span"); name.className = "source-index-name"; name.textContent = source.title;
+    const detail = document.createElement("span"); detail.className = "source-index-detail";
+    detail.textContent = { preparing:"准备中", paused:"暂停中", invalid:"订阅失效" }[source.status] || entries.length + " 篇文章";
+    name.append(detail);
+    const count = document.createElement("span"); count.className = "source-index-count";
+    const number = document.createElement("b"); number.textContent = unreadCount(entries);
+    count.append(number, " 篇未读");
+    row.append(name, count);
+    const arrow = document.createElement("span"); arrow.innerHTML = icon('<path d="m8 4 6 6-6 6"/>'); row.append(arrow);
+    return row;
+  }));
+  $("continuity-source-empty").hidden = rows.length > 0;
+}
+
+function closeViewPicker() {
+  document.body.classList.remove("views-open");
+  $("continuity-views").setAttribute("aria-expanded", "false");
+  if (document.body.classList.contains("continuity")) $("timeline-view").inert = false;
 }
 
 function sourceLabel(entry) {
@@ -957,15 +1028,17 @@ function renderFilters() {
   for (const [id, node] of existing) if (!sources.some((source) => source.id === id)) node.remove();
   $("source-total").textContent = sources.length - 1;
   const selected = sources.find((source) => source.id === state.activeSource) || sources[0];
-  const unread = state.activeView === "podcast" ? filteredEntries().filter(audio.unfinished).length : unreadCount(filteredEntries());
-  $("source-picker-name").textContent = selected.title;
-  $("source-picker-count").textContent = unread;
+  const unread = state.activeView === "podcast" ? scopedEntries().filter(audio.unfinished).length : unreadCount(scopedEntries());
+  $("source-picker-name").textContent = document.body.classList.contains("continuity") && selected.id === "*" ? "全部来源" : selected.title;
+  $("source-picker-count").textContent = document.body.classList.contains("continuity") ? sources.length - 1 : unread;
   $("toggle-workflows").title = selected.title;
   $("toggle-workflows").setAttribute("aria-label", "选择来源：" + selected.title + "，" + unread + (state.activeView === "podcast" ? " 条未听完" : " 篇未读"));
 }
 
 function renderTimeline() {
+  syncShell();
   renderFilters();
+  renderSourceIndex();
   audio.renderFilters();
   const entries = filteredEntries();
   const view = VIEWS.find((view) => view.id === state.activeView);
@@ -976,13 +1049,20 @@ function renderTimeline() {
     paused: "暂停中，暂停前的内容仍可阅读。",
     invalid: "订阅失效：聚合已删除。已有内容仍可阅读，可在设置中移除此订阅。",
   }[source?.status];
-  $("timeline-heading").textContent = state.activeView === "article" ? "留待慢读" : view.title;
+  $("timeline-heading").textContent = state.sourceIndex ? "来源" : view.title;
   $("list-title").textContent = source?.title || "全部" + view.title;
-  const unread = unreadCount(entries);
+  const unread = unreadCount(scopedEntries());
   $("unread-summary").textContent = state.activeView === "podcast" ? entries.filter(audio.unfinished).length + " 条未听完"
     : state.loading && !state.entries.length ? "正在读取" : unread + " 篇未读";
   $("mark-workflow-read").hidden = state.activeView === "podcast" || unread === 0;
+  $("toggle-workflows").setAttribute("aria-expanded", String(state.sourceIndex || state.filtersOpen));
+  $("toggle-workflows").setAttribute("aria-controls", document.body.classList.contains("continuity") ? "continuity-source-index" : "workflow-navigation");
+  for (const button of document.querySelectorAll("[data-read-filter]")) button.setAttribute("aria-pressed", String((button.dataset.readFilter === "unread") === state.unreadOnly));
+  document.querySelector(".entry-filters").hidden = state.sourceIndex;
+  $("mark-workflow-read").hidden ||= state.sourceIndex;
+  document.querySelector(".date-label").hidden = state.sourceIndex;
   const list = $("article-list");
+  list.hidden = state.sourceIndex;
   const focusedKey = document.activeElement?.closest("[data-entry]")?.dataset.entry;
   const scrollTop = $("timeline-scroll").scrollTop;
   list.replaceChildren(...entries.map(state.activeView === "podcast" ? audio.renderEntry : renderEntry));
@@ -1000,7 +1080,7 @@ function renderTimeline() {
   $("feed-status").textContent = failed
     ? (entries.length ? "部分订阅读取失败，已保留可阅读的内容。可点击刷新重试。" : "订阅读取失败，请点击刷新重试。")
     : sourceMessage || "正在刷新，已显示的文章可以继续阅读。";
-  const empty = !entries.length && !state.loading;
+  const empty = !state.sourceIndex && !entries.length && !state.loading;
   $("empty-state").hidden = !empty;
   const noSources = !sources.length;
   $("empty-title").textContent = failed ? "订阅暂时不可用" : noSources ? "这里还没有订阅源" : source ? source.title + "暂时没有条目" : "暂时没有条目";
@@ -1014,6 +1094,10 @@ function renderTimeline() {
   if (!failed && !sourceMessage && state.activeView === "podcast") {
     $("empty-title").textContent = "这里还没有可听的内容";
     $("empty-copy").textContent = "订阅原声播客，或在文章中点“听”按需生成朗读。也可以切换类型和状态筛选。";
+  }
+  if (!failed && state.unreadOnly && scopedEntries().length && !entries.length) {
+    $("empty-title").textContent = "未读已经读完";
+    $("empty-copy").textContent = "所有文章仍在这里，可以切回全部继续阅读。";
   }
   $("empty-action").hidden = failed || (!noSources && !source);
   $("empty-action").textContent = noSources ? "查看文章" : "查看全部" + view.title;
@@ -1031,7 +1115,12 @@ function updateEntryState(button, entry) {
   const info = entry.view === "social" ? social.model(entry) : null;
   button.setAttribute("aria-label", (read ? "已读：" : "未读：")
     + (info ? (info.author || "作者未提供") + "，" + (info.title || "帖子") : sourceLabel(entry) + "，" + displayTitle(entry)));
-  button.querySelector(".read-label")?.replaceChildren(read ? "已读" : "");
+  const label = button.querySelector(".read-label");
+  if (label) {
+    label.replaceChildren();
+    if (read && document.body.classList.contains("continuity")) { const check = document.createElement("span"); check.innerHTML = icon('<path d="m4 10 4 4 8-8"/>'); label.append(check.firstElementChild); }
+    label.append(read ? "已读" : document.body.classList.contains("continuity") ? "未读" : "");
+  }
   if (state.activeArticle?.key === entry.key) button.setAttribute("aria-current", "true");
   else button.removeAttribute("aria-current");
 }
@@ -1045,9 +1134,13 @@ function updateReadState() {
     if (entry) updateEntryState(button.querySelector(".entry") || button, entry);
   }
   renderFilters();
-  const unread = unreadCount(filteredEntries());
+  const unread = unreadCount(scopedEntries());
   $("unread-summary").textContent = unread + " 篇未读";
   $("mark-workflow-read").hidden = unread === 0;
+  if (state.unreadOnly && document.body.classList.contains("continuity")) {
+    const visibleKeys = new Set(filteredEntries().map(entry => entry.key));
+    for (const row of $("article-list").children) row.hidden = !visibleKeys.has(row.dataset.entry);
+  }
   // Read typography can resize rows; preserve position instead of treating
   // the browser's scroll anchoring adjustment as an upward gesture.
   $("timeline-scroll").scrollTop = scrollTop;
@@ -1071,8 +1164,9 @@ function renderEntry(entry) {
   const dot = document.createElement("span");
   dot.className = "dot";
   dot.setAttribute("aria-hidden", "true");
-  source.append(dot, sourceLabel(entry));
+  source.append(dot, ...(entry.view === "article" ? [sourceMonogram(sourceLabel(entry), entry.sourceImageURL)] : []), sourceLabel(entry));
   const right = document.createElement("span");
+  right.className = "entry-end";
   const time = document.createElement("time");
   time.className = "entry-time";
   time.dateTime = Number.isFinite(Date.parse(entry.published)) ? new Date(entry.published).toISOString() : "";
@@ -1105,6 +1199,10 @@ function renderEntry(entry) {
   }
   updateEntryState(button, entry);
   if (entry.view === "article") {
+    const content = document.createElement("span"); content.className = "entry-content";
+    content.append(title);
+    const excerpt = button.querySelector(".entry-excerpt"); if (excerpt) content.append(excerpt);
+    button.append(content);
     const wrapper = document.createElement("div");
     wrapper.className = "entry-with-audio";
     wrapper.dataset.entry = entry.key;
@@ -1185,7 +1283,7 @@ async function shareArticle() {
 
 function snapshotList(focusKey = null) {
   return {
-    view: state.activeView, source: state.activeSource,
+    view: state.activeView, source: state.activeSource, unreadOnly: state.unreadOnly,
     listTop: $("timeline-scroll").scrollTop, sourceTop: $("feed-filters").scrollTop,
     windowY: window.scrollY, focusKey,
   };
@@ -1218,8 +1316,12 @@ function syncReaderPresentation() {
   syncShell();
   if (!state.readerOpen) return;
   const layer = $("reader-layer");
-  const modal = !desktop.matches;
+  const modal = layer.classList.contains("continuity-reader") || !desktop.matches;
   const top = $("article-view").scrollTop;
+  const back = $("back-to-list");
+  if (layer.classList.contains("continuity-reader")) {
+    if (back.parentElement !== $("reader-bar")) $("reader-bar").prepend(back);
+  } else if (back.parentElement !== $("article-view")) $("article-view").prepend(back);
   const focus = layer.contains(document.activeElement) ? document.activeElement : null;
   $("shell-root").inert = modal;
   layer.setAttribute("aria-modal", String(modal));
@@ -1256,7 +1358,20 @@ function showArticle(entry) {
   if (contentChanged) { disposeLightbox(); videoPlayer?.dispose(); videoPlayer = null; }
   const restoreTop = changed ? Number(history.state?.readTop) || 0 : $("article-view").scrollTop;
   state.activeArticle = entry;
+  $("reader-layer").classList.toggle("continuity-reader", ["article", "social", "notification"].includes(entry.view));
+  if (changed) {
+    $("reader-tools").classList.remove("tools-open");
+    $("reader-tools-toggle").setAttribute("aria-expanded", "false");
+  }
   lockShell();
+  syncReaderPresentation();
+  $("article-origin").replaceChildren(sourceMonogram(sourceLabel(entry), entry.sourceImageURL), sourceLabel(entry));
+  $("reader-context").textContent = (VIEWS.find(view => view.id === state.activeView)?.title || "文章") + " / " + (sourcesForView().find(source => source.id === state.activeSource)?.title || sourceLabel(entry));
+  $("reader-ai-slot").hidden = !$("reader-layer").classList.contains("continuity-reader");
+  if ($("reader-layer").classList.contains("continuity-reader")) {
+    const listen = $("listen-article");
+    if (listen) $("reader-ai-slot").after(listen);
+  } else if ($("listen-article")) $("reader-tools").prepend($("listen-article"));
   markRead(entry);
   const isSocial = entry.view === "social";
   const info = isSocial ? social.model(entry) : null;
@@ -1267,7 +1382,9 @@ function showArticle(entry) {
   $("article-title").classList.toggle("community-reader-title", isSocial && Boolean(info.title));
   $("article-title").textContent = isSocial ? info.title || (info.author || "作者未提供") + "的帖子" : displayTitle(entry);
   $("article-source").textContent = sourceLabel(entry);
-  $("article-date").textContent = exactTime(entry.published);
+  $("article-date").textContent = !$("reader-layer").classList.contains("continuity-reader") ? exactTime(entry.published) : Number.isFinite(Date.parse(entry.published))
+    ? new Date(entry.published).toLocaleString("zh-CN", { month:"numeric", day:"numeric", hour:"2-digit", minute:"2-digit" }) : "时间未知";
+  $("article-date").title = exactTime(entry.published);
   $("article-date").dateTime = Number.isFinite(Date.parse(entry.published)) ? new Date(entry.published).toISOString() : "";
   $("reading-meta").hidden = isSocial;
   $("reader-loading").hidden = true;
@@ -1303,9 +1420,13 @@ function showArticle(entry) {
   $("reader-layer").classList.remove("loading");
   document.title = $("article-title").textContent + " · RSS 阅读";
   updateReadState();
+  updateAdjacentLinks();
   chrome.ignoreScroll();
   $("article-view").scrollTop = restoreTop;
   audio.updateReader();
+  const audioState = $("article-audio-state");
+  if ($("reader-layer").classList.contains("continuity-reader")) $("article-content").after(audioState);
+  else $("reading-meta").after(audioState);
   audio.updateControls();
   if (changed) {
     $("article-title").focus({ preventScroll: true });
@@ -1324,9 +1445,23 @@ function switchArticle(offset, keyboard = false) {
   if (index >= 0 && entries[index + offset]) openEntry(entries[index + offset], keyboard);
 }
 
+function updateAdjacentLinks() {
+  const entries = navigationEntries();
+  const index = entries.findIndex(entry => entry.key === state.activeArticle?.key);
+  for (const control of $("reader-layer").querySelectorAll("[data-adjacent]")) {
+    const entry = entries[index + Number(control.dataset.adjacent)];
+    if (control.tagName === "A") {
+      control.hidden = !entry;
+      if (entry) control.href = entryPath(entry);
+      else control.removeAttribute("href");
+    } else control.disabled = !entry;
+  }
+}
+
 function restoreList(snapshot) {
   if (!snapshot) return;
-  if (state.activeView !== snapshot.view || state.activeSource !== snapshot.source) {
+  if (state.activeView !== snapshot.view || state.activeSource !== snapshot.source || state.unreadOnly !== Boolean(snapshot.unreadOnly)) {
+    state.unreadOnly = Boolean(snapshot.unreadOnly);
     state.activeView = normalizeView(snapshot.view);
     state.activeSource = snapshot.source || "*";
     renderTimeline();
@@ -1359,6 +1494,7 @@ function showTimeline() {
   audio.updateControls();
   if (wasOpen) {
     restoreList(state.baseSnapshot);
+    for (const row of $("article-list").children) row.classList.toggle("returned", row.dataset.entry === state.baseSnapshot?.focusKey);
     (entryRow(state.baseSnapshot?.focusKey) || $("timeline-heading")).focus({ preventScroll: true });
     history.replaceState({ readerVersion: 2, list: state.baseSnapshot || snapshotList() }, "");
   }
@@ -1653,6 +1789,7 @@ async function refreshFeeds() {
     $("refresh").disabled = false;
     $("refresh").setAttribute("aria-busy", "false");
     $("article-list").setAttribute("aria-busy", "false");
+    renderTimeline();
     if (hasEntryRoute()) routeFromLocation();
     void restoreAuthPosition();
     clearTimeout(preparationTimer);
@@ -1667,6 +1804,38 @@ for (const control of document.querySelectorAll(".rail-settings, .mobile-setting
   control.addEventListener("click", () => void openSettings());
 }
 
+$("continuity-refresh").addEventListener("click", () => $("refresh").click());
+$("continuity-source-list").addEventListener("click", event => {
+  const row = event.target.closest("[data-source]");
+  if (row) selectList(state.activeView, row.dataset.source);
+});
+$("continuity-source-search").addEventListener("input", event => { state.sourceQuery = event.target.value; renderSourceIndex(); });
+for (const button of document.querySelectorAll("[data-read-filter]")) button.addEventListener("click", () => {
+  state.unreadOnly = button.dataset.readFilter === "unread";
+  renderTimeline(); $("timeline-scroll").scrollTop = 0;
+  history.replaceState({ ...history.state, list: snapshotList() }, "");
+});
+$("continuity-views").addEventListener("click", () => {
+  const open = !document.body.classList.contains("views-open");
+  document.body.classList.toggle("views-open", open);
+  $("continuity-views").setAttribute("aria-expanded", String(open));
+  $("timeline-view").inert = open;
+  if (open) $("view-bottom").querySelector(".active")?.focus({ preventScroll: true });
+});
+$("view-bottom").addEventListener("keydown", event => {
+  if (!document.body.classList.contains("views-open")) return;
+  if (event.key === "Escape") { event.preventDefault(); closeViewPicker(); $("continuity-views").focus({ preventScroll: true }); }
+  if (event.key === "Tab") {
+    const buttons = Array.from($("view-bottom").querySelectorAll("button"));
+    const index = buttons.indexOf(document.activeElement);
+    if (event.shiftKey ? index <= 0 : index === buttons.length - 1) { event.preventDefault(); buttons[event.shiftKey ? buttons.length - 1 : 0].focus(); }
+  }
+});
+$("reader-layer").addEventListener("click", event => {
+  const adjacent = event.target.closest("[data-adjacent]");
+  if (!adjacent || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  event.preventDefault(); switchArticle(Number(adjacent.dataset.adjacent));
+});
 $("feed-filters").addEventListener("click", (event) => {
   const button = event.target.closest("[data-source]");
   if (!button) return;
@@ -1725,7 +1894,7 @@ window.addEventListener("pageshow", updateReadUndoCountdown);
 
 $("back-to-list").addEventListener("click", closeReader);
 $("close-reader").addEventListener("click", closeReader);
-$("reader-layer").addEventListener("cancel", (event) => { event.preventDefault(); closeReader(); });
+$("reader-layer").addEventListener("cancel", (event) => { event.preventDefault(); if (!chrome.escape()) closeReader(); });
 $("reader-layer").addEventListener("keydown", (event) => {
   if (event.key !== "Tab" || desktop.matches) return;
   const targets = Array.from($("reader-layer").querySelectorAll("button, a[href], [tabindex='0']"))
@@ -1823,7 +1992,7 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && desktop.matches && state.readerOpen
       && !state.filtersOpen && !$("image-lightbox").open && !$("audio-panel").open && !event.defaultPrevented) {
     event.preventDefault();
-    closeReader();
+    if (!chrome.escape()) closeReader();
     return;
   }
   if (settingsActive || $("image-lightbox").open || $("audio-panel").open || state.filtersOpen || !desktop.matches || !state.activeArticle || event.defaultPrevented
@@ -1863,7 +2032,7 @@ new ResizeObserver(() => {
 }).observe($("read-undo-toast"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261208.140", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261208.153", { scope: "/reader" }).catch(() => {}));
 }
 
 initializeShell();

@@ -1,3 +1,5 @@
+import { createContinuityChrome } from "./reader-continuity.js?v=20261208.153";
+
 // The shared list header yields space to the queue, keeping its brand row fixed.
 export function createListMeta({ meta, scroller, isProtected }) {
   let previous = 0, previousMax = 0, travelled = 0, hidden = false;
@@ -5,7 +7,7 @@ export function createListMeta({ meta, scroller, isProtected }) {
     (meta.contains(document.activeElement) && document.activeElement.matches(":focus-visible"));
 
   function visible(show) {
-    if (!show && protectedNow()) show = true;
+    if (!show && (protectedNow() || document.body.classList.contains("continuity"))) show = true;
     if (hidden === !show) return;
     // Pointer focus must not be stranded in a collapsed, inert row.
     if (!show && meta.contains(document.activeElement)) scroller.focus({ preventScroll: true });
@@ -49,7 +51,7 @@ export function createListMeta({ meta, scroller, isProtected }) {
 }
 
 // Reading tools follow scroll direction inside the docked/mobile reader alike.
-export function createReaderChrome({ layer, scroller, tools, backToTop, close, isProtected, isShort }) {
+function createLegacyReaderChrome({ layer, scroller, tools, backToTop, close, isProtected, isShort }) {
   let idleTimer, tooltipTimer;
   let hovering = false;
   let previous = 0, travelled = 0, direction = 0, ignoreUntil = 0;
@@ -71,6 +73,7 @@ export function createReaderChrome({ layer, scroller, tools, backToTop, close, i
   }
 
   function visible(show) {
+    if (layer.classList.contains("continuity-reader")) return;
     if (!show && (protectedNow() || isShort())) return;
     layer.classList.toggle("tools-hidden", !show);
     // Keep controls in the tab order: focusing a faded button reveals the group.
@@ -102,7 +105,7 @@ export function createReaderChrome({ layer, scroller, tools, backToTop, close, i
   }
 
   scroller.addEventListener("scroll", () => {
-    if (!layer.open) return;
+    if (!layer.open || layer.classList.contains("continuity-reader")) return;
     const top = measure();
     const delta = top - previous;
     previous = top;
@@ -130,6 +133,7 @@ export function createReaderChrome({ layer, scroller, tools, backToTop, close, i
   tools.addEventListener("focusin", () => visible(true));
   close.addEventListener("focus", () => visible(true));
   backToTop.addEventListener("click", () => {
+    if (layer.classList.contains("continuity-reader")) return;
     scroller.focus({ preventScroll: true });
     scroller.scrollTo({
       top: 0,
@@ -140,6 +144,7 @@ export function createReaderChrome({ layer, scroller, tools, backToTop, close, i
 
   function showTooltip(target, immediate) {
     dismissTooltip();
+    if (layer.classList.contains("continuity-reader")) return;
     const show = () => {
       tooltip = document.createElement("span");
       tooltip.className = "tooltip";
@@ -160,8 +165,31 @@ export function createReaderChrome({ layer, scroller, tools, backToTop, close, i
     target.addEventListener("blur", dismissTooltip);
     target.addEventListener("click", dismissTooltip);
   }
-  const resize = () => { ignoreScroll(); previous = measure(); };
+  const resize = () => { if (!layer.classList.contains("continuity-reader")) { ignoreScroll(); previous = measure(); } };
   new ResizeObserver(resize).observe(scroller);
   window.visualViewport?.addEventListener("resize", resize);
   return { reset, stop, ignoreScroll, show: () => visible(true) };
+}
+
+// Media retains its existing presentation; only Continuity surfaces use T-149.
+export function createReaderChrome(options) {
+  const legacy = createLegacyReaderChrome(options);
+  const continuity = createContinuityChrome(options);
+  const current = () => options.layer.classList.contains("continuity-reader") ? continuity : legacy;
+  return {
+    reset() {
+      legacy.stop(); continuity.stop();
+      if (!options.layer.classList.contains("continuity-reader")) {
+        for (const node of options.layer.querySelectorAll("#reader-bar, #reader-bottom, #reader-tools")) {
+          node.style.removeProperty("transform"); node.style.removeProperty("opacity");
+          node.inert = false; node.removeAttribute("aria-hidden");
+        }
+      }
+      current().reset();
+    },
+    stop() { legacy.stop(); continuity.stop(); },
+    show() { current().show(); },
+    ignoreScroll() { current().ignoreScroll(); },
+    escape() { return options.layer.classList.contains("continuity-reader") && continuity.escape(); },
+  };
 }

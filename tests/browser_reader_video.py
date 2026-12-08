@@ -155,7 +155,7 @@ def playback(page):
 
 def security(page, base):
     return page.evaluate("""async base => {
-      const {readVideoDescriptor} = await import('/reader/assets/reader-video.js?v=20261208.140');
+      const {readVideoDescriptor} = await import('/reader/assets/reader-video.js?v=20261208.153');
       const cases = ['https://www.youtube.com.evil.example/embed/aqz-KE-bpKQ',
         'https://www.youtube.com:443/embed/aqz-KE-bpKQ',
         'https://www.youtube.com/redirect/aqz-KE-bpKQ',
