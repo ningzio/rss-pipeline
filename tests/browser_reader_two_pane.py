@@ -8,6 +8,7 @@ No production configuration, data, feed requests or AI credentials are used.
 import argparse
 import json
 import os
+import re
 import socket
 import subprocess
 import tempfile
@@ -17,8 +18,16 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
 
+from reader_views_fixture import fixture_guid
+
 ROOT = Path(__file__).resolve().parents[1]
 ENTRY_COUNT = 27
+WORKFLOWS = (
+    ("reader-fixture", "技术观察", False),
+    ("reader-other", "周末阅读", False),
+    ("reader-private", "受保护订阅", True),
+    ("reader-empty", "空白工作流", False),
+)
 
 
 def serve(state, host, port):
@@ -40,12 +49,11 @@ def serve(state, host, port):
             "sources": [{"url": f"https://fixtures.example.org/{workflow_id}.xml"}],
             **({"token_env": "READER_FIXTURE_FEED_TOKEN"} if protected else {}),
         }
-        for workflow_id, title, protected in (
-            ("reader-fixture", "技术观察", False),
-            ("reader-other", "周末阅读", False),
-            ("reader-private", "受保护订阅", True),
-            ("reader-empty", "空白工作流", False),
-        )
+        for workflow_id, title, protected in WORKFLOWS
+    ], "subscriptions": [
+        {"id": workflow_id, "workflow_id": workflow_id, "title": title,
+         "view": "article", "kind": "aggregation"}
+        for workflow_id, title, _ in WORKFLOWS
     ]})
     os.environ["RSS_PIPELINE_CONFIG"] = str(state / "fixture.yaml")
     os.environ["RSS_PIPELINE_EDITABLE_CONFIG"] = str(state / "fixture.yaml")
@@ -60,7 +68,7 @@ def serve(state, host, port):
             count = 0
         offset = 0 if workflow.id == "reader-fixture" else 24
         entries = [Item(
-            guid=f"article-{offset + index}",
+            guid=fixture_guid(f"article-{offset + index}"),
             title=("让阅读保持连贯：列表与文章之间" if index == 0 else
                    f"阅读札记 {offset + index + 1:02d}：在信息流中找到值得停留的内容"),
             link=f"https://fixtures.example.org/article-{offset + index}",
@@ -94,317 +102,446 @@ def assert_artifacts(page):
     assert text.index("AI 翻译") < text.index("正文") < text.index("AI 摘要"), text
 
 
+def source_filter(page, title):
+    return page.locator("#feed-filters .source-row").filter(
+        has=page.get_by_text(title, exact=True),
+    )
+
+
+def expect_list(page):
+    from playwright.sync_api import expect
+
+    expect(page.locator("#reader-layer")).to_be_hidden()
+    expect(page.locator("#timeline-view")).to_be_visible()
+    expect(page.locator("#timeline-view")).to_have_js_property("inert", False)
+    expect(page.locator("#shell-root")).to_have_js_property("inert", False)
+
+
+def expect_reader(page, *, mobile=False):
+    from playwright.sync_api import expect
+
+    layer = page.locator("#reader-layer")
+    expect(layer).to_be_visible()
+    expect(page.locator("#reader-loading")).to_be_hidden()
+    expect(page.locator("#article-view")).to_be_visible()
+    expect(layer).to_have_attribute("aria-modal", str(mobile).lower())
+    assert layer.evaluate("e => e.matches(':modal')") == mobile
+    expect(page.locator("#timeline-view")).to_have_js_property("inert", True)
+    expect(page.locator("#shell-root")).to_have_js_property("inert", mobile)
+    expect(page.locator("#previous-article, #next-article, .article-switcher")).to_have_count(0)
+
+
+def settle_list(page):
+    # Scrolling collapses T-76's list meta row before the next pointer click.
+    from playwright.sync_api import expect
+
+    expect(page.locator("#list-meta")).to_have_attribute("aria-hidden", "true")
+    page.wait_for_function("() => document.querySelector('#list-meta').getAnimations().length === 0")
+
+
+def collect_errors(page, base):
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+
+    def on_console(message):
+        if message.type != "error":
+            return
+        # The intentionally protected fixture feed returns 404 and is skipped.
+        if (message.location.get("url") == base + "/feeds/reader-private.xml"
+                and "404" in message.text):
+            return
+        errors.append(message.text)
+
+    page.on("console", on_console)
+    return errors
+
+
 def check_desktop(page, artifacts, color_scheme):
     from playwright.sync_api import expect
 
     timeline = page.locator("#timeline-view")
+    layer = page.locator("#reader-layer")
     article = page.locator("#article-view")
     rows = page.locator(".entry")
     selected = page.locator('.entry[aria-current="true"]')
     scroll = page.locator("#timeline-scroll")
-    expect(timeline).to_be_visible()
-    expect(page.locator("#detail-empty")).to_be_visible()
-    expect(article).to_be_hidden()
-    expect(page.locator("#unread-summary")).to_have_text("27 篇未读")
     navigation = page.locator("#workflow-navigation")
     filters = page.locator("#feed-filters")
-    all_filter = page.locator('[data-feed="*"]')
-    expect(all_filter).to_have_attribute("aria-label", "全部，27 篇文章，27 篇未读")
-    expect(all_filter.locator(".filter-total")).to_have_text("27")
+    all_filter = source_filter(page, "全部")
+    base_url = page.url
+    expect_list(page)
+    expect(page.locator("#unread-summary")).to_have_text("27 篇未读")
+    expect(all_filter).to_have_attribute("aria-label", "全部，27 篇未读")
     expect(all_filter.locator(".filter-count")).to_have_text("27")
-    assert filters.evaluate("e => getComputedStyle(e).flexDirection") == "column"
+    expect(filters.locator("button")).to_have_count(5)
     filter_boxes = [tab.bounding_box() for tab in filters.locator("button").all()]
     assert all(box["height"] >= 44 for box in filter_boxes), filter_boxes
     assert all(a["y"] + a["height"] <= b["y"] for a, b in
                zip(filter_boxes, filter_boxes[1:])), filter_boxes
-    expect(rows.first.locator(".source-workflow")).to_have_text("技术观察")
-    expect(rows.first.locator(".source-name")).to_have_text("阅读实验室")
+    expect(rows.first.locator(".entry-source")).to_have_text("阅读实验室")
     page.screenshot(path=str(artifacts / f"reader-1440-{color_scheme}-overview.png"))
-    # A document-scoped marker and document requests catch accidental page loads,
-    # even if Chromium returns to the very same URL.
+    # A document marker and main-frame requests catch accidental page loads even
+    # as the current reader updates the canonical article path.
     page.evaluate("window.readerDocumentMarker = 'same-document'")
     document_requests = []
     page.on("request", lambda request: document_requests.append(request.url)
             if request.is_navigation_request() and request.frame == page.main_frame else None)
-    first_title = rows.nth(0).locator(".entry-title").inner_text()
-    second_title = rows.nth(1).locator(".entry-title").inner_text()
-    third_title = rows.nth(2).locator(".entry-title").inner_text()
-    first_key = rows.nth(0).get_attribute("data-entry")
-    rows.nth(0).click()
-    expect(timeline).to_be_visible()
-    expect(article).to_be_visible()
+    titles = rows.locator(".entry-title").all_inner_texts()
+    first_key = rows.first.get_attribute("data-entry")
+    rows.first.click()
+    expect_reader(page)
     expect(page.locator("#back-to-list")).to_be_hidden()
-    expect(page.locator("#previous-article")).to_be_disabled()
-    expect(page.locator("#next-article")).to_be_enabled()
-    expect(page.locator("#article-title")).to_have_text(first_title)
+    expect(page.locator("#reader-tools")).to_be_visible()
+    expect(page.locator("#article-title")).to_have_text(titles[0])
     expect(selected).to_have_attribute("data-entry", first_key)
-    expect(selected).to_have_class("entry read")
+    expect(selected).to_have_class(re.compile(r"\bread\b"))
     expect(page.locator("#unread-summary")).to_have_text("26 篇未读")
     assert_artifacts(page)
-    left = timeline.bounding_box()
-    right = article.bounding_box()
+    # The panel covers the list; the view rail and source column stay available.
     nav_box = navigation.bounding_box()
-    assert nav_box["x"] == 0 and nav_box["width"] == 190, nav_box
-    assert left["width"] == 330 and left["x"] == 190, left
-    assert right["x"] == left["x"] + left["width"], (left, right)
-    prose = page.locator("#article-content").bounding_box()
-    assert 640 <= prose["width"] <= 660, prose
-    paper = page.locator(".reading-paper").bounding_box()
-    assert abs((paper["x"] + paper["width"] / 2)
-               - (right["x"] + right["width"] / 2)) < 10, (paper, right)
-    # Changing the second item must retain the actual sidebar DOM nodes, too.
+    list_box = timeline.bounding_box()
+    panel = layer.bounding_box()
+    assert nav_box["x"] == 80 and nav_box["width"] == 248, nav_box
+    assert list_box["x"] == nav_box["x"] + nav_box["width"], list_box
+    assert panel == list_box, (panel, list_box)
+    paper = page.locator(".reader-article").bounding_box()
+    assert paper["width"] == 660, paper
+    assert abs(paper["x"] + paper["width"] / 2
+               - panel["x"] - panel["width"] / 2) < 1, (paper, panel)
+    expect(navigation).to_be_visible()
+    expect(navigation).to_have_js_property("inert", False)
+    expect(page.locator(".rail")).to_be_visible()
+    expect(page.locator(".rail")).to_have_js_property("inert", False)
+    # Background list rows are inert. j/k switches articles without replacing
+    # those nodes or losing their unread state.
     rows.nth(1).evaluate("node => window.secondReaderRow = node")
-    before_url = page.url.split("#")[0]
-    rows.nth(1).click()
-    expect(page.locator("#article-title")).to_have_text(second_title)
+    first_url = page.url
+    page.keyboard.press("j")
+    expect(page.locator("#article-title")).to_have_text(titles[1])
     expect(selected).to_have_attribute("data-entry", rows.nth(1).get_attribute("data-entry"))
-    expect(rows.nth(0)).not_to_have_attribute("aria-current", "true")
-    expect(rows.nth(1)).to_have_class("entry read")
+    expect(rows.first).not_to_have_attribute("aria-current", "true")
+    expect(rows.nth(1)).to_have_class(re.compile(r"\bread\b"))
     expect(page.locator("#unread-summary")).to_have_text("25 篇未读")
-    expect(page.locator('[data-feed="*"] .filter-count')).to_have_text("25")
-    expect(page.locator('[data-feed="reader-fixture"] .filter-count')).to_have_text("22")
-    expect(all_filter.locator(".filter-total")).to_have_text("27")
-    expect(page.locator('[data-feed="reader-fixture"] .filter-total')).to_have_text("24")
+    expect(all_filter.locator(".filter-count")).to_have_text("25")
+    expect(source_filter(page, "技术观察").locator(".filter-count")).to_have_text("22")
     assert page.evaluate("window.secondReaderRow === document.querySelectorAll('.entry')[1]")
     assert page.evaluate("window.readerDocumentMarker") == "same-document"
-    assert page.url.split("#")[0] == before_url
+    assert page.url != first_url and "/reader/feeds/reader-fixture/entries/" in page.url
     assert document_requests == [], document_requests
     page.screenshot(path=str(artifacts / f"reader-1440-{color_scheme}-article.png"))
-    # Scroll each pane independently; button/keyboard navigation must preserve
-    # the sidebar while returning the new article body to its top.
+    page.locator("#close-reader").click()
+    expect_list(page)
+    expect(scroll).to_have_js_property("scrollTop", 0)
+    expect(rows.first).to_be_focused()
+
+    # Capture an actual list position before opening its covering reader panel.
     scroll.evaluate("node => node.scrollTop = 410")
-    sidebar_top = scroll.evaluate("node => node.scrollTop")
-    assert sidebar_top == 410
+    settle_list(page)
+    target = rows.nth(3)
+    target.scroll_into_view_if_needed()
+    list_top = scroll.evaluate("node => node.scrollTop")
+    row_top = target.bounding_box()["y"]
+    target_key = target.get_attribute("data-entry")
+    assert list_top > 0
+    target.click()
+    expect_reader(page)
+    assert page.evaluate("history.state.list.listTop") == list_top
     article.evaluate("node => node.scrollTop = 500")
-    assert article.evaluate("node => node.scrollTop") == 500
-    assert scroll.evaluate("node => node.scrollTop") == sidebar_top
-    # The sticky toolbar and filters remain outside the sidebar scroller.
-    expect(page.locator("#feed-filters")).to_be_in_viewport()
-    expect(page.locator("#unread-summary")).to_be_in_viewport()
-    article.evaluate("node => node.scrollTop = 0")
-    page.locator("#next-article").click()
-    expect(page.locator("#article-title")).to_have_text(third_title)
-    assert scroll.evaluate("node => node.scrollTop") == sidebar_top
-    assert article.evaluate("node => node.scrollTop") == 0
-    # Button focus must not swallow j/k; editable fields must not trigger them.
+    expect(article).to_have_js_property("scrollTop", 500)
+    expect(scroll).to_have_js_property("scrollTop", list_top)
+    # Current reading tools still allow keyboard navigation; editable controls
+    # must never trigger it. A new article starts at the top of its own scroller.
+    page.locator("#share-article").focus()
     page.keyboard.press("k")
-    expect(page.locator("#article-title")).to_have_text(second_title)
+    expect(page.locator("#article-title")).to_have_text(titles[2])
+    expect(article).to_have_js_property("scrollTop", 0)
+    expect(scroll).to_have_js_property("scrollTop", list_top)
     page.keyboard.press("j")
-    expect(page.locator("#article-title")).to_have_text(third_title)
-    assert scroll.evaluate("node => node.scrollTop") == sidebar_top
+    expect(page.locator("#article-title")).to_have_text(titles[3])
     page.evaluate("""() => {
         const input = document.createElement('input');
-        input.id = 'shortcut-fixture'; document.body.append(input); input.focus();
+        input.id = 'shortcut-fixture'; document.getElementById('reader-layer').append(input);
+        input.focus();
     }""")
     page.keyboard.press("k")
-    expect(page.locator("#article-title")).to_have_text(third_title)
+    expect(page.locator("#article-title")).to_have_text(titles[3])
     page.locator("#shortcut-fixture").evaluate("node => node.remove()")
-    page.locator("#previous-article").click()
-    expect(page.locator("#article-title")).to_have_text(second_title)
-    assert scroll.evaluate("node => node.scrollTop") == sidebar_top
-    # Selecting another visible row also preserves its current list position.
-    visible_row = rows.nth(3)
-    visible_row.click()
-    assert scroll.evaluate("node => node.scrollTop") == sidebar_top
-    # Reload follows the deep link and keeps previously read entries in storage.
-    selected_key = selected.get_attribute("data-entry")
+    assert_artifacts(page)
+    expect(page.locator("#article-content")).to_contain_text("正文 04")
+    article.evaluate("node => node.scrollTop = 500")
+    page.wait_for_function("() => history.state.readTop === 500")
+    # Reload restores the canonical deep link, body position and read state.
+    article_url = page.url
     page.reload()
     expect(rows).to_have_count(ENTRY_COUNT)
-    expect(selected).to_have_attribute("data-entry", selected_key)
-    expect(rows.nth(0)).to_have_class("entry read")
-    expect(rows.nth(1)).to_have_class("entry read")
-    expect(rows.nth(2)).to_have_class("entry read")
+    expect_reader(page)
+    assert page.url == article_url
+    expect(selected).to_have_attribute("data-entry", target_key)
+    expect(article).to_have_js_property("scrollTop", 500)
+    for row in rows.all()[:4]:
+        expect(row).to_have_class(re.compile(r"\bread\b"))
     expect(page.locator("#unread-summary")).to_have_text("23 篇未读")
-    # Filtered navigation follows the left-hand order and stops at both ends.
-    page.locator('[data-feed="reader-other"]').click()
-    expect(page.locator('[data-feed="reader-other"]')).to_have_attribute("aria-pressed", "true")
-    expect(page.locator('[data-feed="*"]')).to_have_attribute("aria-pressed", "false")
+    for method in ("close", "escape", "back"):
+        if method == "close":
+            page.locator("#close-reader").click()
+        elif method == "escape":
+            page.keyboard.press("Escape")
+        else:
+            page.go_back()
+        expect_list(page)
+        assert page.url == base_url
+        expect(scroll).to_have_js_property("scrollTop", list_top)
+        assert abs(target.bounding_box()["y"] - row_top) < 1
+        expect(target).to_be_focused()
+        expect(target).to_have_class(re.compile(r"\bread\b"))
+        if method != "back":
+            target.click()
+            expect_reader(page)
+    page.go_forward()
+    expect_reader(page)
+    expect(page.locator("#article-title")).to_have_text(titles[3])
+    expect(scroll).to_have_js_property("scrollTop", list_top)
+
+    # Switching sources remains accessible while the desktop panel is open.
+    other = source_filter(page, "周末阅读")
+    other.click()
+    expect_list(page)
+    expect(other).to_have_attribute("aria-pressed", "true")
+    expect(all_filter).to_have_attribute("aria-pressed", "false")
     expect(rows).to_have_count(3)
-    expect(page.locator("#detail-empty")).to_be_visible()
-    expect(article).to_be_hidden()
-    rows.nth(0).click()
-    expect(page.locator("#previous-article")).to_be_disabled()
+    rows.first.click()
+    first_other_key = rows.first.get_attribute("data-entry")
+    page.keyboard.press("k")
+    expect(selected).to_have_attribute("data-entry", first_other_key)
     for index in (1, 2):
-        expected = rows.nth(index).locator(".entry-title").inner_text()
-        page.locator("#next-article").click()
-        expect(page.locator("#article-title")).to_have_text(expected)
-    expect(page.locator("#next-article")).to_be_disabled()
+        title = rows.nth(index).locator(".entry-title").inner_text()
+        page.keyboard.press("j")
+        expect(page.locator("#article-title")).to_have_text(title)
     page.keyboard.press("j")
     expect(selected).to_have_attribute("data-entry", rows.last.get_attribute("data-entry"))
     expect(page.locator("#unread-summary")).to_have_text("0 篇未读")
-    page.locator('[data-feed="reader-fixture"]').click()
+    source_filter(page, "技术观察").click()
+    expect_list(page)
     expect(rows).to_have_count(24)
     page.locator("#mark-workflow-read").click()
     expect(page.locator("#unread-summary")).to_have_text("0 篇未读")
     expect(page.locator(".entry.unread")).to_have_count(0)
     expect(page.locator("#mark-workflow-read")).to_be_hidden()
-    page.locator('[data-feed="reader-empty"]').click()
-    expect(rows).to_have_count(0)
-    expect(page.locator("#empty-state")).to_be_visible()
-    expect(page.locator("#detail-empty")).to_be_visible()
-    page.locator('[data-feed="reader-private"]').click()
-    expect(rows).to_have_count(0)
-    expect(page.locator("#empty-state")).to_be_visible()
-    page.locator('[data-feed="*"]').click()
+    for title in ("空白工作流", "受保护订阅"):
+        source_filter(page, title).click()
+        expect(rows).to_have_count(0)
+        expect(page.locator("#empty-state")).to_be_visible()
+        expect_list(page)
+    all_filter.click()
     expect(rows).to_have_count(ENTRY_COUNT)
-    rows.nth(0).click()
-    title = page.locator("#article-title").inner_text()
+    # Refresh is a list action; it remains inaccessible under the reader panel.
     page.locator("#refresh").click()
     expect(page.locator("#refresh")).to_have_attribute("aria-busy", "false")
-    expect(page.locator("#article-title")).to_have_text(title)
-    expect(selected).to_have_attribute("data-entry", first_key)
+    expect(rows).to_have_count(ENTRY_COUNT)
     expect(page.locator("#unread-summary")).to_have_text("0 篇未读")
-    # Keep the same selection while moving between three and two columns.
-    article_key = selected.get_attribute("data-entry")
-    for width in (1200, 1199, 1024, 768, 1440):
+    rows.first.click()
+    expect_reader(page)
+    expect(page.locator("#article-title")).to_have_text(titles[0])
+    expect(selected).to_have_attribute("data-entry", first_key)
+    article.evaluate("node => node.scrollTop = 500")
+    page.wait_for_function("() => history.state.readTop === 500")
+    article_url = page.url
+    # Desktop is docked from 768px; narrower readers are full-screen modals.
+    for width in (1200, 1199, 1024, 768, 767, 390, 1440):
         page.set_viewport_size({"width": width, "height": 900})
-        expect(timeline).to_be_visible()
-        expect(article).to_be_visible()
-        expect(selected).to_have_attribute("data-entry", article_key)
-        nav_box = navigation.bounding_box()
-        list_box = timeline.bounding_box()
-        article_box = article.bounding_box()
+        expect_reader(page, mobile=width < 768)
+        expect(selected).to_have_attribute("data-entry", first_key)
+        expect(article).to_have_js_property("scrollTop", 500)
+        assert page.url == article_url
+        panel = layer.bounding_box()
+        left = 328 if width >= 1200 else 80 if width >= 768 else 0
+        assert panel["x"] == left and panel["width"] == width - left, panel
+        assert panel["y"] == 0 and panel["height"] == 900, panel
         if width >= 1200:
-            assert nav_box["width"] == 190 and list_box["x"] == 190
-            assert article_box["x"] == 520
+            expect(navigation).to_be_visible()
+            assert panel["x"] == navigation.evaluate("e => e.getBoundingClientRect().right")
         else:
-            assert nav_box["width"] == width and list_box["x"] == 0
-            assert nav_box["y"] + nav_box["height"] <= article_box["y"]
-            assert article_box["x"] == list_box["width"]
-            assert article_box["width"] >= 450
-            assert filters.evaluate("e => getComputedStyle(e).flexDirection") == "row"
-            page.keyboard.press("j")
-            expect(page.locator("#previous-article")).to_be_enabled()
-            page.keyboard.press("k")
-            expect(selected).to_have_attribute("data-entry", article_key)
+            expect(navigation).to_be_hidden()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        if width in (1200, 1199, 768):
+        if width in (1200, 1199, 768, 767):
             page.screenshot(path=str(artifacts / f"reader-{width}-{color_scheme}-article.png"))
     page.set_viewport_size({"width": 767, "height": 900})
-    expect(timeline).to_be_hidden()
-    expect(article).to_be_visible()
-    expect(navigation).to_be_hidden()
     page.locator("#back-to-list").click()
-    expect(timeline).to_be_visible()
-    expect(article).to_be_hidden()
+    expect_list(page)
     page.set_viewport_size({"width": 1440, "height": 1000})
-    expect(page.locator("#detail-empty")).to_be_visible()
-    page.goto(page.url.split("#")[0] + "#entry=%E0%A4%A")
+    page.goto(base_url + "#entry=%E0%A4%A")
     expect(rows).to_have_count(ENTRY_COUNT)
-    expect(timeline).to_be_visible()
-    expect(article).to_be_hidden()
+    expect_list(page)
+    expect(page.locator("#reader-notice")).to_be_visible()
+    assert page.url == base_url
     return {"same_document_switch": True, "independent_scroll": True,
-            "persistent_read_state": True, "filtered_navigation": True,
+            "persistent_read_state": True, "filtered_keyboard_navigation": True,
             "bulk_read": True, "empty_and_protected_feeds": True,
-            "total_and_unread_counts": True, "vertical_workflow_navigation": True,
-            "keyboard_and_editable_guard": True, "responsive_breakpoints": [767, 768, 1199, 1200]}
+            "total_and_unread_counts": True, "vertical_source_navigation": True,
+            "keyboard_and_editable_guard": True, "docked_reader": True,
+            "close_escape_and_back_restore_list": True, "reload_and_forward": True,
+            "responsive_breakpoints": [390, 767, 768, 1024, 1199, 1200, 1440]}
 
 
 def check_mobile(page, artifacts, color_scheme):
     from playwright.sync_api import expect
 
     rows = page.locator(".entry")
-    timeline = page.locator("#timeline-view")
     article = page.locator("#article-view")
-    expect(timeline).to_be_visible()
-    expect(article).to_be_hidden()
-    expect(page.locator("#detail-empty")).to_be_hidden()
+    scroll = page.locator("#timeline-scroll")
+    base_url = page.url
+    expect_list(page)
     page.screenshot(path=str(artifacts / f"reader-390-{color_scheme}-list.png"), full_page=True)
     page.locator("#toggle-workflows").click()
-    page.locator('[data-feed="reader-other"]').click()
-    expect(rows).to_have_count(3)
-    title = rows.nth(1).locator(".entry-title").inner_text()
-    rows.nth(1).click()
-    expect(timeline).to_be_hidden()
-    expect(article).to_be_visible()
-    expect(page.locator(".article-switcher")).to_be_visible()
+    source_filter(page, "技术观察").click()
+    expect(rows).to_have_count(24)
+    target = rows.nth(8)
+    target.scroll_into_view_if_needed()
+    settle_list(page)
+    list_top = scroll.evaluate("e => e.scrollTop")
+    assert list_top > 0
+    title = target.locator(".entry-title").inner_text()
+    key = target.get_attribute("data-entry")
+    target.click()
+    expect_reader(page, mobile=True)
     expect(page.locator("#article-title")).to_have_text(title)
     assert_artifacts(page)
+    expect(page.locator("#article-content")).to_contain_text("正文 09")
     back = page.locator("#back-to-list")
     expect(back).to_be_visible()
-    # Preserve the previous fix using rendered coordinates, including transforms.
+    # Check the return arrow in rendered coordinates, including transforms.
     points = back.locator("svg path").evaluate("""path => {
         const matrix = path.getScreenCTM();
         const point = at => path.getPointAtLength(at).matrixTransform(matrix);
-        return [point(0).x, point(Math.hypot(5.5, 5.5)).x, point(path.getTotalLength()).x];
+        return [point(0).x, point(Math.hypot(6, 6)).x, point(path.getTotalLength()).x];
     }""")
     assert points[1] < points[0] and points[1] < points[2], points
     page.screenshot(path=str(artifacts / f"reader-390-{color_scheme}-article.png"))
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    article_url = page.url
     page.keyboard.press("j")
     expect(page.locator("#article-title")).to_have_text(title)
-    back.click()
-    expect(timeline).to_be_visible()
-    expect(article).to_be_hidden()
-    expect(rows).to_have_count(3)
-    expect(rows.nth(1)).to_have_class("entry read")
-    expect(page.locator("#unread-summary")).to_have_text("2 篇未读")
-    rows.nth(0).click()
-    page.go_back()
-    expect(timeline).to_be_visible()
-    page.go_forward()
-    expect(article).to_be_visible()
-    back.click()
-    expect(timeline).to_be_visible()
-    # A new document at the article URL has no in-app history state.
-    page.goto(article_url)
-    expect(article).to_be_visible()
+    article.evaluate("e => e.scrollTop = 500")
+    page.wait_for_function("() => history.state.readTop === 500")
+    page.reload()
+    expect_reader(page, mobile=True)
     expect(page.locator("#article-title")).to_have_text(title)
+    expect(article).to_have_js_property("scrollTop", 500)
     back.click()
-    expect(timeline).to_be_visible()
-    expect(article).to_be_hidden()
-    assert "#entry=" not in page.url
+    expect_list(page)
+    expect(scroll).to_have_js_property("scrollTop", list_top)
+    expect(rows).to_have_count(24)
+    expect(target).to_have_attribute("data-entry", key)
+    expect(target).to_be_focused()
+    expect(target).to_have_class(re.compile(r"\bread\b"))
+    expect(page.locator("#unread-summary")).to_have_text("23 篇未读")
+    target.click()
+    article.evaluate("e => e.scrollTop = 500")
+    page.wait_for_function("() => history.state.readTop === 500")
+    page.go_back()
+    expect_list(page)
+    expect(scroll).to_have_js_property("scrollTop", list_top)
+    page.go_forward()
+    expect_reader(page, mobile=True)
+    expect(page.locator("#article-title")).to_have_text(title)
+    expect(article).to_have_js_property("scrollTop", 500)
+    page.locator("#close-reader").click()
+    expect_list(page)
+    expect(scroll).to_have_js_property("scrollTop", list_top)
+
+    scroll.evaluate("e => e.scrollTop = 0")
+    expect(page.locator("#list-meta")).to_have_attribute("aria-hidden", "false")
+    page.locator("#toggle-workflows").click()
+    source_filter(page, "周末阅读").click()
+    expect(rows).to_have_count(3)
+    title = rows.nth(1).locator(".entry-title").inner_text()
+    rows.nth(1).click()
+    expect_reader(page, mobile=True)
+    article_url = page.url
+    back.click()
+    expect_list(page)
+    expect(rows).to_have_count(3)
+    expect(page.locator("#unread-summary")).to_have_text("2 篇未读")
+    # A cold canonical link starts in the article's view with all sources; its
+    # return path is the directory rather than the previous document's filter.
+    page.goto(article_url)
+    expect_reader(page, mobile=True)
+    expect(page.locator("#article-title")).to_have_text(title)
+    assert_artifacts(page)
+    expect(page.locator("#article-content")).to_contain_text("正文 26")
+    back.click()
+    expect_list(page)
+    assert page.url == base_url
+    expect(rows).to_have_count(ENTRY_COUNT)
+    expect(source_filter(page, "全部")).to_have_attribute("aria-pressed", "true")
     expect(page.locator(".entry.read")).to_have_count(2)
-    return {"single_pane": True, "back_arrow_left": True, "back_and_direct_link": True,
-            "browser_history": True, "filter_and_read_state": True}
+    return {"modal_reader": True, "back_arrow_left": True, "back_and_direct_link": True,
+            "browser_history": True, "body_and_list_scroll_restored": True,
+            "filter_and_read_state": True}
 
 
 def check_sidebar_scroll(browser, base, artifacts):
     from playwright.sync_api import expect
 
     context = browser.new_context(viewport={"width": 1440, "height": 900},
-                                  service_workers="block")
+                                  service_workers="block", reduced_motion="reduce")
     page = context.new_page()
-    errors = []
-    page.on("pageerror", lambda error: errors.append(str(error)))
+    errors = collect_errors(page, base)
 
     def directory(route):
-        feeds = route.fetch().json()
-        route.fulfill(json=feeds + [
-            {"id": f"overflow-{index}", "title": f"延伸阅读 {index + 1}：城市、建筑与公共空间研究札记"}
+        directory = route.fetch().json()
+        directory["subscriptions"].extend([
+            {"id": f"overflow-{index}", "workflow_id": f"overflow-{index}",
+             "title": f"延伸阅读 {index + 1}：城市、建筑与公共空间研究札记",
+             "view": "article", "kind": "aggregation", "status": "ready",
+             "url": f"{base}/feeds/overflow-{index}.xml"}
             for index in range(30)
         ])
+        route.fulfill(json=directory)
 
-    page.route("**/reader/api/feeds", directory)
+    page.route("**/reader/api/subscriptions", directory)
     page.route("**/feeds/overflow-*.xml", lambda route: route.fulfill(
         body="<rss><channel><title>空白测试工作流</title></channel></rss>",
         content_type="application/rss+xml",
     ))
     page.goto(base + "/reader")
     expect(page.locator("#refresh")).to_be_enabled()
-    expect(page.locator(".filter-tab")).to_have_count(35)
+    expect(page.locator(".source-row")).to_have_count(35)
     expect(page.locator(".entry")).to_have_count(ENTRY_COUNT)
-    page.locator(".entry").first.click()
     rail = page.locator("#feed-filters")
     timeline = page.locator("#timeline-scroll")
     article = page.locator("#article-view")
     timeline.evaluate("e => e.scrollTop = 250")
+    settle_list(page)
+    target = page.locator(".entry").nth(3)
+    target.scroll_into_view_if_needed()
+    list_top = timeline.evaluate("e => e.scrollTop")
+    assert list_top > 0
+    target.click()
+    expect_reader(page)
     article.evaluate("e => e.scrollTop = 400")
     rail.hover()
     page.mouse.wheel(0, 900)
     page.wait_for_function("() => document.querySelector('#feed-filters').scrollTop > 100")
-    assert timeline.evaluate("e => e.scrollTop") == 250
-    assert article.evaluate("e => e.scrollTop") == 400
+    expect(timeline).to_have_js_property("scrollTop", list_top)
+    expect(article).to_have_js_property("scrollTop", 400)
     assert page.evaluate("scrollY") == 0
     assert rail.evaluate("e => e.scrollWidth <= e.clientWidth")
     sidebar_position = rail.evaluate("e => e.scrollTop")
-    page.locator("#next-article").click()
-    assert rail.evaluate("e => e.scrollTop") == sidebar_position
+    page.keyboard.press("j")
+    expect(page.locator("#article-title")).to_have_text(
+        page.locator(".entry").nth(4).locator(".entry-title").inner_text(),
+    )
+    expect(article).to_have_js_property("scrollTop", 0)
+    expect(rail).to_have_js_property("scrollTop", sidebar_position)
     page.screenshot(path=str(artifacts / "reader-1440-scrollable-workflows.png"))
-    # Refresh changes totals as well as unread counts, retaining the sidebar's place.
+    # Refresh is available after returning to the list. It updates the actual
+    # list total and source unread count without moving the source scroller.
+    page.locator("#close-reader").click()
+    expect_list(page)
+    rail.evaluate("(e, top) => e.scrollTop = top", sidebar_position)
     refreshed = "<rss><channel><title>刷新测试</title>" + "".join(
-        f"<item><guid>refreshed-{index}</guid><title>刷新文章 {index + 1}</title></item>"
+        f"<item><guid>{fixture_guid(f'refreshed-{index}')}</guid>"
+        f"<title>刷新文章 {index + 1}</title></item>"
         for index in range(4)
     ) + "</channel></rss>"
     page.route("**/feeds/reader-other.xml", lambda route: route.fulfill(
@@ -412,26 +549,27 @@ def check_sidebar_scroll(browser, base, artifacts):
     ))
     page.locator("#refresh").click()
     expect(page.locator("#refresh")).to_be_enabled()
-    expect(page.locator('[data-feed="*"] .filter-total')).to_have_text("28")
-    other = page.locator('[data-feed="reader-other"]')
-    expect(other.locator(".filter-total")).to_have_text("4")
+    expect(page.locator(".entry")).to_have_count(28)
+    other = source_filter(page, "周末阅读")
     expect(other.locator(".filter-count")).to_have_text("4")
-    assert rail.evaluate("e => e.scrollTop") == sidebar_position
+    expect(rail).to_have_js_property("scrollTop", sidebar_position)
     other.click()
     expect(page.locator(".entry")).to_have_count(4)
     page.locator("#mark-workflow-read").click()
     expect(other.locator(".filter-count")).to_have_text("0")
-    expect(other.locator(".filter-total")).to_have_text("4")
-    page.locator('[data-feed="overflow-29"]').click()
+    expect(page.locator(".entry")).to_have_count(4)
+    last = source_filter(page, "延伸阅读 30：城市、建筑与公共空间研究札记")
+    last.click()
     expect(page.locator("#empty-state")).to_be_visible()
-    expect(page.locator("#detail-empty")).to_be_visible()
-    expect(page.locator('[data-feed="overflow-29"]')).to_have_attribute("aria-pressed", "true")
+    expect_list(page)
+    expect(last).to_have_attribute("aria-pressed", "true")
+    expect(last).to_be_in_viewport()
     assert not errors, errors
     context.close()
-    return {"many_workflows": 34, "long_names_wrap": True,
+    return {"many_subscriptions": 34, "long_names_fit": True,
             "independent_mouse_wheel_scroll": True, "counts_preserve_sidebar_scroll": True,
             "refresh_updates_totals": True, "bulk_read_preserves_totals": True,
-            "last_workflow_reachable": True, "page_errors": errors}
+            "last_source_reachable": True, "js_errors": errors}
 
 
 def check_article_sharing(browser, base, artifacts):
@@ -454,8 +592,7 @@ def check_article_sharing(browser, base, artifacts):
     share_page.route("**/feeds/reader-fixture.xml", lambda route: replace_original_link(
         route, signed_url,
     ))
-    share_errors = []
-    share_page.on("pageerror", lambda error: share_errors.append(str(error)))
+    share_errors = collect_errors(share_page, base)
     share_page.add_init_script("""
         window.readerShareCalls = [];
         Object.defineProperty(Navigator.prototype, "share", {
@@ -470,7 +607,7 @@ def check_article_sharing(browser, base, artifacts):
     share_page.goto(base + "/reader")
     expect(share_page.locator(".entry").first).to_be_visible()
     share_page.locator(".entry").first.click()
-    share_button = share_page.get_by_role("button", name="分享", exact=True)
+    share_button = share_page.locator("#share-article")
     expect(share_button).to_be_visible()
     original_url = share_page.locator("#original-link").get_attribute("href")
     assert original_url == signed_url
@@ -505,7 +642,7 @@ def check_article_sharing(browser, base, artifacts):
     expect(share_button).to_be_disabled()
     share_button.evaluate("button => button.click()")
     assert share_page.evaluate("window.readerShareCalls.length") == 3
-    share_page.locator("#next-article").click()
+    share_page.keyboard.press("j")
     share_page.evaluate("window.readerResolveShare()")
     expect(share_button).to_be_enabled()
     assert share_page.evaluate("window.readerShareCalls[2]") == share_data
@@ -524,10 +661,13 @@ def check_article_sharing(browser, base, artifacts):
         route, "javascript:alert(1)",
     ))
     share_page.reload()
-    share_page.locator("#previous-article").click()
-    expect(share_page.locator("#share-article")).to_be_hidden()
-    expect(share_page.locator("#original-link")).to_be_hidden()
-    results.append({"mode": "web-share", "url": share_data["url"]})
+    share_page.keyboard.press("k")
+    expect(share_page.locator("#share-article")).to_be_disabled()
+    expect(share_page.locator("#original-link")).to_have_attribute("aria-disabled", "true")
+    assert share_page.locator("#original-link").get_attribute("href") is None
+    assert not share_errors, share_errors
+    results.append({"mode": "web-share", "url": share_data["url"],
+                    "js_errors": share_errors})
     share_context.close()
 
     fallback_context = browser.new_context(
@@ -538,8 +678,7 @@ def check_article_sharing(browser, base, artifacts):
     fallback_page.route("**/feeds/reader-fixture.xml", lambda route: replace_original_link(
         route, signed_url,
     ))
-    fallback_errors = []
-    fallback_page.on("pageerror", lambda error: fallback_errors.append(str(error)))
+    fallback_errors = collect_errors(fallback_page, base)
     fallback_page.add_init_script("""
         window.readerNativeClipboard = navigator.clipboard;
         Object.defineProperty(Navigator.prototype, "share", {
@@ -556,7 +695,7 @@ def check_article_sharing(browser, base, artifacts):
     """)
     fallback_page.goto(base + "/reader")
     fallback_page.locator(".entry").first.click()
-    fallback_button = fallback_page.get_by_role("button", name="分享", exact=True)
+    fallback_button = fallback_page.locator("#share-article")
     original_url = fallback_page.locator("#original-link").get_attribute("href")
     assert original_url == signed_url
     fallback_button.click()
@@ -603,7 +742,7 @@ def check_article_sharing(browser, base, artifacts):
         results.append({"mode": "legacy-copy-" + clipboard, "copied": True})
     fallback_page.evaluate("document.execCommand = () => false")
     fallback_button.click()
-    expect(fallback_page.locator("#share-toast")).to_have_text("复制失败，请从「看原文」复制链接")
+    expect(fallback_page.locator("#share-toast")).to_have_text("复制失败，请从「阅读原文」复制链接")
     expect(fallback_button).to_be_enabled()
     assert fallback_page.locator(".clipboard-copy").count() == 0
     assert not fallback_errors, fallback_errors
@@ -626,21 +765,8 @@ def check_browser(base, artifacts):
                     has_touch=width == 390, reduced_motion="reduce",
                 )
                 page = context.new_page()
-                errors = []
+                errors = collect_errors(page, base)
                 requests = []
-                page.on("pageerror", lambda error: errors.append(str(error)))
-
-                def on_console(message):
-                    if message.type != "error":
-                        return
-                    # The intentionally protected subscription returns 404 and
-                    # is skipped; every other console error is a failure.
-                    if (message.location.get("url") == base + "/feeds/reader-private.xml"
-                            and "404" in message.text):
-                        return
-                    errors.append(message.text)
-
-                page.on("console", on_console)
                 page.on("request", lambda request: requests.append(request.url))
                 response = page.goto(base + "/reader")
                 assert "reader-fixture-admin-only" not in response.text()
