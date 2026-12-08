@@ -578,15 +578,23 @@ def deep_links(context, base, out):
 def supplemental(context, base, out):
     page = context.new_page()
     load(page, base)
-    # Future/legacy XML stays readable in article, and no-name items stay reachable.
+    # Unknown/missing subscription views fall back to article; no-name items stay reachable.
     def future_view(route):
         response = route.fetch()
-        route.fulfill(response=response, body=response.text().replace('view="notification"', 'view="future-view"', 1).replace('view="notification"', '', 1))
-    page.route("**/feeds/software-updates.xml", future_view)
-    page.reload()
-    expect(page.locator(".entry")).to_have_count(27)
-    expect(page.locator(".entry").filter(has_text="旧条目仍然可达")).to_have_count(1)
-    page.unroute("**/feeds/software-updates.xml")
+        data = response.json()
+        for subscription in data["subscriptions"]:
+            if subscription["workflow_id"] == "software-updates":
+                if fallback_view is None:
+                    subscription.pop("view")
+                else:
+                    subscription["view"] = fallback_view
+        route.fulfill(response=response, json=data)
+    page.route("**/reader/api/subscriptions", future_view)
+    for fallback_view in ("future-view", None):
+        page.reload()
+        expect(page.locator(".entry")).to_have_count(27)
+        expect(page.locator(".entry").filter(has_text="旧条目仍然可达")).to_have_count(1)
+    page.unroute("**/reader/api/subscriptions", future_view)
     load(page, base)
     page.locator(".entry").first.click()
     wait_reader(page)
@@ -657,42 +665,51 @@ def supplemental(context, base, out):
             "reduced_motion": True, "pwa_offline_shell": True}
 
 
-def admin_dropdown(context, base, out):
+def subscription_settings(context, base, out):
     page = context.new_page()
-    def schema_label(route):
-        response = route.fetch()
-        data = response.json()
-        data["source_views"][0]["name"] = "文章（schema 验证）"
-        route.fulfill(response=response, json=data)
-    page.route("**/admin/api/schema", schema_label)
+    # /admin is a legacy redirect. The current reader setting is a subscription
+    # radio group, rather than the retired source-view schema dropdown.
     page.goto(base + "/admin")
-    page.locator("#admin-token").fill("views-fixture-only")
-    page.locator("#login").click()
-    select = page.get_by_label("来源 1 视图", exact=True)
-    expect(select).to_be_visible()
-    assert select.locator("option").all_text_contents() == ["文章（schema 验证）", "社媒", "图片", "视频", "通知"]
+    expect(page).to_have_url(base + "/reader/settings/aggregations")
+    page.locator("#settings-token").fill("views-fixture-only")
+    page.get_by_role("button", name="解锁设置", exact=True).click()
+    expect(page.locator("#settings-root")).to_have_attribute("data-auth", "unlocked")
+    page.goto(base + "/reader/settings/subscriptions")
+    row = page.locator(".settings-sub-row").filter(has=page.get_by_text("小众软件", exact=True))
+    row.get_by_role("button", name="编辑", exact=True).click()
+    dialog = page.get_by_role("dialog", name="编辑订阅", exact=True)
+    expect(dialog).to_be_visible()
+    assert dialog.locator(".settings-view-choice").all_text_contents() == ["文章", "社媒", "图片", "视频", "通知"]
+    assert dialog.get_by_role("radio").evaluate_all("nodes => nodes.map(node => node.value)") == list(COUNTS)
     for width in (1440, 390):
         page.set_viewport_size({"width":width,"height":1000 if width == 1440 else 844})
-        select.scroll_into_view_if_needed()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        capture(page, out, str(width), "admin-view-schema")
+        assert dialog.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
+        capture(page, out, str(width), "subscription-view-settings")
     # A staging-only save proves the control sends the enum and hot-applies it.
-    select.select_option("notification")
-    with page.expect_response(lambda response: response.url.endswith("/admin/api/config") and response.request.method == "PUT") as saved:
-        page.locator("#save").click()
+    dialog.get_by_role("radio", name="通知", exact=True).check()
+    with page.expect_response(lambda response: response.url.endswith("/reader/api/settings/subscriptions/articles-zh") and response.request.method == "PATCH") as saved:
+        dialog.get_by_role("button", name="保存订阅", exact=True).click()
     assert saved.value.status == 200
-    assert saved.value.json()["applied"] is True
-    expect(page.locator("#save")).to_be_disabled()
-    response = context.request.get(base + "/reader/api/feeds")
-    assert response.json()[0]["sources"][0]["view"] == "notification"
+    expect(dialog).not_to_be_visible()
+    response = context.request.get(base + "/reader/api/subscriptions")
+    subscription = next(s for s in response.json()["subscriptions"] if s["id"] == "articles-zh")
+    assert subscription["view"] == "notification"
+    page.goto(base + "/reader")
+    expect(page.locator("#refresh")).to_be_enabled()
+    page.locator('#view-bottom [data-view="notification"]').click()
+    expect(page.locator(".entry")).to_have_count(20)
+    source(page, "小众软件")
+    expect(page.locator(".entry")).to_have_count(18)
     page.close()
-    return {"schema_driven_options": True, "desktop_mobile": True, "staging_hot_apply": True}
+    return {"legacy_admin_redirect": True, "subscription_view_options": True,
+            "desktop_mobile": True, "staging_hot_apply": True}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifacts", type=Path, required=True)
-    parser.add_argument("--only-edge", action="store_true", help="Run only failure, sync, PWA and admin cases")
+    parser.add_argument("--only-edge", action="store_true", help="Run only failure, sync, PWA and settings cases")
     args = parser.parse_args()
     out = args.artifacts.resolve()
     assert not out.is_relative_to(ROOT), "Evidence must stay outside the repository"
@@ -713,7 +730,7 @@ def main():
                         time.sleep(.1)
                 else:
                     raise RuntimeError("Staging fixture did not start")
-                result = {"fixture": "six isolated workflows; synthetic data; no production requests", "matrix": {}}
+                result = {"fixture": "12 isolated subscriptions/workflows; synthetic data; no production requests", "matrix": {}}
                 errors = []
                 with sync_playwright() as playwright:
                     browser = playwright.chromium.launch(headless=True)
@@ -744,7 +761,7 @@ def main():
                     context = browser.new_context(viewport={"width":1440,"height":1000})
                     context.on("page", lambda page: page.on("pageerror", lambda error: errors.append(str(error))))
                     result["supplemental"] = supplemental(context, base, out)
-                    result["admin"] = admin_dropdown(context, base, out)
+                    result["subscription_settings"] = subscription_settings(context, base, out)
                     context.close()
                     browser.close()
                 assert not errors, errors

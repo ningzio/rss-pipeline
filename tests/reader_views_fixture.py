@@ -1,4 +1,4 @@
-"""T-67 staging fixture: six workflows, mixed views, empty/legacy and media cases.
+"""Reader staging fixture: explicit subscriptions, empty/legacy and media cases.
 
 All bodies, GUIDs, URLs and counts are synthetic. Familiar display names exercise
 same-name sources and the approved classification; no production data is read.
@@ -14,8 +14,7 @@ def fixture_guid(identity):
     return "urn:rss-pipeline:" + hashlib.sha256(identity.encode()).hexdigest()
 
 
-def serve(state, port):
-    import uvicorn
+def build_fixture(state, port):
     from fastapi.responses import FileResponse
 
     from rss_pipeline.app import create_app
@@ -29,20 +28,35 @@ def serve(state, port):
         async def get(self, url, **kwargs):
             return FetchResponse(304, {}, b"", url)
 
+    # Reader filters and views belong to subscriptions, not individual RSS
+    # <source> nodes. Keep route fixture IDs while giving each filter its own
+    # producer; the orphaned legacy item has a separate article subscription.
     catalog = [
-        ("articles-zh", "中文文章", [("appinn", "小众软件", "article", 18), ("solidot", "Solidot 奇客", "article", 2), ("empty", "阮一峰", "article", 0)]),
-        ("articles-en", "英文文章", [("anthropic", "Anthropic Engineering", "article", 2), ("openai", "OpenAI News", "article", 1)]),
-        ("software-updates", "软件更新", [("blog", "Antigravity", "article", 1), ("release", "Release notes", "notification", 2), ("stash", "Stash", "social", 1)]),
-        ("x-subscriptions", "X 订阅", [("account", "Antigravity", "social", 2)]),
-        ("community", "社区直通", [("v2ex", "V2EX", "social", 1)]),
-        ("photography", "摄影直通", [("bing", "Bing 每日壁纸", "picture", 2)]),
+        ("articles-zh", "小众软件", "article", "appinn", 18),
+        ("solidot", "Solidot 奇客", "article", "solidot", 2),
+        ("empty", "阮一峰", "article", "empty", 0),
+        ("articles-en", "Anthropic Engineering", "article", "anthropic", 2),
+        ("openai", "OpenAI News", "article", "openai", 1),
+        ("antigravity-blog", "Antigravity", "article", "blog", 1),
+        ("software-updates", "Release notes", "notification", "release", 2),
+        ("stash", "Stash", "social", "stash", 1),
+        ("x-subscriptions", "Antigravity", "social", "account", 2),
+        ("community", "V2EX", "social", "v2ex", 1),
+        ("photography", "Bing 每日壁纸", "picture", "bing", 2),
+        ("legacy", "旧条目", "article", "legacy", 0),
     ]
-    settings = Config.model_validate({"workflows": [
-        {"id": key, "title": title, "interval": "1d", "keep_latest": 100,
-         "sources": [{"id": sid, "label": label, "view": view, "url": f"https://fixtures.example.org/{key}/{sid}.xml"}
-                     for sid, label, view, _ in sources]}
-        for key, title, sources in catalog
-    ]})
+    settings = Config.model_validate({
+        "workflows": [
+            {"id": key, "title": title, "view": view, "interval": "1d", "keep_latest": 100,
+             "sources": [{"id": sid, "label": title,
+                          "url": f"https://fixtures.example.org/{key}/{sid}.xml"}]}
+            for key, title, view, sid, _ in catalog
+        ],
+        "subscriptions": [
+            {"id": key, "workflow_id": key, "title": title, "view": view, "kind": "aggregation"}
+            for key, title, view, _, _ in catalog
+        ],
+    })
     config_path = state / "fixture.yaml"
     config_path.write_text(dump_yaml(settings.model_dump(mode="json")))
     os.environ["RSS_PIPELINE_CONFIG"] = str(config_path)
@@ -52,9 +66,9 @@ def serve(state, port):
     database = Database(state / "_pipeline.sqlite3")
     now = datetime.now(UTC).replace(microsecond=0)
     base = f"http://127.0.0.1:{port}"
-    for workflow, (_, _, sources) in zip(settings.workflows, catalog, strict=True):
+    for workflow, (_, label, view, sid, count) in zip(settings.workflows, catalog, strict=True):
         store = Store(database, workflow.id)
-        for source, (sid, label, view, count) in zip(workflow.sources, sources, strict=True):
+        for source in workflow.sources:
             entries = []
             for index in range(count):
                 title = f"阅读验证 {index + 1:02d}：从日常细节理解复杂系统"
@@ -90,7 +104,7 @@ def serve(state, port):
                     content=content, summary="", source="fixture",
                 ))
             store.ingest(source.key, entries, {}, [], feed_title=label)
-        if workflow.id == "articles-zh":
+        if workflow.id == "legacy":
             store.ingest("removed-legacy-source", [Item(
                 guid=fixture_guid("legacy"), title="旧条目仍然可达", link="", published=now - timedelta(days=2),
                 content="<p>没有来源元信息的旧正文。</p>", summary="", source="fixture",
@@ -101,14 +115,17 @@ def serve(state, port):
     async def mountain():
         return FileResponse(Path(__file__).parent / "fixtures/reader-mountain.jpg")
 
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning", proxy_headers=True)
+    return app
 
 
 if __name__ == "__main__":
     import argparse
 
+    import uvicorn
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--port", type=int, required=True)
     args = parser.parse_args()
-    serve(args.state, args.port)
+    uvicorn.run(build_fixture(args.state, args.port), host="127.0.0.1", port=args.port,
+                log_level="warning", proxy_headers=True)
