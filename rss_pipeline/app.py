@@ -35,7 +35,6 @@ from .rsshub_html import normalize_rsshub_quotes
 from .scheduler import TimingWheel
 from .store import Database, FeedEntry, Store
 from .subscriptions import router as subscriptions_router
-from .video_embeds import trusted_player_url
 
 logger = logging.getLogger(__name__)
 READER_ASSETS = Path(__file__).with_name("reader_assets")
@@ -158,8 +157,23 @@ def _render_feed(workflow: WorkflowConfig, url: str, entries: list[FeedEntry]) -
         publication = item.published or entry.fetched_at or entry.sort_date
         if publication:
             ET.SubElement(element, "pubDate").text = format_datetime(publication, usegmt=True)
-        if embed_url := trusted_player_url(item.embed_url):
-            ET.SubElement(element, f"{{{MEDIA_NS}}}player", url=embed_url)
+        for enclosure in item.enclosures:
+            attributes = {"url": xml_text(enclosure.url), "type": xml_text(enclosure.mime_type)}
+            if enclosure.byte_length is not None:
+                attributes["length"] = str(enclosure.byte_length)
+            ET.SubElement(element, "enclosure", attributes)
+        if item.video:
+            video = item.video
+            if video.kind == "embed":
+                ET.SubElement(element, f"{{{MEDIA_NS}}}player", url=video.src)
+            else:
+                ET.SubElement(
+                    element, f"{{{MEDIA_NS}}}content", url=xml_text(video.src), medium="video",
+                    type="video/webm" if urlsplit(video.src).path.lower().endswith(".webm")
+                    else "video/mp4",
+                )
+            if video.poster:
+                ET.SubElement(element, f"{{{MEDIA_NS}}}thumbnail", url=xml_text(video.poster))
         if item.artifacts:
             # Both RSS reader paths get the same final presentation; downstream
             # actions never see this merged string in either body field.
@@ -445,7 +459,8 @@ def create_app(
                 "Content-Security-Policy": (
                     "default-src 'none'; script-src 'self'; style-src 'self'; "
                     "connect-src 'self'; img-src 'self' https: http:; media-src https: http:; "
-                    "font-src 'self'; frame-src https://player.bilibili.com/player.html; "
+                    "font-src 'self'; frame-src https://player.bilibili.com/player.html "
+                    "https://www.youtube.com/embed/; "
                     "manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
                 ),
                 "Referrer-Policy": "no-referrer",

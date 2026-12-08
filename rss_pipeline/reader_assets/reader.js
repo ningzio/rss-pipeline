@@ -1,6 +1,7 @@
-import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261208.3";
-import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261208.3";
-import { createSocialRenderer } from "./reader-social.js?v=20261208.3";
+import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261208.4";
+import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261208.4";
+import { createSocialRenderer } from "./reader-social.js?v=20261208.4";
+import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261208.4";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
@@ -103,9 +104,9 @@ async function openSettings(path = "/reader/settings", fromHistory = false) {
     if (!settingsUI) {
       const style = document.createElement("link");
       style.rel = "stylesheet";
-      style.href = "/reader/assets/settings.css?v=20261208.3";
+      style.href = "/reader/assets/settings.css?v=20261208.4";
       document.head.append(style);
-      const { mountSettings } = await import("./settings.js?v=20261208.3");
+      const { mountSettings } = await import("./settings.js?v=20261208.4");
       settingsUI = await mountSettings($("settings-root"), {
         onReturn: () => {
           settingsReturnAuthorized = true;
@@ -459,26 +460,6 @@ function firstChildText(element, names) {
   return "";
 }
 
-function safePlayerURL(value) {
-  if (!value || /[\u0000-\u0020\u007f\\]/u.test(value)) return "";
-  try {
-    const url = new URL(value.startsWith("//") ? "https:" + value : value);
-    if (!["http:", "https:"].includes(url.protocol) || url.host !== "player.bilibili.com"
-        || url.username || url.password || url.pathname !== "/player.html") return "";
-    const params = new URLSearchParams();
-    for (const [key, pattern] of [
-      ["bvid", /^BV[0-9A-Za-z]{10}$/u], ["aid", /^[1-9][0-9]{0,19}$/u],
-      ["cid", /^[1-9][0-9]{0,19}$/u], ["page", /^[1-9][0-9]{0,3}$/u],
-    ]) {
-      const values = url.searchParams.getAll(key);
-      if (values.length === 1 && pattern.test(values[0])) params.set(key, values[0]);
-    }
-    if (!params.has("bvid") && !params.has("aid")) return "";
-    params.set("autoplay", "0");
-    return "https://player.bilibili.com/player.html?" + params;
-  } catch { return ""; }
-}
-
 function parseFeed(xmlText, feed) {
   const xml = new DOMParser().parseFromString(xmlText, "application/xml");
   if (xml.querySelector("parsererror")) throw new Error("订阅格式无法解析");
@@ -494,12 +475,13 @@ function parseFeed(xmlText, feed) {
       const link = safeWebURL(childText(item, "link"), sourceURL);
       const published = childText(item, "pubDate");
       const content = firstChildText(item, ["encoded", "description"]);
+      const video = readVideoDescriptor(item, link || sourceURL);
       const entry = {
         workflowId: feed.id,
         workflowTitle: feed.title,
         sourceTitle: sourceNode?.textContent?.trim() || "",
         sourceId: subscriptionIdentity(feed),
-        view: normalizeView(feed.view),
+        view: feed.view === "video" && !video ? "article" : normalizeView(feed.view),
         title: childText(item, "title") || "未命名文章",
         author: firstChildText(item, ["creator", "author"]),
         link,
@@ -509,10 +491,8 @@ function parseFeed(xmlText, feed) {
         timestamp: Date.parse(published) || 0,
         html: content,
         excerpt: getExcerpt(content),
-        thumbnail: getThumbnail(content, link || sourceURL),
-        embedURL: safePlayerURL(Array.from(item.children)
-          .find((node) => node.namespaceURI === "http://search.yahoo.com/mrss/"
-            && node.localName === "player")?.getAttribute("url")),
+        thumbnail: video?.poster || getThumbnail(content, link || sourceURL),
+        video,
       };
       entry.key = JSON.stringify([feed.id, guid || link || entry.title + ":" + published]);
       entry.readKey = readKey(entry);
@@ -632,90 +612,9 @@ function safeArticleFragment(markup, base) {
   return fragment;
 }
 
-let disposeVideoEmbed = () => {};
-
-function prepareVideoEmbed(entry, content) {
-  const url = entry.view === "video" ? safePlayerURL(entry.embedURL) : "";
-  if (!url) return;
-  const figure = document.createElement("figure");
-  figure.className = "video-embed";
-  const stage = document.createElement("div");
-  stage.className = "video-embed-stage";
-  if (entry.thumbnail) {
-    const cover = document.createElement("img");
-    cover.className = "video-embed-cover";
-    cover.src = entry.thumbnail;
-    cover.alt = entry.title;
-    cover.referrerPolicy = "no-referrer";
-    stage.append(cover);
-    // The list keeps its thumbnail. In the reading layer this same image
-    // becomes the player's fallback rather than a second full-size cover.
-    Array.from(content.querySelectorAll("img"))
-      .find((image) => image.src === entry.thumbnail)?.remove();
-  }
-  const controls = document.createElement("div");
-  controls.className = "video-embed-controls";
-  const status = document.createElement("span");
-  status.setAttribute("role", "status");
-  const toggle = document.createElement("button");
-  toggle.type = "button";
-  toggle.className = "text-button";
-  controls.append(status, toggle);
-  figure.append(stage, controls);
-  content.prepend(figure);
-  let frame;
-  let timer;
-  const showCover = (message) => {
-    clearTimeout(timer);
-    frame?.remove();
-    frame = null;
-    stage.hidden = !entry.thumbnail;
-    stage.setAttribute("aria-busy", "false");
-    status.textContent = message;
-    toggle.textContent = "重新加载播放器";
-  };
-  const load = () => {
-    stage.hidden = false;
-    stage.setAttribute("aria-busy", "true");
-    status.textContent = "播放器加载中…";
-    toggle.textContent = "显示封面";
-    frame = document.createElement("iframe");
-    frame.title = entry.title + " · B 站播放器";
-    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation");
-    frame.referrerPolicy = "no-referrer";
-    frame.allow = "fullscreen; picture-in-picture; encrypted-media";
-    frame.allowFullscreen = true;
-    frame.hidden = true;
-    const loadingFrame = frame;
-    frame.addEventListener("load", () => {
-      if (frame !== loadingFrame) return;
-      clearTimeout(timer);
-      frame.hidden = false;
-      stage.setAttribute("aria-busy", "false");
-      status.textContent = "";
-    }, { once: true });
-    frame.addEventListener("error", () => {
-      if (frame === loadingFrame) showCover("播放器加载失败，可阅读原文。");
-    }, { once: true });
-    frame.src = url;
-    stage.append(frame);
-    timer = setTimeout(() => showCover("播放器加载超时，可重试或阅读原文。"), 15000);
-  };
-  // Cross-origin players cannot expose every internal/network error to us.
-  // Keep an escape hatch visible even after the iframe's load event fires.
-  toggle.addEventListener("click", () => frame
-    ? showCover("已显示封面，可重试或阅读原文。") : load());
-  disposeVideoEmbed = () => {
-    clearTimeout(timer);
-    frame?.remove();
-    frame = null;
-    figure.remove();
-  };
-  load();
-}
-
 function prepareArticleImages() {
   for (const image of $("article-content").querySelectorAll("img")) {
+    if (image.closest(".reader-video")) continue;
     const anchor = image.closest("a[href]");
     // An image that links to a web page remains an ordinary external link.
     if (anchor && !imageFileURL(anchor.href)) continue;
@@ -901,8 +800,12 @@ function reconcileSubscriptions() {
     $("reader-notice").hidden = false;
   }
   const target = articleFeed || selected;
-  if (target && normalizeView(target.view) !== state.activeView) {
-    state.activeView = normalizeView(target.view);
+  const currentArticle = state.entries.find((entry) => entry.key === state.activeArticle?.key);
+  const targetView = currentArticle && articleFeed ? currentArticle.view
+    : target?.view === "video" && state.activeView === "article"
+      && viewEntries("article").some((entry) => entry.sourceId === state.activeSource) ? "article" : target?.view;
+  if (target && normalizeView(targetView) !== state.activeView) {
+    state.activeView = normalizeView(targetView);
     if (state.baseSnapshot) state.baseSnapshot.view = state.activeView;
     const list = { ...(history.state?.list || snapshotList()), view: state.activeView, source: state.activeSource };
     history.replaceState({ ...history.state, list }, "");
@@ -914,7 +817,7 @@ function reconcileSubscriptions() {
 }
 
 function viewEntries(view = state.activeView) {
-  return state.entries.filter((entry) => entry.view === view);
+  return state.entries.filter((entry) => entry.view === view && (view !== "video" || entry.video));
 }
 
 function filteredEntries() {
@@ -1294,11 +1197,13 @@ function moveUndoToast() {
   document.body.classList.toggle("has-read-undo", !$("read-undo-toast").hidden);
 }
 
+let videoPlayer = null;
+
 function showArticle(entry) {
   const changed = state.activeArticle?.key !== entry.key;
-  const contentChanged = changed || state.activeArticle?.html !== entry.html
-    || state.activeArticle?.view !== entry.view || state.activeArticle?.embedURL !== entry.embedURL;
-  if (contentChanged) { disposeLightbox(); disposeVideoEmbed(); }
+  const contentChanged = changed || state.activeArticle?.html !== entry.html || state.activeArticle?.view !== entry.view
+    || JSON.stringify(state.activeArticle?.video) !== JSON.stringify(entry.video);
+  if (contentChanged) { disposeLightbox(); videoPlayer?.dispose(); videoPlayer = null; }
   const restoreTop = changed ? Number(history.state?.readTop) || 0 : $("article-view").scrollTop;
   state.activeArticle = entry;
   lockShell();
@@ -1318,16 +1223,20 @@ function showArticle(entry) {
   $("reader-loading").hidden = true;
   if (contentChanged) {
     $("article-content").replaceChildren(safeArticleFragment(entry.html, entry.baseURL));
-    prepareArticleImages();
-    prepareVideoEmbed(entry, $("article-content"));
+    prepareVideoContent($("article-content"), entry.video, entry.link, entry.baseURL);
     if (isSocial) social.prepareReader(entry, $("article-content"));
+    if (entry.video) {
+      videoPlayer = createVideoPlayer(entry.video, { title: displayTitle(entry), original: entry.link });
+      if (videoPlayer) $("article-content").prepend(videoPlayer.element);
+    }
+    prepareArticleImages();
     for (const paragraph of $("article-content").querySelectorAll(":scope > p")) {
       if (paragraph.children.length === 1 && paragraph.firstElementChild.tagName === "STRONG"
           && ["AI 摘要", "AI 翻译", "原文"].includes(paragraph.textContent.trim())) paragraph.classList.add("content-label");
     }
   }
   const content = $("article-content");
-  const empty = !content.textContent.trim() && !content.querySelector("img[src], video[src], video source[src], .video-embed");
+  const empty = !content.textContent.trim() && !content.querySelector("img[src], .reader-video");
   $("article-body-empty").hidden = !empty;
   $("article-body-empty").textContent = entry.link
     ? "这篇文章没有正文。订阅只提供了标题。可以前往原文继续阅读。"
@@ -1380,7 +1289,8 @@ function showTimeline() {
   const selection = state.pendingSelection;
   state.pendingSelection = null;
   disposeLightbox();
-  disposeVideoEmbed();
+  videoPlayer?.dispose();
+  videoPlayer = null;
   state.activeArticle = null;
   state.readerOpen = false;
   state.exitPending = false;
@@ -1621,7 +1531,8 @@ async function refreshFeeds() {
     state.pendingFeeds = new Set(available.map((feed) => feed.id));
     state.entries = state.entries.map((entry) => {
       const feed = state.feeds.find((candidate) => candidate.id === entry.workflowId);
-      return feed ? { ...entry, sourceId: subscriptionIdentity(feed), view: normalizeView(feed.view), workflowTitle: feed.title } : entry;
+      return feed ? { ...entry, sourceId: subscriptionIdentity(feed),
+        view: feed.view === "video" && !entry.video ? "article" : normalizeView(feed.view), workflowTitle: feed.title } : entry;
     });
     reconcileSubscriptions();
     renderTimeline();
@@ -1883,7 +1794,7 @@ new ResizeObserver(() => {
 }).observe($("read-undo-toast"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261208.3", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261208.4", { scope: "/reader" }).catch(() => {}));
 }
 
 initializeShell();
