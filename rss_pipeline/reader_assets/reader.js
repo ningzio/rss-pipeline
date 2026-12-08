@@ -1,9 +1,9 @@
-import { configureAccount, initAccount, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261208.96";
-import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261208.96";
-import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261208.96";
-import { createSocialRenderer } from "./reader-social.js?v=20261208.96";
-import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261208.96";
-import { createAudioController } from "./reader-audio.js?v=20261208.96";
+import { configureAccount, initAccount, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261208.134";
+import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261208.134";
+import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261208.134";
+import { createSocialRenderer } from "./reader-social.js?v=20261208.134";
+import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261208.134";
+import { createAudioController } from "./reader-audio.js?v=20261208.134";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
@@ -126,9 +126,9 @@ async function openSettings(path = "/reader/settings", fromHistory = false) {
     if (!settingsUI) {
       const style = document.createElement("link");
       style.rel = "stylesheet";
-      style.href = "/reader/assets/settings.css?v=20261208.96";
+      style.href = "/reader/assets/settings.css?v=20261208.134";
       document.head.append(style);
-      const { mountSettings } = await import("./settings.js?v=20261208.96");
+      const { mountSettings } = await import("./settings.js?v=20261208.134");
       settingsUI = await mountSettings($("settings-root"), {
         onReturn: () => {
           settingsReturnAuthorized = true;
@@ -1863,7 +1863,7 @@ new ResizeObserver(() => {
 }).observe($("read-undo-toast"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261208.96", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261208.134", { scope: "/reader" }).catch(() => {}));
 }
 
 initializeShell();

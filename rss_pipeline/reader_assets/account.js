@@ -1,4 +1,4 @@
-import { authRequest, refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261208.96";
+import { authRequest, refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261208.134";
 const AUTH = "/reader/api/auth";
 const NAMES = { google: "Google", github: "GitHub", linuxdo: "Linux.do" };
 const KEY = "rss-reader:auth-position:v1";
@@ -46,7 +46,7 @@ function dialog(title, cls = "") {
   const node = element("dialog", "", `account-surface account-dialog ${cls}`);
   const header = element("div", "", "ac-dialog-head");
   const brand = element("span", "", "ac-brand");
-  const img = element("img"); img.src = "/reader/assets/icon.svg?v=20261208.96"; img.width = img.height = 24; img.alt = "";
+  const img = element("img"); img.src = "/reader/assets/icon.svg?v=20261208.134"; img.width = img.height = 24; img.alt = "";
   brand.append(img, document.createTextNode("书间"));
   const close = button("×", () => node.close(), "ac-close ac-quiet"); close.setAttribute("aria-label", "关闭");
   header.append(brand, close);
@@ -82,7 +82,7 @@ async function providerButtons(parent, intent, returnTo) {
     if (!providers.length) { list.append(element("p", "暂未启用登录方式。你可以继续公开阅读。", "ac-muted")); return; }
     for (const provider of providers) {
       const control = button(`${intent === "link" ? "绑定" : "使用"} ${provider.name}${intent === "link" ? "" : " 登录"}${provider.available ? "" : "（暂不可用）"}`, () => void begin(provider.id, intent, returnTo, parent, control), "ac-provider");
-      if (provider.id === "google") { const img = element("img"); img.src = "/reader/assets/google-g.png?v=20261208.96"; img.alt = ""; control.prepend(img); }
+      if (provider.id === "google") { const img = element("img"); img.src = "/reader/assets/google-g.png?v=20261208.134"; img.alt = ""; control.prepend(img); }
       control.disabled = !provider.available; list.append(control);
     }
   } catch { list.append(element("p", "登录服务暂不可用。请稍后重试，或继续阅读。", "ac-error")); }
@@ -254,10 +254,11 @@ async function renderAccess(main) {
     accessDraft.push(value); dirty = true; void showAccount(pagePath);
   };
   const actions = element("div", "", "ac-actions"); const save = button("保存白名单", () => void perform(main, async () => {
-    save.disabled = true;
+    const controls = [...list.querySelectorAll("button,input")].map(control => [control, control.disabled]);
+    controls.forEach(([control]) => { control.disabled = true; }); list.setAttribute("aria-busy", "true");
     try { const response = await authRequest("/reader/api/settings/access", json("PUT", { allowlist: accessDraft }, { "If-Match": accessETag })); accessETag = response.etag; dirty = false; if (response.data.applied === false) throw new Error("配置已保存，热应用未完成，请重新读取并核对。"); await showAccount(pagePath); }
     catch (failure) { if (failure.status === 412) throw new Error("配置已被修改。你的草稿已保留，请重新读取后核对，再确认保存。"); throw failure; }
-    finally { save.disabled = !dirty; }
+    finally { controls.forEach(([control, disabled]) => { control.disabled = disabled; }); list.removeAttribute("aria-busy"); save.disabled = !dirty; }
   }), "ac-primary"); save.disabled = !dirty;
   actions.append(button("重新读取", () => { if (dirty && !window.confirm("放弃当前白名单草稿，重新读取？")) return; accessDraft = null; dirty = false; void showAccount(pagePath); }), save); list.append(actions);
   const users = section(main, "已注册用户", "停用会立即撤销该用户全部会话；不删除收藏或外部保存的内容。不能停用自己或最后一个管理员。");
