@@ -17,7 +17,12 @@ from rss_pipeline.config_file import (
     parse_config,
     read_yaml,
 )
-from rss_pipeline.migration import migrate_ai_configs, migrate_full_text, migrate_reader_subscriptions, migrate_v1
+from rss_pipeline.migration import (
+    migrate_ai_configs,
+    migrate_full_text,
+    migrate_reader_subscriptions,
+    migrate_v1,
+)
 from rss_pipeline.store import Database
 
 

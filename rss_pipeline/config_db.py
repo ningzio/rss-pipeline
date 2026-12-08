@@ -15,7 +15,12 @@ from .config_file import (
     read_yaml,
     validate_config,
 )
-from .migration import migrate_ai_configs, migrate_full_text, migrate_reader_subscriptions, migrate_v1
+from .migration import (
+    migrate_ai_configs,
+    migrate_full_text,
+    migrate_reader_subscriptions,
+    migrate_v1,
+)
 from .store import Database
 
 _SCHEMA = """

@@ -10,7 +10,12 @@ import yaml
 from pydantic import ValidationError
 
 from .config import Config
-from .migration import migrate_ai_configs, migrate_full_text, migrate_reader_subscriptions, migrate_v1
+from .migration import (
+    migrate_ai_configs,
+    migrate_full_text,
+    migrate_reader_subscriptions,
+    migrate_v1,
+)
 
 
 class InvalidConfig(ValueError):
