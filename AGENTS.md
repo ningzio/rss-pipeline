@@ -78,7 +78,7 @@ gradients, glassmorphism or decorative AI styling.
 ## Deployment & verification lessons (learned the hard way)
 
 - The reader asset version string lives in many files at once (sw.js
-  CACHE_NAME, reader_page.html, manifest.webmanifest, CSS ,
+  CACHE_NAME, reader_page.html, manifest.webmanifest, CSS `@import ?v=`,
   admin assets, several tests). Bump by grepping the whole tree for the old
   string and replacing everywhere. Task branches often already carry their
   own bump — check the current string before running sed. Note:
