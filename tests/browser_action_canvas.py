@@ -170,6 +170,23 @@ def full_text_step():
     return ActionStep(type="full_text")
 
 
+def open_runs(page):
+    from playwright.sync_api import expect
+
+    page.get_by_role("button", name="运行记录", exact=True).click()
+    expect(page.locator(".settings-runs-page")).to_be_visible()
+    assert page.locator("#detail:visible input").count() == 0
+
+
+def switch_workflow(page, title):
+    # The run canvas now has its own route. Return through the aggregation list
+    # so switching also works on mobile, where the editor sidebar is hidden.
+    page.get_by_role("button", name="返回配置", exact=True).click()
+    page.locator(".settings-crumb a").click()
+    page.get_by_role("button", name=f"编辑聚合 {title}", exact=True).click()
+    open_runs(page)
+
+
 def check_browser(base, artifacts):
     from playwright.sync_api import expect, sync_playwright
 
@@ -179,17 +196,46 @@ def check_browser(base, artifacts):
         for width, height in ((1440, 1100), (390, 844)):
             page = browser.new_page(viewport={"width": width, "height": height})
             errors, detail_requests = [], []
+            logged_in = False
             page.on("pageerror", lambda error: errors.append(str(error)))
-            page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+
+            def console_error(message):
+                # The logged-out session probe deliberately returns HTTP 401.
+                # Keep all other console errors and every JS exception visible.
+                if message.type != "error":
+                    return
+                if (
+                    not logged_in
+                    and message.location.get("url") == base + "/reader/api/auth/session"
+                    and "401 (Unauthorized)" in message.text
+                ):
+                    return
+                errors.append(message.text)
+
+            page.on("console", console_error)
             page.on(
                 "request",
                 lambda request: (
                     detail_requests.append(request.url) if "/runs/" in request.url else None
                 ),
             )
-            page.goto(base + "/admin")
-            page.locator("#admin-token").fill("fixture-admin-token")
-            page.locator("#login").click()
+            legacy = page.request.get(base + "/admin", max_redirects=0)
+            assert legacy.status == 302
+            assert legacy.headers["location"] == "/reader/settings/aggregations"
+            page.goto(base + "/admin?workflow=tech")
+            expect(page).to_have_url(base + "/reader/settings/aggregations/tech")
+            expect(page.locator(".settings-auth-wall")).to_be_visible()
+            assert page.request.get(base + "/admin/api/config").status == 401
+            page.locator("#settings-token").fill("fixture-admin-token")
+            with page.expect_response(base + "/reader/api/auth/login") as login:
+                page.get_by_role("button", name="解锁设置", exact=True).click()
+            assert login.value.status == 200
+            expect(page.locator(".settings-frame")).to_be_visible()
+            logged_in = True
+            assert page.request.get(base + "/reader/api/auth/session").status == 200
+            assert page.evaluate("localStorage.getItem('rss-pipeline-admin-token')") is None
+            open_runs(page)
+            expect(page).to_have_url(base + "/reader/settings/aggregations/tech/runs")
             canvas = page.get_by_role("region", name="流程", exact=True)
             history = page.get_by_role("region", name="运行记录", exact=True)
             expect(canvas.locator(".canvas-node")).to_have_count(5)
@@ -201,7 +247,7 @@ def check_browser(base, artifacts):
             expect(canvas.locator(".canvas-node").nth(2)).to_contain_text("Chat / gpt-6.1-sol")
             assert not canvas.locator(".canvas-badges").count()
             assert canvas.locator("svg.canvas-connector").count() == 4
-            assert canvas.evaluate("el => el === document.querySelector('#detail > section')")
+            assert canvas.evaluate("el => el.parentElement.matches('.settings-runs-page')")
             first = canvas.locator(".canvas-node").nth(0)
             first.click()
             expect(canvas.locator(".canvas-details .run-item")).to_have_count(4)
@@ -210,17 +256,50 @@ def check_browser(base, artifacts):
                 "https://example.net/baseline.xml"
             )
             canvas.locator(".canvas-node").nth(2).click()
-            expect(page.locator(".action-card").nth(1)).to_have_class(
-                "panel action-card canvas-target"
-            )
-            expect(page.locator(".action-card").nth(1)).to_be_focused()
-            threshold = page.locator(
-                '[data-config-path="workflows.0.actions.0.params.threshold"] input'
-            )
+            expect(page).to_have_url(base + "/reader/settings/aggregations/tech")
+            dialog = page.locator(".settings-action-dialog[open]")
+            expect(dialog.get_by_role("combobox", name="动作类型")).to_have_value("ai_summary")
+            expect(dialog.get_by_role("combobox", name="动作模型")).to_have_value("gpt-6.1-sol")
+            dialog.get_by_role("button", name="取消", exact=True).click()
+            page.locator(".settings-action-row").first.get_by_role(
+                "button", name="编辑", exact=True
+            ).click()
+            threshold = dialog.get_by_role("spinbutton", name="丢弃阈值")
             threshold.fill("0.9")
+            dialog.get_by_role("button", name="保存动作", exact=True).click()
+            expect(dialog).to_have_count(0)
+            open_runs(page)
             expect(canvas.locator(".canvas-node").nth(1)).to_contain_text("丢弃阈值 0.9")
+            canvas.locator(".canvas-node").nth(1).click()
             threshold.fill("")
+            dialog.get_by_role("button", name="保存动作", exact=True).click()
+            expect(dialog).to_have_count(0)
+            # Current action ordering uses explicit controls in place of dragging.
+            page.get_by_role("button", name="上移 AI 摘要", exact=True).click()
+            expect(page.locator(".settings-action-row").first).to_contain_text("1. AI 摘要")
+            page.get_by_role("button", name="保存聚合", exact=True).click()
+            expect(page.locator(".settings-notice")).to_contain_text("已保存")
+            expect(page.get_by_role("button", name="保存聚合", exact=True)).to_be_disabled()
+            persisted = page.request.get(base + "/admin/api/config").json()
+            actions = next(w for w in persisted["workflows"] if w["id"] == "tech")["actions"]
+            assert [action["type"] for action in actions] == [
+                "ai_summary", "ai_filter", "ai_filter"
+            ]
+            assert "threshold" not in actions[1]["params"]
+            page.reload()
+            expect(page.get_by_role("textbox", name="聚合 ID")).to_have_value("tech")
+            expect(page.locator("#settings-token")).to_have_count(0)
+            expect(page.locator(".settings-action-row").first).to_contain_text("1. AI 摘要")
+            # Restore the fixture's action order for the recorded-run assertions
+            # and the next viewport, after proving the reordered save survived reload.
+            page.get_by_role("button", name="下移 AI 摘要", exact=True).click()
+            expect(page.locator(".settings-action-row").nth(1)).to_contain_text("2. AI 摘要")
+            page.get_by_role("button", name="保存聚合", exact=True).click()
+            expect(page.locator(".settings-notice")).to_contain_text("已保存")
+            expect(page.get_by_role("button", name="保存聚合", exact=True)).to_be_disabled()
+            open_runs(page)
             expect(canvas.locator(".canvas-node").nth(1)).to_contain_text("丢弃阈值 0.85")
+            assert canvas.locator("svg.canvas-connector").count() == 4
 
             mixed = history.locator('[data-run-id="canvas-mixed"]')
             mixed.locator("summary").click()
@@ -269,8 +348,10 @@ def check_browser(base, artifacts):
                 <= viewport_bounds["x"] + viewport_bounds["width"] + 1
             )
             assert len(detail_requests) == 1, "node clicks fetched detail again"
-            canvas.scroll_into_view_if_needed()
-            canvas.screenshot(path=str(artifacts / f"canvas-run-{width}.png"))
+            # Capture the actual viewport: a tall element screenshot is clipped
+            # by the settings page's independent scroller on narrow screens.
+            canvas.locator(".section-head").scroll_into_view_if_needed()
+            page.screenshot(path=str(artifacts / f"canvas-run-{width}.png"))
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert canvas.locator(".canvas-chain").evaluate(
                 "el => getComputedStyle(el).flexDirection"
@@ -295,8 +376,10 @@ def check_browser(base, artifacts):
             canvas.locator('[data-node-key="action:0:full_text"]').click()
             expect(details).to_contain_text("Historical item")
             expect(details.locator(".run-item")).to_have_count(1)
+            total_runs = page.request.get(base + "/admin/api/workflows/tech/runs").json()["total"]
+            assert 20 < total_runs < 40
             history.get_by_role("button", name="下一页", exact=True).click()
-            expect(history.locator(".run-row")).to_have_count(5)
+            expect(history.locator(".run-row")).to_have_count(total_runs - 20)
             history.get_by_role("button", name="上一页", exact=True).click()
             expect(history.locator(".run-row")).to_have_count(20)
             history.get_by_role("button", name="刷新记录", exact=True).click()
@@ -334,7 +417,7 @@ def check_browser(base, artifacts):
             expect(history).to_have_attribute("aria-busy", "false")
             history.locator('[data-run-id="canvas-mixed"] summary').click()
             expect(canvas).to_contain_text("读取中")
-            page.locator("#entity-list .button-list").filter(has_text="零动作测试").click()
+            switch_workflow(page, "零动作测试")
             page.evaluate("window.canvasHeld.shift()()")
             expect(canvas.locator(".canvas-node")).to_have_count(2)
             expect(canvas).to_contain_text("结构模式")
@@ -348,7 +431,7 @@ def check_browser(base, artifacts):
             expect(canvas.locator(".canvas-node").nth(1)).to_contain_text("发布 0")
             expect(details).to_contain_text("本轮此节点没有记录")
 
-            page.locator("#entity-list .button-list").filter(has_text="大量明细测试").click()
+            switch_workflow(page, "大量明细测试")
             history.locator('[data-run-id="canvas-large"] summary').click()
             expect(canvas.locator(".canvas-node").nth(1)).to_contain_text("执行 55")
             canvas.locator(".canvas-node").nth(1).click()
@@ -364,7 +447,7 @@ def check_browser(base, artifacts):
             details.get_by_role("button", name="显示更多", exact=True).click()
             expect(details.locator(".run-item")).to_have_count(55)
 
-            page.locator("#entity-list .button-list").filter(has_text="长链多来源测试").click()
+            switch_workflow(page, "长链多来源测试")
             expect(canvas.locator(".canvas-node")).to_have_count(14)
             expect(canvas.locator(".canvas-node").first).to_contain_text("60 个来源")
             canvas.locator(".canvas-node").first.click()
@@ -379,8 +462,8 @@ def check_browser(base, artifacts):
             viewport = canvas.locator(".canvas-viewport")
             assert viewport.evaluate("el => el.scrollWidth > el.clientWidth") == (width == 1440)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-            canvas.scroll_into_view_if_needed()
-            viewport.screenshot(path=str(artifacts / f"canvas-long-{width}.png"))
+            canvas.locator(".section-head").scroll_into_view_if_needed()
+            page.screenshot(path=str(artifacts / f"canvas-long-{width}.png"))
             # Simulate a rejected request without a network/console error, then
             # exercise the existing history retry control and its shared promise.
             page.evaluate("""() => {
@@ -404,6 +487,10 @@ def check_browser(base, artifacts):
             results.append(
                 {
                     "viewport": [width, height],
+                    "settings_session_login_and_reuse": "passed",
+                    "legacy_admin_redirect": "passed",
+                    "action_edit_reorder_save": "passed",
+                    "canvas_connectors": "passed",
                     "badges": badges,
                     "node_details": "passed",
                     "cached_reselection": "passed",
