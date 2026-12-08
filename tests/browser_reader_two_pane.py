@@ -661,6 +661,10 @@ def check_article_sharing(browser, base, artifacts):
         route, "javascript:alert(1)",
     ))
     share_page.reload()
+    # Reload returns before asynchronous feeds restore the current article.
+    # The previous-item shortcut needs that restored selection to exist.
+    expect(share_page.locator("#refresh")).to_be_enabled()
+    expect(share_page.locator("#reader-layer")).to_be_visible()
     share_page.keyboard.press("k")
     expect(share_page.locator("#share-article")).to_be_disabled()
     expect(share_page.locator("#original-link")).to_have_attribute("aria-disabled", "true")
