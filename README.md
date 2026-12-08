@@ -29,7 +29,7 @@ docker compose logs -f rss-pipeline
 
 容器经宿主机的 `127.0.0.1:8089` 提供服务。把 HTTPS 反向代理上的 `/feeds/` 指向这个端口，再把 `https://rss.example.com/feeds/tech-news-cn.xml?token=你的令牌` 加入 Folo。订阅 URL 相当于访问凭据，反向代理日志也应避免存其查询参数。`/healthz` 可检查进程是否响应。
 
-改生效的 YAML 后执行 `docker compose restart rss-pipeline`。改 `.env` 后执行 `docker compose up -d --force-recreate`。状态集中保存在 `rss-data` 卷的 `_pipeline.sqlite3`。在线备份时使用 SQLite 的备份接口，或停容器后备份整个卷。旧版每个 workflow 单独的数据库文件会留在卷中，新版会初始化自己的共享数据库。
+首次启动会将 YAML 配置导入 `rss-data` 卷内的 `_pipeline.sqlite3`；之后通过管理页修改配置，原 YAML 保留为冷备，修改它或重启都不会覆盖 DB 配置。改 `.env` 后执行 `docker compose up -d --force-recreate`。工作流、来源、AI 提供商和内容共用这个数据库；密钥仍在 `secrets.json` 或环境变量中。在线备份时使用 SQLite 的备份接口，或停容器后备份整个卷。旧版每个 workflow 单独的数据库文件会留在卷中，新版会初始化自己的共享数据库。
 
 如果构建环境经受管代理访问 PyPI，可用 BuildKit 的 `pip_ca` secret 传入该环境的 CA 证书。证书只用于构建时的 pip 请求。
 
@@ -39,26 +39,43 @@ docker build --secret id=pip_ca,src=/etc/ssl/certs/ca-certificates.crt -t rss-pi
 
 ## Web UI
 
-在 `.env` 设置独立的 `RSS_PIPELINE_ADMIN_TOKEN`，可用 `openssl rand -hex 32` 生成。首次设置令牌后执行 `docker compose up -d --build`，访问本机的 `http://127.0.0.1:8089/admin` 并用该令牌解锁。经反向代理访问时，为 `/admin` 及其子路径启用 HTTPS 并转发 `Authorization` 请求头。
+在 `.env` 设置独立的 `RSS_PIPELINE_ADMIN_TOKEN`，可用 `openssl rand -hex 32` 生成。首次设置令牌后执行 `docker compose up -d --build`。通过 HTTPS 打开 `/reader`，桌面 rail 底部或手机右上齿轮进入设置。输入一次令牌换取 30 天绝对有效的 HttpOnly / Secure / SameSite 登录 cookie；阅读和公开 RSS 不需要登录。到期后进入设置才要求重新输入，不中断阅读。连续输错会限速并按 `Retry-After` 提示重试。反向代理须保留 `--proxy-headers`；cookie 写请求校验同源 Origin。脚本客户端可继续使用 Bearer 管理令牌。
 
-管理页按领域分为四个页签。
+设置采用三个竖排分类，手机先进入全屏设置目录。
 
-- **工作流**用于编辑轮询间隔、来源和订阅输出。
-- **动作链**先选工作流，再添加、排序和配置该工作流的动作。AI 动作依次选择提供商和该提供商目录中的模型。
-- **AI 配置**管理提供商注册表。内置目录包含 OpenAI、Anthropic、Google Gemini、DeepSeek、Kimi、OpenRouter、xAI、Mistral、Amazon Bedrock；自定义提供商支持 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 和 Gemini API。可拉取模型后搜索、勾选，或手动填写模型 ID 和显示名称。删除有引用的提供商或模型前，需先修改动作引用。
-- **高级**提供脱敏的 YAML 编辑。保留 URL 原位置的脱敏占位符时，服务端会回填现有值。保存时会重新序列化 YAML。
+- **订阅**粘贴 RSS/Atom 地址、自动读取可改标题、选择文章/社媒/图片/视频/通知。直订使用单源零动作聚合，立即首次抓取，再由本站输出标准 RSS；列表支持编辑、暂停/恢复、复制本站地址和删除。准备中等待首次成功抓取；暂停保留已有内容；聚合删除后关联订阅保留为失效。删除聚合产出的订阅不删除聚合。暂停聚合产出的订阅只暂停阅读侧更新，聚合页启停控制公开输出的生产。
+- **聚合**保留多源、间隔、保留条数、动作链、公开输出、完整运行记录与高级 YAML。每条聚合指定一个 view，保存同步其订阅；已发布 ID 和 `/feeds/<id>.xml` 保持稳定。来源与动作弹窗先改草稿，保存聚合后生效。来源全文支持自动/开/关；自动比较 RSS 与原文样本，无法判断时不伪造成功，仍须在链中显式添加 `full_text`。运行记录独立成页，返回配置保留草稿与滚动。
+- **密钥**管理 LiteLLM 提供商注册表和模型目录。内置及自定义提供商、四类协议、模型拉取/手动添加、引用保护沿用现有能力。密钥只写不读，空白表示不变，保存后输入清空。
+
+旧 `/admin` 暂以 302 跳转 `/reader/settings/aggregations`，`?workflow=<id>` 可映射详情；原管理 API 继续受认证保护。设置的校验、保存、模型获取、规则优化与密钥接口均拒绝匿名写入。配置保存保留 ETag / If-Match（兼容弱 ETag），冲突须重读后处理。
+
+订阅、聚合 view 与提供商共享 T-69 的 ConfigDB 配置服务及 revision/ETag。已有 DB 首次升级前自动保存 `0600` 的 `*.pre-reader-config.bak`（含已提交 WAL），在事务内补充 view、来源全文模式和关联订阅；重复加载不重复升级或复活已删订阅。已导入 DB 的部署不会重读 YAML；显式 file-backend 回滚路径仍保留 `.<hash>.reader.bak`。已知六条聚合保留原 ID 与 URL；软件更新中的博客拆分由 Wally 部署时依据真实配置执行，本程序不会猜测地址、搬移或删除历史。软件更新拆分时保留原博客来源元数据并停用抓取，在新聚合中启用相同来源，维持旧条目标题及来源输出。配置保存后热应用，生产迁移与部署不由本任务自动执行。
 
 新建 AI 筛选动作会预填通用中文规则，可编辑或「恢复默认」；「AI 优化」使用已保存的对话模型整理原意与结构，预览后点击「采用」写入草稿，再保存配置生效（专用决策模型不参与优化）。接口 `POST /admin/api/ai/optimize-prompt` 接受 `{provider, model, text}`，返回 `{text}`，需要管理令牌，失败或超时返回明确错误。
 
 可从 AI 配置页填写或替换密钥，密码框只写不回显，留空不修改。密钥通过 `/admin/api/secrets` 写入持久卷的 `secrets.json`，文件权限为 `0600`；配置文件只存连接信息和模型目录。密钥名由提供商 ID 大写并把 `-` 换成 `_` 后加 `_API_KEY`，例如 `cpa-main` 对应 `CPA_MAIN_API_KEY`。运行时依次检查派生名、迁移保留的原引用名、内置目录环境变量名；每个名字先读密钥库，再读环境变量。绿点表示存在可用密钥，红点表示未配置。保存表单时先暂存提供商密钥，配置保存成功后一起热应用，避免新动作先于密钥生效。从管理页保存配置或密钥后立即热应用，无需重启容器；未变更的工作流继续运行并保留缓存输出。热应用失败时保留旧活动配置，页面提示重启后生效，保存响应包含 `applied: false` 和 `apply_error`。
 
-Compose 首次从页面保存后，以 `rss-data` 卷内的 `/app/data/config.yaml` 为准。直接运行 FastAPI 时，编辑器默认写入 `RSS_PIPELINE_CONFIG` 指定的文件，目录需要对服务进程可写。
+### 配置存储、导出与回退
+
+默认配置后端为 SQLite。首次启动配置表为空时，优先导入 `RSS_PIPELINE_EDITABLE_CONFIG` 指定的现有文件，否则读取 `RSS_PIPELINE_CONFIG`（默认 `config.yaml`）。导入前在可写的数据目录保存原始 YAML 的 `config.yaml.<摘要>.pre-config-db.bak`（0600），首次增加配置表前通过 SQLite backup API 保存 `_pipeline.sqlite3.pre-config-db.bak`（0600，包含已提交 WAL）。原 YAML 不改写；配置行与初始化版本在一个事务内提交，失败不留下部分配置，后续启动可重试。初始化后的数据库成为配置事实源，即使原 YAML 缺失或变化也不重导。
+
+配置表为 `config_workflows`、`config_sources`、`config_ai_providers`，`config_state` 保存全局版本。来源的 `view` 保留五种视图，`full_text: true/false` 分别存为 `on/off`；表结构预留 `auto`，当前版本不启用此模式。工作流和来源支持 `enabled`（默认 `true`）；停用工作流撤销轮询和 feed，停用来源停止后续抓取，保留缓存。每轮轮询先检查 DB 版本，另每秒检查一次以发现新增、启用的工作流；无需文件监听。保存使用 SQLite 写事务和版本校验，未改变的配置保持版本，过期版本仍返回 412；入口继续归一化 Cloudflare 的 `W/` 弱 ETag。
+
+管理页「高级」及 `GET /admin/api/config/yaml` 保持现有脱敏编辑语义。完整备份/排障使用离线可用的导出命令（只读 DB，不启动 worker、不执行迁移），输出原子写入权限 0600 的 YAML，保留源地址和密钥引用名：
+
+```sh
+python -m rss_pipeline.export_config \
+  --database /app/data/_pipeline.sqlite3 \
+  --output /app/data/config-export.yaml
+```
+
+迁移失败可停止 worker，设置 `RSS_PIPELINE_CONFIG_BACKEND=file` 后使用原 YAML 回到文件模式；该模式保留原有管理接口和热应用。若需要回退已修改的 DB 配置，先导出，再将 `RSS_PIPELINE_CONFIG` 和 `RSS_PIPELINE_EDITABLE_CONFIG` 都指向导出副本。默认值 `db` 恢复数据库模式；文件模式期间的修改不会自动覆盖已经初始化的 DB。数据库不可读时默认启动失败，不自动使用可能过期的冷备。
 
 ### 旧 AI 配置迁移
 
-启动或热加载时，旧 `ai.configs` 自动转换为 `ai.providers`：`openai-compatible` 转为 `custom` + `openai-chat`，旧 `model` 进入单条模型目录；`gemini-decisions` 转为内置 Google，模型为 `gemini-decision-1`。动作改为引用 `{provider, model}`，筛选规则和阈值不变，原字段删除。
+首次导入时，旧 `ai.configs` 在内存中转换为 `ai.providers` 后写入 DB：`openai-compatible` 转为 `custom` + `openai-chat`，旧 `model` 进入单条模型目录；`gemini-decisions` 转为内置 Google，模型为 `gemini-decision-1`。动作改为引用 `{provider, model}`，筛选规则和阈值不变，原字段删除。
 
-迁移前在生效配置旁备份原始字节为 `config.yaml.<摘要>.ai-configs.bak`，权限为 `0600`。更早的 v1 配置会直接迁移到提供商结构，备份后缀仍为 `.v1.bak`。迁移用 `legacy_api_key_env` 保留旧密钥引用作为回退，不复制密钥明文到配置；特殊旧 ID 会规范化，并用 `legacy_id` 保留队列查找所需的原 ID。已有 SQLite 队列中的旧引用和 v1 模型参数继续解析。重复加载不会再次迁移或生成多份备份。
+更早的 v1 配置也直接导入提供商结构，原文件及其 `.pre-config-db.bak` 保持原始字节。迁移用 `legacy_api_key_env` 保留旧密钥引用作为回退，不复制密钥明文到配置；特殊旧 ID 会规范化，并用 `legacy_id` 保留队列查找所需的原 ID。已有 SQLite 队列中的旧引用和 v1 模型参数继续解析。重复启动不会再次迁移或生成多份备份。显式文件模式沿用旧的 `.ai-configs.bak` / `.v1.bak` 备份后改写文件的迁移方式。
 
 模型目录接口为 `POST /admin/api/ai/models`，需要管理令牌。可提交 `{provider_id: "google"}`，或提供商草稿字段 `source/builtin_id/api_base/protocol` 和可选 `api_key`。本次传入的密钥仅用于拉取，不落盘。接口返回 `[{id, name}]`，支持 OpenAI 兼容、Gemini、Anthropic 目录和分页；15 秒超时或远端错误会返回明确提示。Bedrock 目录暂不自动拉取，可手动添加模型。内置目录没有硬编码默认模型，因此不显示「恢复默认模型」。
 
@@ -67,7 +84,9 @@ Compose 首次从页面保存后，以 `rss-data` 卷内的 `/app/data/config.ya
 - 每个源第一次成功读取时，现有条目以原始内容发布。之后的新条目才经过 action。手动调整 action 的参数会应用于之后入队的条目。
 - 输出条目只要有已知来源，就带 RSS 2.0 `<source url="源 feed 地址">显示名</source>`；来源可配置可选的 `label`（管理页「显示名」），显示名依次取 `label`、最近抓取到的 feed 标题、来源 `id`（未设置时用自动生成的 key）。工作流 `source_title_prefix: true`（「RSS 输出 → 标题标注来源」，默认 `false`）还会把标题显示为 `[显示名] 原标题`。这两项在输出时生效，保存后无需重新处理已有条目，AI 仍看到未加前缀的标题。源标题随正常抓取缓存，不额外请求；旧数据库自动备份为权限 `0600` 的 `.pre-source-labels.bak` 后迁移，历史条目在正常重抓命中原 GUID 时补齐来源，无法确定来源的条目暂不标注。
 - `ai_filter` 经 LiteLLM 的进程内 Decisions SDK 调用决策模型（包括 `gemini/gemini-decision-1`），不使用普通对话模拟判定。它按标题、来源和正文片段判断是否应该跳过。达到阈值才丢弃，调用失败时继续处理。SQLite 的 `action_runs` 保存判定分数、规则哈希和实际结果。
-- `full_text` 只对设置了 `full_text: true` 的源生效。提取不到足够正文时保留 RSS 内容。
+- 来源的 `full_text` 使用字符串模式：`auto`（新源默认）、`on`（人工开启）、`off`（人工关闭）。仅含 `full_text` 动作的工作流会采样抓取：首次运行及每 7 天取最近最多 3 条，对比 feed 与提取正文的去标签纯文本长度；比例中位数达到 85% 则自动关闭，否则自动开启。无有效样本时保留上次结论（首次保持关闭），1 小时后重试；人工模式不采样。管理页和运行记录显示结论、比例、样本数及时间。首次成功抓取仍原样发布历史条目，后续新条目才执行动作。
+- 比较使用归一化纯文本：忽略与条目标题完全相同的独立标题块及独立 URL 引用行，避免「正文相同、页面仅多出来源网址」误判为摘要；普通内文网址仍计数，引用链接仍保留在正文 HTML。状态同时记录原始和归一化长度，供核查。
+- 旧配置加载时会先备份（0600）再幂等迁移：`full_text: true` → `auto`，`false` 或省略 `full_text` → `off`（保留旧默认关闭语义）；新源默认仍为 `auto`。`on/off` 始终覆盖自动结论。提取向 precision 倾斜并清除元信息、分享及栏目家具；正文不足 100 字符、不比 feed 长或超过 `max(1000, feed纯文本长度) × 12` 时保留 feed，并在动作 metadata 记录原因。1000 字符基数允许标题型摘要取得常见长文，12 倍上限拦截极端膨胀。
 - `ai_summary` 经 LiteLLM `acompletion` 生成纯文本摘要，追加到独立的 `artifacts` 通道（`kind=summary, position=lead, format=text`），不改正文；选择 OpenAI Responses 协议时使用 `aresponses` 提取文本。短正文仅要求一句摘要，纯署名、链接等非正文元数据不生成摘要；与正文完全相同的摘要也不重复追加。模型调用失败时沿用该动作之前的内容。
 - `ai_translate` 翻译动作链当前位置的标题与正文（正文为空时使用源条目摘要），通过与 `ai_summary` 相同的 LiteLLM 通路调用提供商。`ai_config: {provider, model}` 引用提供商目录，在管理页使用同款联动下拉；`params.target_language` 为目标语言，默认 `简体中文`。`params.mode` 默认为 `replace`，替换标题和正文；`bilingual` 同样替换标题，保留原文，译文追加为 `kind=translation, position=lead, format=html` 的 artifact，渲染时位于原文之前。HTML 结构、链接、图片与代码保持，代码不译；专有名词与技术术语要求一致。即使源语言与目标语言相同也照常调用，不做语言检测。
 - 动作默认只读取当前正文，源条目摘要仅作正文为空时的回退。`ai_filter` 的摘录有意排除 artifacts；摘要和翻译输入也不包含先前的附加产物。输出时统一按「lead artifacts → 正文 → trail artifacts」组装 HTML，各组内保持动作链顺序，块间用 `<hr>` 分隔。渲染层通过 `ARTIFACT_LABELS` 映射添加标签：`summary` 为「AI 摘要」，`translation` 为「AI 翻译」，均使用 `<p><strong>标签</strong></p>`；新增 kind 只需扩展映射，未知 kind 不加标签。纯文本产物转义一次，HTML 产物保留结构。包含 artifacts 的条目在 RSS `description` 与 `content:encoded` 中输出相同的完整结果。没有 artifacts 的存量条目保持原有输出，包括已拼入正文的单个旧摘要块。可确认的早期双语重复摘要按下述规则迁移。
@@ -117,9 +136,12 @@ sources:
 存量使用离线命令回填。先保存确认过的源偏移，再**停止 worker**（避免进行中的动作把旧条目快照写回），使用同一版本代码和生效配置预览：
 
 ```sh
+python -m rss_pipeline.export_config \
+  --database /app/data/_pipeline.sqlite3 \
+  --output /app/data/config-export.yaml
 python -m rss_pipeline.backfill_dates \
   --database /app/data/_pipeline.sqlite3 \
-  --config /app/data/config.yaml \
+  --config /app/data/config-export.yaml \
   --workflow articles-zh --source infoq-zh
 ```
 
@@ -145,9 +167,9 @@ uv run uvicorn rss_pipeline.app:app --port 8089 --workers 1 --no-access-log
 
 ### 运行记录
 
-工作流页底部的「运行记录」显示每轮时间、新增/过滤/动作失败数和状态，点击一轮可查看条目标题、链接、动作步骤、筛选分数/阈值及失败摘要。刷新按钮获取最新状态，列表每页 20 轮。首次成功抓取仍直接发布已有条目；这些新入库条目计入新增数，但没有动作执行记录。
+聚合详情顶部的「运行记录」进入独立页面，显示每轮时间、新增/过滤/动作失败数和状态，点击一轮可查看条目标题、链接、动作步骤、筛选分数/阈值及失败摘要。刷新按钮获取最新状态，列表每页 20 轮。首次成功抓取仍直接发布已有条目；这些新入库条目计入新增数，但没有动作执行记录。
 
-工作流详情顶部的「流程」将来源、处理动作和 RSS 输出显示为节点链；桌面超宽时横向滚动，手机纵向排列。默认结构模式显示当前参数，点击动作可定位编辑卡。展开一轮运行记录后，画布叠加本轮执行计数；点击节点查看来源结果或逐条明细，每次先显示 50 条，可「显示更多」。「退出」回到结构模式，运行记录仍保留展开状态。参数来自当前配置；已移除或替换的历史动作会单独标记。本轮发布数按条目记录中的已发布状态统计，包含首次抓取直接发布、动作失败后继续处理并发布的条目，不是 RSS 当前保留总数。
+聚合详情顶部的「流程」将来源、处理动作和 RSS 输出显示为配置概览，运行记录独立页面的画布将它们显示为节点链；桌面超宽时横向滚动，手机纵向排列。默认结构模式显示当前参数，点击动作可定位编辑卡。展开一轮运行记录后，画布叠加本轮执行计数；点击节点查看来源结果或逐条明细，每次先显示 50 条，可「显示更多」。「退出」回到结构模式，运行记录仍保留展开状态。参数来自当前配置；已移除或替换的历史动作会单独标记。本轮发布数按条目记录中的已发布状态统计，包含首次抓取直接发布、动作失败后继续处理并发布的条目，不是 RSS 当前保留总数。
 
 每轮 UUID `run_id` 在抓取前生成并写入 `runs`，动作审计通过 `action_runs.run_id` 关联，条目快照存入 `run_entries`。`scheduled_at` / `started_at` / `finished_at` / `created_at` 均为 UTC Unix 秒数。`running` 表示进行中（异常退出也可能留下此状态），`ok` 表示成功，`partial` 表示部分来源或动作失败，`error` 表示所有来源失败或轮询发生致命错误。动作失败保持原有放行策略，异常摘要不包含可能携带密钥的原始错误消息。
 

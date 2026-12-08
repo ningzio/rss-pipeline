@@ -1,16 +1,19 @@
-const CACHE_NAME = "rss-reader-shell-20261207.10";
+const CACHE_NAME = "rss-reader-shell-20261208.1";
 const SHELL = [
   "/reader",
   "/reader/",
   "/reader/manifest.webmanifest",
-  "/reader/manifest.webmanifest?v=20261207.10",
-  "/reader/assets/reader.css?v=20261207.10",
-  "/reader/assets/fonts.css?v=20261207.10",
-  "/reader/assets/reader.js?v=20261207.10",
-  "/reader/assets/icon.svg?v=20261207.10",
-  "/reader/assets/icon-180.png?v=20261207.10",
-  "/reader/assets/fonts/song-common.woff2?v=20261207.10",
-  "/reader/assets/fonts/literata-latin.woff2?v=20261207.10",
+  "/reader/manifest.webmanifest?v=20261208.1",
+  "/reader/assets/reader.css?v=20261208.1",
+  "/reader/assets/fonts.css?v=20261208.1",
+  "/reader/assets/reader.js?v=20261208.1",
+  "/reader/assets/reader-chrome.js?v=20261208.1",
+  "/reader/assets/reader-routes.js?v=20261208.1",
+  "/reader/assets/reader-social.js?v=20261208.1",
+  "/reader/assets/icon.svg?v=20261208.1",
+  "/reader/assets/icon-180.png?v=20261208.1",
+  "/reader/assets/fonts/song-common.woff2?v=20261208.1",
+  "/reader/assets/fonts/literata-latin.woff2?v=20261208.1",
 ];
 
 self.addEventListener("install", (event) => {
@@ -30,19 +33,20 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/reader/api/") || url.pathname.startsWith("/feeds/")) return;
-  if (url.pathname !== "/reader" && url.pathname !== "/reader/" && !url.pathname.startsWith("/reader/assets/")) return;
+  const documentPath = url.pathname === "/reader" || url.pathname === "/reader/" || url.pathname.startsWith("/reader/feeds/");
+  if (!documentPath && !url.pathname.startsWith("/reader/assets/")) return;
 
   event.respondWith(
     caches.open(CACHE_NAME).then(async (cache) => {
-      if (url.pathname === "/reader" || url.pathname === "/reader/") {
+      if (documentPath) {
         // Revalidate the document on navigation so a returning installed reader
         // sees new asset versions. Keep the last shell for offline startup.
         try {
           const response = await fetch(request);
-          if (response.ok) await cache.put(url.pathname, response.clone());
+          if (response.ok) await cache.put("/reader", response.clone());
           return response;
         } catch {
-          const cached = await cache.match(url.pathname);
+          const cached = await cache.match("/reader");
           if (cached) return cached;
           throw new Error("Reader shell unavailable");
         }

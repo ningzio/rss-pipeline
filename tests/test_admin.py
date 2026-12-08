@@ -13,8 +13,8 @@ from test_pipeline import TECH, SourceResponses, UnusedAI, rss
 from rss_pipeline.actions import Action, registry
 from rss_pipeline.admin import schema_data
 from rss_pipeline.app import create_app
-from rss_pipeline.config import SourceConfig, StrictModel
-from rss_pipeline.config_file import dump_yaml, parse_config, read_yaml
+from rss_pipeline.config import SourceConfig, StrictModel, public_source_id
+from rss_pipeline.config_file import dump_yaml, read_yaml
 from rss_pipeline.config_secrets import REDACTED, SecretStore
 from rss_pipeline.items import parse_feed
 from rss_pipeline.network import FetchResponse
@@ -43,6 +43,13 @@ workflows:
       - type: ai_summary
         ai_config: {provider: cpa-main, model: gpt-6.1-sol}
         params: {}
+subscriptions:
+  - id: tech
+    workflow_id: tech
+    title: Original feed title
+    view: article
+    enabled: true
+    kind: aggregation
 """
 
 
@@ -88,6 +95,36 @@ def test_source_publication_offset_saves_and_hot_applies(config_files):
         saved, _ = read_model(client)
         assert saved["workflows"][0]["sources"][0]["pubdate_offset_hours"] == -8
         assert client.app.state.workflows["tech"].sources[0].pubdate_offset_hours == -8
+
+
+def test_source_view_saves_and_hot_applies_without_changing_cached_identity(config_files):
+    with admin_client(config_files) as client:
+        poller = client.app.state.pollers["tech"]
+        source = poller.workflow.sources[0]
+        poller.store.ingest(
+            source.key, parse_feed(rss(("cached", "Original")), source, TECH), {}, [],
+            feed_title="Upstream",
+        )
+        path = "/feeds/tech.xml?token=feed-test-token"
+        before = client.get(path)
+        before_item = ET.fromstring(before.content).find("channel/item")
+        model, etag = read_model(client)
+        model["workflows"][0]["sources"][0]["view"] = "social"
+        saved = client.put(CONFIG_URL, json=model, headers={**AUTH, "If-Match": "W/" + etag})
+        assert saved.json()["applied"] is True
+        assert saved.json()["restart_required"] is False
+        assert client.app.state.pollers["tech"].store is poller.store
+        after = client.get(path, headers={"If-None-Match": before.headers["etag"]})
+        assert after.status_code == 200
+        after_item = ET.fromstring(after.content).find("channel/item")
+        assert after_item.findtext("guid") == before_item.findtext("guid")
+        assert after_item.find("source").attrib["id"] == before_item.find("source").attrib["id"]
+        assert after_item.find("source").attrib["view"] == "social"
+        directory = client.get("/reader/api/feeds").json()[0]["sources"][0]
+        assert directory["view"] == "social"
+        assert directory["id"] == after_item.find("source").attrib["id"]
+        persisted, _ = read_model(client)
+        assert persisted["workflows"][0]["sources"][0]["view"] == "social"
 
 
 def test_admin_config_requires_an_independent_token(config_files, monkeypatch):
@@ -154,7 +191,8 @@ def test_edit_keeps_action_reference_and_applies_without_restart(config_files, a
         assert reply.json()["restart_required"] is False
         assert read_model(client)[0]["workflows"][0]["actions"] == original_actions
         assert seed.read_text() == CONFIG
-        saved = parse_config(destination.read_text())
+        assert not destination.exists()
+        saved = client.app.state.config_store.load()[1]
         assert saved.ai.providers[0].models[-1].id == "new-model"
         feed = client.get("/feeds/tech.xml?token=feed-test-token")
         assert ET.fromstring(feed.content).findtext("channel/title") == "Updated feed title"
@@ -163,6 +201,58 @@ def test_edit_keeps_action_reference_and_applies_without_restart(config_files, a
     with admin_client(config_files) as restarted:
         assert restarted.get(CONFIG_URL, headers=AUTH).json()["restart_required"] is False
         assert "Updated feed title" in restarted.get("/feeds/tech.xml?token=feed-test-token").text
+
+
+@pytest.mark.parametrize("as_yaml", [False, True])
+@pytest.mark.parametrize("new_workflow", [False, True])
+def test_new_source_defaults_to_auto_without_migration_or_stale_etag(
+    config_files, as_yaml, new_workflow,
+):
+    _, destination = config_files
+    source = {"id": "new-source", "url": "https://example.org/brand-new.xml"}
+    fetcher = SourceResponses(**{url: [(304, {}, b"")] * 3 for url in (TECH, source["url"])})
+    endpoint = YAML_URL if as_yaml else CONFIG_URL
+    with admin_client(config_files, fetcher=fetcher) as client:
+        model, etag = read_model(client)
+        backups = set(destination.parent.glob("*.bak"))
+        assert model["workflows"][0]["sources"][0]["full_text"] == "off"
+        if new_workflow:
+            model["workflows"].append({
+                "id": "new-workflow", "interval": "30m", "sources": [source], "actions": [],
+            })
+        else:
+            model["workflows"][0]["sources"].append(source)
+        workflow_id = model["workflows"][-1]["id"]
+        saved = client.put(
+            endpoint, headers={**AUTH, "If-Match": etag},
+            **({"content": dump_yaml(model)} if as_yaml else {"json": model}),
+        )
+        assert saved.status_code == 200
+        assert saved.json()["applied"] is True
+        persisted = read_yaml(client.app.state.config_store.load()[0].text)
+        assert persisted["workflows"][-1]["sources"][-1]["full_text"] == "auto"
+        assert client.app.state.pollers[workflow_id].workflow.sources[-1].full_text == "auto"
+        sources = client.get(f"/admin/api/workflows/{workflow_id}/sources", headers=AUTH)
+        assert sources.json()["sources"][-1]["full_text"] == "auto"
+        assert saved.json()["restart_required"] is False
+        assert set(destination.parent.glob("*.bak")) == backups
+        reloaded, current_etag = read_model(client)
+        assert reloaded["workflows"][-1]["sources"][-1]["full_text"] == "auto"
+        assert current_etag == saved.headers["etag"]
+        assert reloaded["workflows"][0]["sources"][0]["full_text"] == "off"
+
+        # A real second edit must accept the revision returned by the first save.
+        reloaded["workflows"][-1]["title"] = "Saved a second time"
+        second = client.put(
+            endpoint, headers={**AUTH, "If-Match": saved.headers["etag"]},
+            **({"content": dump_yaml(reloaded)} if as_yaml else {"json": reloaded}),
+        )
+        assert second.status_code == 200
+        assert second.json()["applied"] is True
+        assert second.json()["restart_required"] is False
+        assert read_model(client)[1] == second.headers["etag"]
+        assert client.app.state.workflows[workflow_id].title == "Saved a second time"
+        assert set(destination.parent.glob("*.bak")) == backups
 
 
 @pytest.mark.parametrize(
@@ -195,11 +285,13 @@ def test_structured_edit_accepts_base_urls_used_by_runtime(config_files, base_ur
 def test_invalid_yaml_reports_issue_without_writing(config_files, invalid):
     with admin_client(config_files) as client:
         _, etag = read_model(client)
+        # Startup materializes legacy full_text defaults before any save request.
+        original = client.app.state.config_store.load()[0].text
         assert client.post(YAML_URL + "/validate", content=invalid, headers=AUTH).status_code == 422
         reply = client.put(YAML_URL, content=invalid, headers={**AUTH, "If-Match": etag})
         assert reply.status_code == 422
         assert client.get(YAML_URL, headers=AUTH).headers["etag"] == etag
-    assert not config_files[1].exists()
+        assert client.app.state.config_store.load()[0].text == original
 
 
 def test_etag_protects_both_yaml_and_structured_saves(config_files):
@@ -281,11 +373,13 @@ def test_admin_views_mask_secrets_and_restore_urls_in_both_edit_modes(config_fil
             YAML_URL, content=yaml_draft, headers={**AUTH, "If-Match": yaml_view.headers["etag"]}
         )
         assert after.status_code == 200
-        result = read_yaml(destination.read_text())
+        exported = client.app.state.config_store.export_yaml()
+        result = read_yaml(exported)
         assert result["workflows"][0]["sources"][0]["url"] == original_url
         assert result["workflows"][0]["title"] == "env-gemini-fixture"
-        assert REDACTED not in destination.read_text()
-        assert "%5BREDACTED%5D" not in destination.read_text()
+        assert REDACTED not in exported
+        assert "%5BREDACTED%5D" not in exported
+        assert not destination.exists()
 
 
 def test_key_rotation_is_write_only_private_and_applies_immediately(config_files):
@@ -353,7 +447,9 @@ def test_add_and_remove_workflows_preserves_unchanged_polling_and_cached_output(
         added_task = state.tasks["added"]
         model, etag = read_model(client)
         model["workflows"] = [added]
-        removed = client.put(CONFIG_URL, json=model, headers={**AUTH, "If-Match": etag})
+        removed = client.put(CONFIG_URL, json=model, headers={
+            **AUTH, "If-Match": etag, "X-Confirm-Subscriptions": "tech",
+        })
         assert removed.json()["applied"] is True
         assert client.get("/feeds/tech.xml?token=feed-test-token").status_code == 404
         assert original_task.cancelled()
@@ -392,7 +488,10 @@ def test_source_labels_and_prefix_hot_apply_to_cached_feed(config_files):
         item = ET.fromstring(prefixed.content).find("channel/item")
         assert item.findtext("title") == "[Editor & Tools] Original title"
         assert item.findtext("source") == "Editor & Tools"
-        assert item.find("source").attrib == {"url": TECH}
+        assert item.find("source").attrib == {
+            "url": TECH, "view": "article",
+            "id": public_source_id("tech", client.app.state.workflows["tech"].sources[0].key),
+        }
 
         model, etag = read_model(client)
         assert model["workflows"][0]["sources"][0]["label"] == "Editor & Tools"
@@ -456,7 +555,7 @@ def test_failed_apply_keeps_active_config_and_can_be_retried(config_files, monke
             assert state.active_config_etag == original_etag
             assert not state.tasks["tech"].done()
 
-        assert parse_config(config_files[1].read_text()).workflows[0].title == "Saved but inactive"
+        assert state.config_store.load()[1].workflows[0].title == "Saved but inactive"
         assert client.get(CONFIG_URL, headers=AUTH).json()["restart_required"] is True
         model, etag = read_model(client)
         retried = client.put(CONFIG_URL, json=model, headers={**AUTH, "If-Match": etag})
@@ -741,12 +840,13 @@ def test_startup_migrates_config_backs_up_private_bytes_and_processes_v1_queue(
         ]
         assert fetcher.requests == [(TECH, {"If-None-Match": "before"})]
         assert "仍按旧模型摘要。" in client.get("/feeds/tech.xml?token=feed-test-token").text
-        files = list(destination.parent.glob("config.yaml.*.v1.bak"))
+        files = list(destination.parent.glob("config.yaml.*.pre-config-db.bak"))
         assert len(files) == 1
         assert files[0].read_text() == legacy
         assert files[0].stat().st_mode & 0o777 == 0o600
         assert seed.read_text() == legacy
-        assert parse_config(destination.read_text()).workflows[0].keep_latest == 12
+        assert not destination.exists()
+        assert client.app.state.config_store.load()[1].workflows[0].keep_latest == 12
 
         model, etag = read_model(client)
         action_chain = deepcopy(model["workflows"][0]["actions"])
@@ -806,12 +906,15 @@ def test_schema_drives_new_action_and_unknown_actions_remain_editable(config_fil
         schema_data.cache_clear()
 
 
-def test_admin_serves_page_only_with_script_policy(config_files):
+def test_admin_redirects_to_authenticated_reader_settings(config_files):
     with admin_client(config_files) as client:
-        page = client.get("/admin")
-        assert page.status_code == 200
-        assert 'id="config-editor"' in page.text
-        assert "script-src 'self'" in page.headers["content-security-policy"]
+        page = client.get("/admin", follow_redirects=False)
+        assert page.status_code == 302
+        assert page.headers["location"] == "/reader/settings/aggregations"
+        mapped = client.get("/admin?workflow=tech", follow_redirects=False)
+        assert mapped.headers["location"] == "/reader/settings/aggregations/tech"
+        invalid = client.get("/admin?workflow=https://outside.example", follow_redirects=False)
+        assert invalid.headers["location"] == "/reader/settings/aggregations"
         assert client.get("/admin/assets/index.html").status_code == 404
         assert client.get("/admin/assets/admin.css").status_code == 200
         script = client.get("/admin/assets/admin.js")

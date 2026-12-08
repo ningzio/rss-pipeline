@@ -7,7 +7,8 @@ from uuid import uuid4
 
 from .actions import ActionContext, registry
 from .ai import AIClients, ResolvedAI
-from .config import AIProvider, AIReference, SourceConfig, WorkflowConfig
+from .config import AIProvider, AIReference, FullTextMode, SourceConfig, WorkflowConfig
+from .full_text_detection import current_status, needs_check, sample_source
 from .items import Artifact, parse_source_feed
 from .network import Fetcher, FetchResponse
 from .store import Pending, Store
@@ -30,6 +31,7 @@ class Poller:
         self.ai = ai
         self.providers = providers or {}
         self.lock = asyncio.Lock()
+        self._full_text_enabled: dict[str, bool] = {}
 
     async def run_once(self, scheduled_at: float | None = None, run_id: str | None = None) -> None:
         async with self.lock:
@@ -44,12 +46,27 @@ class Poller:
             cancelled = False
             try:
                 for source in self.workflow.sources:
+                    if not source.enabled:
+                        continue
                     result = {"source_key": source.key, "http_status": None, "item_count": 0}
                     sources.append(result)
                     try:
+                        uses_full_text = any(
+                            step.type == "full_text" for step in self.workflow.actions
+                        )
+                        status = current_status(source, await asyncio.to_thread(
+                            self.store.full_text_status, source.key
+                        ))
+                        due = uses_full_text and needs_check(source, status, time.time())
+                        if uses_full_text:
+                            result["full_text_status"] = status
                         reply = await self.fetcher.get(
                             str(source.url),
-                            headers=await asyncio.to_thread(self.store.validators, source.key),
+                            # A 304 has no article samples. Refresh the feed when a
+                            # periodic check is due, even if the feed is unchanged.
+                            headers={} if due else await asyncio.to_thread(
+                                self.store.validators, source.key
+                            ),
                             max_bytes=4 << 20,
                         )
                         result["http_status"] = reply.status
@@ -59,9 +76,23 @@ class Poller:
                             result["error"] = f"HTTP {reply.status}"
                             continue
                         fetched_at = datetime.now(UTC)
+                        if due:
+                            parsed = await asyncio.to_thread(
+                                parse_source_feed, reply.body, source, reply.url
+                            )
+                            status = await sample_source(
+                                source, parsed.items, self.fetcher, status,
+                                now=fetched_at.timestamp(),
+                            )
+                            result["full_text_status"] = status
+                        self._full_text_enabled[source.key] = status["enabled"]
                         result["item_count"] = await asyncio.to_thread(
                             self._ingest, source, reply, fetched_at,
                         )
+                        if due:
+                            await asyncio.to_thread(
+                                self.store.save_full_text_status, source.key, status
+                            )
                     except Exception as exc:
                         # Never persist exception messages: URLs and AI errors can contain keys.
                         result["error"] = type(exc).__name__
@@ -95,7 +126,7 @@ class Poller:
             parsed.items,
             headers,
             self.workflow.actions,
-            full_text=source.full_text,
+            full_text=self._full_text_enabled.get(source.key, False),
             run_id=self._run_id,
             feed_title=parsed.title,
             fetched_at=fetched_at,
@@ -105,6 +136,12 @@ class Poller:
 
     async def _process(self, entry: Pending) -> None:
         item = entry.item
+        full_text = entry.full_text
+        source = next((source for source in self.workflow.sources
+                       if source.key == entry.source_key), None)
+        if source is not None and source.full_text != FullTextMode.AUTO:
+            # Manual overrides apply even to work queued before the config save.
+            full_text = source.full_text == FullTextMode.ON
         actions = registry()
         for index in range(entry.next_action, len(entry.plan)):
             step = entry.plan[index]
@@ -156,7 +193,7 @@ class Poller:
                         raise ValueError("AI provider or model is unavailable for this action")
                     resolved = ResolvedAI(provider, model) if provider and model else None
                     params = action.schema.model_validate(values)
-                    context = ActionContext(self.fetcher, self.ai, entry.full_text, resolved)
+                    context = ActionContext(self.fetcher, self.ai, full_text, resolved)
                     # A consumer must explicitly name the artifact kinds it reads.
                     # The runner retains the full channel, even if an action returns
                     # a fresh Item or the filtered input object.

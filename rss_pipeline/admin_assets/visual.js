@@ -1,5 +1,6 @@
-import { runRecords } from "./runs.js?v=20261206.1";
-import { actionCanvas } from "./canvas.js?v=20261206.1";
+import { runRecords } from "./runs.js?v=20261208.1";
+import { actionCanvas } from "./canvas.js?v=20261208.1";
+import { fullTextModes, fullTextStatus } from "./full_text.js?v=20261208.1";
 
 const svgNamespace = "http://www.w3.org/2000/svg";
 const paths = {
@@ -44,6 +45,7 @@ let fieldId = 0;
 
 function modal(title) {
   const dialog = element("dialog", "provider-dialog");
+  if (document.body.classList.contains("settings-active")) dialog.classList.add("settings-dialog");
   const heading = element("div", "section-head");
   const caption = element("h2", "", title);
   caption.id = "provider-dialog-title";
@@ -54,6 +56,9 @@ function modal(title) {
   document.body.append(dialog);
   return dialog;
 }
+
+export { element, button, input, select, field, checkField, section, modal,
+  actionDescription, setValue, schemaProperty, schemaControl, fieldLabels };
 
 const units = { s: "秒", m: "分钟", h: "小时", d: "天" };
 
@@ -322,7 +327,7 @@ export class VisualEditor {
     this.selected.workflow = this.draft.workflows.length;
     this.draft.workflows.push({
       id: `workflow-${index}`, interval: "30m", keep_latest: 50,
-      sources: [{ url: "" }], actions: [],
+      sources: [{ url: "", full_text: "auto" }], actions: [],
     });
     this.changed({ render: true });
     this.form.querySelector('[aria-label="工作流 ID"]')?.select();
@@ -608,11 +613,13 @@ export class VisualEditor {
 
   sources(workflow) {
     const list = element("div", "section-body card-list");
+    const statusUpdates = [];
+    let savedSources = [];
     for (const [index, source] of workflow.sources.entries()) {
       const card = element("div", "panel source-card");
-      const url = input(source.url, (value) => { source.url = value; this.changed(); },
+      const url = input(source.url, (value) => { source.url = value; updateStatus(); this.changed(); },
         { type: "url", name: `来源 ${index + 1} URL`, placeholder: "https://example.com/feed.xml" });
-      const id = input(source.id, (value) => { setValue(source, "id", value, true); this.changed(); },
+      const id = input(source.id, (value) => { setValue(source, "id", value, true); updateStatus(); this.changed(); },
         { name: `来源 ${index + 1} ID`, placeholder: "可选" });
       const label = input(source.label, (value) => { setValue(source, "label", value, true); this.changed(); },
         { name: `来源 ${index + 1} 显示名`, placeholder: "可选，默认使用源标题" });
@@ -621,18 +628,48 @@ export class VisualEditor {
         this.changed({ render: true });
       }, { glyph: "trash", compact: true, style: "icon" });
       const path = `workflows.${this.selected.workflow}.sources.${index}`;
+      const view = select(source.view || "article", this.schemas.source_views.map((entry) => [entry.id, entry.name]), (value) => {
+        source.view = value;
+        this.changed();
+      }, `来源 ${index + 1} 视图`);
+      const status = element("p", "field-hint source-full-text-status", fullTextStatus(source.full_text));
+      status.dataset.fullTextStatus = "";
+      status.setAttribute("role", "status");
+      const mode = select(source.full_text || "auto", fullTextModes, (value) => {
+        source.full_text = value;
+        updateStatus();
+        this.changed();
+      }, `来源 ${index + 1} 全文模式`);
+      const updateStatus = () => {
+        const saved = savedSources.find((entry) => entry.url === source.url
+          && (entry.id || null) === (source.id || null));
+        const decision = saved?.full_text === "auto" ? saved.full_text_status : undefined;
+        status.textContent = fullTextStatus(source.full_text, decision);
+      };
+      statusUpdates.push(updateStatus);
       card.append(field("RSS / Atom URL", url, { path: `${path}.url` }),
         field("来源 ID", id, { path: `${path}.id` }),
         field("显示名", label, { path: `${path}.label` }),
-        checkField("允许抓取全文", source.full_text, (value) => {
-          source.full_text = value;
-          this.changed();
-        }, { path: `${path}.full_text` }), remove);
+        field("阅读视图", view, { path: `${path}.view` }),
+        field("全文抓取", mode, { path: `${path}.full_text` }), remove, status);
       list.append(card);
+    }
+    if (this.savedWorkflowIds.has(workflow.id)) {
+      this.onRuns(`/admin/api/workflows/${encodeURIComponent(workflow.id)}/sources`)
+        .then((data) => {
+          savedSources = data.sources || [];
+          if (list.isConnected) statusUpdates.forEach((update) => update());
+        })
+        .catch(() => {
+          if (!list.isConnected) return;
+          for (const status of list.querySelectorAll("[data-full-text-status]")) {
+            status.textContent += " 当前判定状态读取失败，请重新读取配置重试。";
+          }
+        });
     }
     if (!workflow.sources.length) list.append(element("p", "empty-note", "至少添加一个订阅来源。"));
     const add = button("添加来源", () => {
-      workflow.sources.push({ url: "" });
+      workflow.sources.push({ url: "", full_text: "auto" });
       this.changed({ render: true });
       this.form.querySelector(`[aria-label="来源 ${workflow.sources.length} URL"]`)?.focus();
     }, { glyph: "plus" });

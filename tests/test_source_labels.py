@@ -8,7 +8,7 @@ import pytest
 from test_pipeline import TECH, SourceResponses, UnusedAI, config, rss
 
 from rss_pipeline.app import _read_feed
-from rss_pipeline.config import SourceConfig, WorkflowConfig
+from rss_pipeline.config import SourceConfig, WorkflowConfig, public_source_id
 from rss_pipeline.items import parse_feed, parse_source_feed
 from rss_pipeline.poller import Poller
 from rss_pipeline.store import Database, Store
@@ -83,7 +83,9 @@ def test_missing_feed_title_and_optional_id_use_stable_source_key(tmp_path):
     asyncio.run(Poller(workflow, store, fetcher, UnusedAI()).run_once())
     items, _ = output(workflow, store)
     assert items[0].findtext("source") == source.key
-    assert items[0].find("source").attrib == {"url": TECH}
+    assert items[0].find("source").attrib == {
+        "url": TECH, "view": "article", "id": public_source_id(workflow.id, source.key),
+    }
 
 
 def test_changes_render_cached_entries_without_rewriting_or_processing(tmp_path):

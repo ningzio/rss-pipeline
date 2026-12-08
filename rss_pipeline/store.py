@@ -31,6 +31,7 @@ class Pending:
     full_text: bool
     next_action: int
     inflight: bool
+    source_key: str | None
 
 
 @dataclass(frozen=True)
@@ -52,6 +53,7 @@ class Database:
             source_columns = {row["name"] for row in db.execute("PRAGMA table_info(source_state)")}
             add_source_key = bool(entry_columns) and "source_key" not in entry_columns
             add_feed_title = bool(source_columns) and "feed_title" not in source_columns
+            add_full_text_status = bool(source_columns) and "full_text_status" not in source_columns
             add_publication = set(PUBLICATION_COLUMNS) - entry_columns if entry_columns else set()
             if migrate:
                 self._backup(db, path, ".pre-runs.bak")
@@ -61,6 +63,8 @@ class Database:
                 self._backup(db, path, ".pre-artifacts.bak")
             if add_publication:
                 self._backup(db, path, ".pre-publication-times.bak")
+            if add_full_text_status:
+                self._backup(db, path, ".pre-full-text-status.bak")
             db.executescript(
                 """
                 PRAGMA journal_mode=WAL;
@@ -71,6 +75,7 @@ class Database:
                     etag TEXT,
                     last_modified TEXT,
                     feed_title TEXT,
+                    full_text_status TEXT,
                     PRIMARY KEY (workflow_id, source_key)
                 );
                 CREATE TABLE IF NOT EXISTS entries (
@@ -153,12 +158,14 @@ class Database:
             elif add_artifacts:
                 db.execute("ALTER TABLE action_runs ADD COLUMN artifacts TEXT NOT NULL DEFAULT '[]'")
             db.execute("CREATE INDEX IF NOT EXISTS action_runs_run ON action_runs(run_id, id)")
-            if add_source_key or add_feed_title or add_publication:
+            if add_source_key or add_feed_title or add_publication or add_full_text_status:
                 db.execute("BEGIN IMMEDIATE")
                 if add_source_key:
                     db.execute("ALTER TABLE entries ADD COLUMN source_key TEXT")
                 if add_feed_title:
                     db.execute("ALTER TABLE source_state ADD COLUMN feed_title TEXT")
+                if add_full_text_status:
+                    db.execute("ALTER TABLE source_state ADD COLUMN full_text_status TEXT")
                 for column, definition in PUBLICATION_COLUMNS.items():
                     if column in add_publication:
                         db.execute(f"ALTER TABLE entries ADD COLUMN {column} {definition}")
@@ -308,6 +315,23 @@ class Store:
         self.database = database
         self.workflow_id = workflow_id
 
+    def full_text_status(self, source_key: str) -> dict | None:
+        with closing(self.database.connect()) as db:
+            row = db.execute(
+                "SELECT full_text_status FROM source_state WHERE workflow_id=? AND source_key=?",
+                (self.workflow_id, source_key),
+            ).fetchone()
+        return json.loads(row["full_text_status"]) if row and row["full_text_status"] else None
+
+    def save_full_text_status(self, source_key: str, status: dict) -> None:
+        # Update only after ingestion: creating a state row here would mark a
+        # brand-new source initialized and accidentally run its existing items.
+        with closing(self.database.connect()) as db, db:
+            db.execute(
+                "UPDATE source_state SET full_text_status=? WHERE workflow_id=? AND source_key=?",
+                (json.dumps(status, ensure_ascii=False), self.workflow_id, source_key),
+            )
+
     def validators(self, source_key: str) -> dict[str, str]:
         with closing(self.database.connect()) as db:
             row = db.execute(
@@ -423,7 +447,7 @@ class Store:
     def pending(self) -> list[Pending]:
         with closing(self.database.connect()) as db:
             rows = db.execute(
-                "SELECT id, item, plan, full_text, next_action, inflight "
+                "SELECT id, item, plan, full_text, next_action, inflight, source_key "
                 "FROM entries WHERE workflow_id=? AND state='pending' ORDER BY id",
                 (self.workflow_id,),
             ).fetchall()
@@ -435,6 +459,7 @@ class Store:
                 bool(row["full_text"]),
                 row["next_action"],
                 bool(row["inflight"]),
+                row["source_key"],
             )
             for row in rows
         ]
@@ -498,6 +523,20 @@ class Store:
 
     def latest(self, limit: int) -> list[Item]:
         return [entry.item for entry in self.latest_entries(limit)]
+
+    def source_titles(self) -> dict[str, str]:
+        with closing(self.database.connect()) as db:
+            rows = db.execute(
+                "SELECT source_key, feed_title FROM source_state WHERE workflow_id=?",
+                (self.workflow_id,),
+            ).fetchall()
+        return {row["source_key"]: row["feed_title"] for row in rows if row["feed_title"]}
+
+    def initialized(self) -> bool:
+        with closing(self.database.connect()) as db:
+            return db.execute(
+                "SELECT 1 FROM source_state WHERE workflow_id=? LIMIT 1", (self.workflow_id,),
+            ).fetchone() is not None
 
     def latest_entries(self, limit: int) -> list[FeedEntry]:
         with closing(self.database.connect()) as db:

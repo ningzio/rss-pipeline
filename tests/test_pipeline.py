@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from lxml.html import fromstring
 
 from rss_pipeline.app import create_app
-from rss_pipeline.config import Config, WorkflowConfig
+from rss_pipeline.config import Config, WorkflowConfig, public_source_id
 from rss_pipeline.config_file import validate_config
 from rss_pipeline.items import parse_feed
 from rss_pipeline.network import FetchResponse
@@ -195,7 +195,7 @@ def test_reader_page_and_shell_routes_are_public(tmp_path, monkeypatch):
         versions = {asset.rsplit("?v=", 1)[1] for asset in assets}
         assert len(versions) == 1
         version = versions.pop()
-        assert version == "20261207.10"
+        assert version == "20261208.1"
         assert f'"rss-reader-shell-{version}"' in worker.text
         manifest_url = f"/reader/manifest.webmanifest?v={version}"
         assert f'href="{manifest_url}"' in page.text
@@ -257,7 +257,7 @@ def test_page_favicons_share_reader_brand_asset(tmp_path):
         assert icon.headers["cache-control"] == "no-store"
 
 
-def test_reader_feed_directory_exposes_only_workflow_ids_and_titles(tmp_path):
+def test_reader_feed_directory_exposes_only_safe_navigation_metadata(tmp_path):
     public = config(TECH).workflows[0].model_copy(
         update={"title": "公开阅读", "token_env": None}
     )
@@ -271,8 +271,14 @@ def test_reader_feed_directory_exposes_only_workflow_ids_and_titles(tmp_path):
         assert reply.status_code == 200
         assert reply.headers["cache-control"] == "no-store"
         assert reply.json() == [
-            {"id": "tech", "title": "公开阅读"},
-            {"id": "private", "title": "私有工作流"},
+            {"id": "tech", "title": "公开阅读", "sources": [{
+                "id": public_source_id("tech", public.sources[0].key),
+                "title": "未命名来源", "view": "article",
+            }]},
+            {"id": "private", "title": "私有工作流", "sources": [{
+                "id": public_source_id("private", protected.sources[0].key),
+                "title": "未命名来源", "view": "article",
+            }]},
         ]
         assert "PRIVATE_FEED_TOKEN" not in reply.text
         assert "https://example" not in reply.text
@@ -347,6 +353,9 @@ def test_window_eviction_does_not_make_an_item_new_again(tmp_path):
 
 def test_unreadable_shared_database_returns_503_for_all_feeds(tmp_path, monkeypatch):
     monkeypatch.setenv("TEST_FEED_TOKEN", "sample-token")
+    # Explicit file rollback can start without the DB config repository, while
+    # unavailable content still produces the same per-feed 503 responses.
+    monkeypatch.setenv("RSS_PIPELINE_CONFIG_BACKEND", "file")
     tech = config(TECH).workflows[0]
     blog = config(BLOG).workflows[0].model_copy(update={"id": "blog"})
     (tmp_path / "_pipeline.sqlite3").write_text("damaged SQLite file")

@@ -180,6 +180,7 @@ def test_profile_migration_backs_up_resolves_old_keys_and_processes_queued_actio
     )
     assert (google.source, google.builtin_id) == ("builtin", "google")
     workflow = settings.workflows[0]
+    assert workflow.sources[0].full_text == "off"
     assert workflow.actions[0].ai_config.model == "gemini-decision-1"
     assert workflow.actions[0].ai_config.provider == google.id
     assert workflow.actions[0].params["threshold"] == 0.91
@@ -197,7 +198,7 @@ def test_profile_migration_backs_up_resolves_old_keys_and_processes_queued_actio
         AIClients(credentials)._arguments(ResolvedAI(google, "gemini-decision-1"))["api_key"]
         == "env-google-key"
     )
-    (backup,) = tmp_path.glob("config.yaml.*.ai-configs.bak")
+    (backup,) = tmp_path.glob("config.yaml.*.full-text.bak")
     assert backup.read_text() == original
     assert backup.stat().st_mode & 0o777 == 0o600
     assert file.load()[0] == document

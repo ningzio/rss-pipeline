@@ -1,3 +1,7 @@
+import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261208.1";
+import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261208.1";
+import { createSocialRenderer } from "./reader-social.js?v=20261208.1";
+
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
 let pendingReadUndo = null;
@@ -28,21 +32,271 @@ const LARGE_IMAGE_ATTRIBUTES = ["data-large-file", "data-large-src", "data-large
 
 const $ = (id) => document.getElementById(id);
 const desktop = window.matchMedia("(min-width: 768px)");
+const wide = window.matchMedia("(min-width: 1200px)");
+const icon = (paths) => '<svg viewBox="0 0 20 20" aria-hidden="true">' + paths + '</svg>';
+const VIEWS = [
+  { id: "article", title: "文章", icon: icon('<path d="M10 4C7 2 4 2 2 3v13c3-1 5-1 8 1 3-2 5-2 8-1V3c-2-1-5-1-8 1Zm0 0v13"/>') },
+  { id: "social", title: "社媒", icon: icon('<path d="M3 3h14v11H8l-5 4V3Zm3 4h8m-8 3h5"/>') },
+  { id: "picture", title: "图片", icon: icon('<path d="M2 3h16v14H2zM2 14l5-5 4 4 3-3 4 4"/><circle cx="13" cy="7" r="1"/>') },
+  { id: "video", title: "视频", icon: icon('<path d="M2 3h16v14H2zM8 6l5 4-5 4Z"/>') },
+  { id: "notification", title: "通知", icon: icon('<path d="M8 17h4M10 2v2m-6 9 1-2V8a5 5 0 0 1 10 0v3l1 2v2H4Z"/>') },
+];
 const state = {
   feeds: [],
   entries: [],
-  activeFeed: "*",
+  activeView: "article",
+  activeSource: "*",
+  navigationKeys: [],
+  loaded: false,
+  readerOpen: false,
   activeArticle: null,
   loading: false,
   failures: 0,
   feedErrors: new Set(),
+  loadedFeeds: new Set(),
   pendingFeeds: new Set(),
   directoryError: false,
   listScrollY: 0,
-  focusMode: false,
+  baseSnapshot: null,
+  exitPending: false,
+  pendingSelection: null,
+  restorePending: true,
   filtersOpen: false,
 };
 const lightbox = { images: [], index: 0, trigger: null, fallback: false };
+const social = createSocialRenderer({ safeFragment: safeArticleFragment, displayTitle, relativeTime, exactTime });
+const chrome = createReaderChrome({
+  layer: $("reader-layer"), scroller: $("article-view"), tools: $("reader-tools"),
+  backToTop: $("back-to-top"), close: $("close-reader"),
+  isProtected: () => $("image-lightbox").open || !$("share-toast").hidden || shareBusy,
+  isShort: () => !$("article-body-empty").hidden,
+});
+const listMeta = createListMeta({
+  meta: $("list-meta"), scroller: $("timeline-scroll"),
+  isProtected: () => Boolean(pendingReadUndo) || state.filtersOpen,
+});
+let shareBusy = false;
+let sidebarWidth = 248;
+let settingsUI, settingsBookmark, settingsActive = false, settingsDepth = 0;
+let preparationTimer;
+let refreshAfterSettings = false, settingsReturnAuthorized = false, settingsDirtyBack = false;
+
+async function openSettings(path = "/reader/settings", fromHistory = false) {
+  if (!settingsActive) {
+    clearTimeout(preparationTimer);
+    settingsReturnAuthorized = false;
+    saveReadingPosition();
+    settingsBookmark = { url: location.href, history: history.state, list: snapshotList(),
+      readerOpen: $("reader-layer").open, readTop: $("article-view").scrollTop,
+      focus: document.activeElement };
+    if ($("reader-layer").open) $("reader-layer").close();
+    settingsActive = true;
+    $("shell-root").inert = true;
+    $("shell-root").hidden = true;
+    $("settings-root").hidden = false;
+    if (!fromHistory) {
+      settingsDepth = 1;
+      history.pushState({ settings: true, settingsDepth }, "", path);
+    }
+  }
+  try {
+    if (!settingsUI) {
+      const style = document.createElement("link");
+      style.rel = "stylesheet";
+      style.href = "/reader/assets/settings.css?v=20261208.1";
+      document.head.append(style);
+      const { mountSettings } = await import("./settings.js?v=20261208.1");
+      settingsUI = await mountSettings($("settings-root"), {
+        onReturn: () => {
+          settingsReturnAuthorized = true;
+          history.go(-Math.max(1, history.state?.settingsDepth || settingsDepth));
+        },
+        onNavigate: (next) => {
+          if (!settingsActive || location.pathname === next) return;
+          settingsDepth = (history.state?.settingsDepth || settingsDepth) + 1;
+          history.pushState({ settings: true, settingsDepth }, "", next);
+        },
+      });
+      return;
+    }
+    await settingsUI.navigate(path);
+  } catch {
+    $("settings-root").replaceChildren();
+    const message = document.createElement("p");
+    message.textContent = "设置暂时无法载入，请返回阅读后重试。";
+    const back = document.createElement("button");
+    back.textContent = "返回阅读";
+    back.onclick = () => history.back();
+    $("settings-root").append(message, back);
+  }
+}
+
+function returnFromSettings() {
+  settingsUI?.suspend?.();
+  settingsActive = false;
+  document.body.classList.remove("settings-active");
+  $("settings-root").hidden = true;
+  $("shell-root").hidden = false;
+  $("shell-root").inert = false;
+  const bookmark = settingsBookmark;
+  if (bookmark) {
+    restoreList(bookmark.list);
+    if (bookmark.readerOpen) {
+      $("reader-layer").showModal();
+      $("article-view").scrollTop = bookmark.readTop;
+    }
+    bookmark.focus?.focus({ preventScroll: true });
+  }
+  document.title = state.activeArticle && state.readerOpen
+    ? state.activeArticle.title + " · RSS 阅读" : "阅读 · RSS Pipeline";
+  refreshAfterSettings = state.loading;
+  void refreshFeeds();
+}
+let sidebarCollapsed = false;
+
+function persistSidebar() {
+  try { localStorage.setItem("rss-reader:sources:v1", JSON.stringify({ width: sidebarWidth, collapsed: sidebarCollapsed })); }
+  catch { /* Navigation still works without persistence. */ }
+}
+
+function syncShell() {
+  const overlay = !wide.matches && state.filtersOpen;
+  if (overlay) listMeta.show();
+  document.body.classList.toggle("sources-collapsed", wide.matches ? sidebarCollapsed : !overlay);
+  document.body.classList.toggle("sources-open", overlay);
+  $("source-scrim").hidden = !overlay;
+  $("expand-sources").setAttribute("aria-expanded", String(wide.matches ? !sidebarCollapsed : overlay));
+  $("toggle-workflows").setAttribute("aria-expanded", String(overlay));
+  const panel = $("workflow-navigation");
+  if (overlay) {
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-modal", "true");
+  } else {
+    panel.removeAttribute("role");
+    panel.removeAttribute("aria-modal");
+  }
+  for (const node of [$("timeline-view"), $("view-bottom"), document.querySelector(".rail"), $("toggle-workflows")]) {
+    node.inert = overlay || (state.readerOpen && node === $("timeline-view"));
+  }
+  $("reader-layer").inert = overlay;
+  $("reader-expand-sources").setAttribute("aria-expanded", String(wide.matches ? !sidebarCollapsed : overlay));
+}
+
+function selectList(view, source, resetSources = false) {
+  if (state.readerOpen) {
+    if (state.exitPending) return;
+    state.pendingSelection = { view, source, resetSources };
+    if (state.filtersOpen) syncSourceDrawer(false);
+    closeReader();
+    return;
+  }
+  state.activeView = normalizeView(view);
+  state.activeSource = source;
+  $("reader-notice").hidden = true;
+  renderTimeline();
+  $("timeline-scroll").scrollTop = 0;
+  listMeta.reset();
+  if (resetSources) $("feed-filters").scrollTop = 0;
+  history.replaceState({ ...history.state, readerVersion: 2, list: snapshotList() }, "");
+}
+
+function selectView(view) {
+  selectList(view, "*", true);
+}
+
+function syncSourceDrawer(open) {
+  const changed = state.filtersOpen !== open;
+  state.filtersOpen = open;
+  syncShell();
+  if (!changed) return;
+  if (open) $("feed-filters").querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+  else (state.readerOpen ? $("reader-expand-sources") : desktop.matches ? $("expand-sources") : $("toggle-workflows")).focus({ preventScroll: true });
+}
+
+function openSources() {
+  if (state.filtersOpen || (state.readerOpen && !desktop.matches)) return;
+  // The desktop reader already owns a history entry. Its temporary source
+  // drawer closes locally so selecting a source needs just one history back.
+  if (!state.readerOpen) history.pushState({ ...history.state, drawer: true }, "");
+  syncSourceDrawer(true);
+}
+
+function closeSources() {
+  if (!state.readerOpen && history.state?.drawer) history.back();
+  else syncSourceDrawer(false);
+}
+
+function expandSources() {
+  if (!wide.matches) return openSources();
+  sidebarCollapsed = false;
+  persistSidebar();
+  syncShell();
+  $("collapse-sources").focus({ preventScroll: true });
+}
+
+function collapseSources() {
+  if (!wide.matches) return closeSources();
+  sidebarCollapsed = true;
+  persistSidebar();
+  syncShell();
+  (state.readerOpen ? $("reader-expand-sources") : $("expand-sources")).focus({ preventScroll: true });
+}
+
+function setSidebarWidth(width) {
+  sidebarWidth = Math.max(200, Math.min(360, width));
+  document.documentElement.style.setProperty("--source-width", sidebarWidth + "px");
+  $("source-resizer").setAttribute("aria-valuenow", String(sidebarWidth));
+}
+
+function initializeShell() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("rss-reader:sources:v1"));
+    sidebarCollapsed = saved?.collapsed === true;
+    if (Number.isFinite(saved?.width)) sidebarWidth = saved.width;
+  } catch { /* Ignore unavailable or malformed preferences. */ }
+  if (history.state?.list) {
+    state.activeView = normalizeView(history.state.list.view);
+    state.activeSource = history.state.list.source || "*";
+  }
+  setSidebarWidth(sidebarWidth);
+  syncShell();
+  const resizer = $("source-resizer");
+  let drag = null;
+  resizer.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    drag = { x: event.clientX, width: sidebarWidth };
+    resizer.setPointerCapture(event.pointerId);
+    document.body.classList.add("resizing-sources");
+    event.preventDefault();
+  });
+  resizer.addEventListener("pointermove", (event) => {
+    if (drag) setSidebarWidth(drag.width + event.clientX - drag.x);
+  });
+  for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) resizer.addEventListener(name, () => {
+    if (!drag) return;
+    drag = null;
+    document.body.classList.remove("resizing-sources");
+    persistSidebar();
+  });
+  resizer.addEventListener("keydown", (event) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    setSidebarWidth(event.key === "Home" ? 200 : event.key === "End" ? 360 : sidebarWidth + (event.key === "ArrowLeft" ? -8 : 8));
+    persistSidebar();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (!state.filtersOpen || wide.matches) return;
+    if (event.key === "Escape") { event.preventDefault(); closeSources(); }
+    if (event.key === "Tab") {
+      const buttons = Array.from($("workflow-navigation").querySelectorAll("button"));
+      const current = buttons.indexOf(document.activeElement);
+      if (event.shiftKey ? current <= 0 : current === buttons.length - 1) {
+        event.preventDefault();
+        buttons[event.shiftKey ? buttons.length - 1 : 0]?.focus();
+      }
+    }
+  });
+}
 
 function readKey(entry) {
   const identity = entry.guid || entry.link || entry.title + ":" + (entry.published || "");
@@ -66,9 +320,8 @@ function markRead(entry) {
 }
 
 function restoreReadUndoFocus() {
-  const target = state.activeArticle && $("workflow-navigation").hidden ? $("article-title")
-    : !$("mark-workflow-read").hidden ? $("mark-workflow-read")
-      : desktop.matches ? $("feed-filters").querySelector('[aria-pressed="true"]') : $("toggle-workflows");
+  const target = $("image-lightbox").open ? $("lightbox-close") : state.readerOpen ? $("article-title")
+    : !$("mark-workflow-read").hidden ? $("mark-workflow-read") : $("timeline-heading");
   target?.focus({ preventScroll: true });
 }
 
@@ -105,7 +358,9 @@ function markWorkflowRead(event) {
   updateReadState();
   if (!snapshot.size) return;
   pendingReadUndo = { snapshot, expiresAt: Date.now() + READ_UNDO_MS };
+  listMeta.show();
   $("read-undo-message").textContent = "已将 " + snapshot.size + " 篇文章标为已读";
+  moveUndoToast();
   $("read-undo-toast").hidden = false;
   updateReadUndoCountdown();
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -223,7 +478,10 @@ function parseFeed(xmlText, feed) {
         workflowId: feed.id,
         workflowTitle: feed.title,
         sourceTitle: sourceNode?.textContent?.trim() || "",
+        sourceId: subscriptionIdentity(feed),
+        view: normalizeView(feed.view),
         title: childText(item, "title") || "未命名文章",
+        author: firstChildText(item, ["creator", "author"]),
         link,
         baseURL: link || sourceURL,
         guid,
@@ -376,27 +634,70 @@ function showLightboxImage(index) {
   image.hidden = true;
   image.alt = item.image.alt;
   $("lightbox-position").textContent = (lightbox.index + 1) + " / " + lightbox.images.length;
-  $("lightbox-caption").textContent = item.image.alt;
+  $("lightbox-caption").textContent = item.caption;
+  if (history.state?.viewer || history.state?.timelineViewer) history.replaceState({ ...history.state, imageIndex: lightbox.index }, "");
   $("lightbox-navigation").hidden = lightbox.images.length < 2;
   $("lightbox-status").hidden = false;
   $("lightbox-status").textContent = "正在载入图片…";
   image.src = item.src;
 }
 
-function openLightbox(image) {
-  lightbox.images = Array.from($("article-content").querySelectorAll("img.image-preview"), (image) => ({
+function collectLightboxImages() {
+  return Array.from($("article-content").querySelectorAll("img.image-preview"), (image, index) => ({
     image,
     src: imageFileURL(image.closest("a[href]")?.href) || image.dataset.readerFullSrc,
+    caption: image.closest("figure")?.querySelector("figcaption, caption")?.textContent.trim()
+      || (image.parentElement?.nextElementSibling?.matches(".image-caption") ? image.parentElement.nextElementSibling.textContent.trim() : "")
+      || image.alt.trim() || state.activeArticle.title + " · 图" + (index + 1),
   }));
-  const index = lightbox.images.findIndex((item) => item.image === image);
-  if (index < 0) return;
-  lightbox.trigger = image.closest("a[href]") || image;
+}
+
+function restoreLightbox(index) {
+  if ($("image-lightbox").open) return;
+  lightbox.images = collectLightboxImages();
+  if (!lightbox.images.length) return;
+  lightbox.trigger = lightbox.images[Math.min(index, lightbox.images.length - 1)].image;
   showLightboxImage(index);
   document.documentElement.classList.add("image-lightbox-open");
   $("image-lightbox").showModal();
+  moveUndoToast();
 }
 
-function closeLightbox() {
+function openLightbox(image) {
+  const index = collectLightboxImages().findIndex((item) => item.image === image);
+  if (index < 0 || $("image-lightbox").open) return;
+  saveReadingPosition();
+  history.pushState({ ...history.state, viewer: true, imageIndex: index }, "");
+  restoreLightbox(index);
+}
+
+function restoreSocialLightbox(entry, index, trigger) {
+  if ($("image-lightbox").open) return;
+  const row = entryRow(entry.key);
+  lightbox.images = social.model(entry).images.map((item) => {
+    const image = row?.querySelector('[data-social-image="' + item.index + '"] img') || document.createElement("img");
+    image.alt = item.alt;
+    image.dataset.readerFullSrc = item.src;
+    return { image, src: item.src, caption: item.alt || "帖子图片，第 " + (item.index + 1) + " 张" };
+  });
+  if (!lightbox.images.length) return;
+  lightbox.trigger = trigger || row?.querySelector('[data-social-image="' + index + '"]') || row;
+  markRead(entry);
+  updateReadState();
+  showLightboxImage(index);
+  document.documentElement.classList.add("image-lightbox-open");
+  $("image-lightbox").showModal();
+  moveUndoToast();
+}
+
+function openSocialLightbox(entry, index, trigger) {
+  const snapshot = snapshotList(entry.key);
+  history.replaceState({ ...history.state, readerVersion: 2, list: snapshot }, "");
+  history.pushState({ readerVersion: 2, list: snapshot, timelineViewer: entry.key, imageIndex: index }, "");
+  restoreSocialLightbox(entry, index, trigger);
+}
+
+function disposeLightbox() {
   if (!$("image-lightbox").open) return;
   $("image-lightbox").close();
   document.documentElement.classList.remove("image-lightbox-open");
@@ -404,6 +705,15 @@ function closeLightbox() {
   if (lightbox.trigger?.isConnected) lightbox.trigger.focus({ preventScroll: true });
   lightbox.images = [];
   lightbox.trigger = null;
+  moveUndoToast();
+}
+
+function closeLightbox() {
+  if (!$("image-lightbox").open || state.exitPending) return;
+  if (history.state?.viewer || history.state?.timelineViewer) {
+    state.exitPending = true;
+    history.back();
+  } else disposeLightbox();
 }
 
 function getExcerpt(markup) {
@@ -447,185 +757,288 @@ function unreadCount(entries) {
   return entries.reduce((count, entry) => count + (isRead(entry) ? 0 : 1), 0);
 }
 
+function normalizeView(value) {
+  return VIEWS.some((view) => view.id === value) ? value : "article";
+}
+
+function sourceIdentity(feed, node) {
+  const id = node?.getAttribute("id");
+  if (id) return JSON.stringify([feed.id, id]);
+  const title = node?.textContent?.trim() || "";
+  const matches = (feed.sources || []).filter((source) => source.title === title);
+  return JSON.stringify([feed.id, matches.length === 1 ? matches[0].id : "legacy:" + title]);
+}
+
+function subscriptionIdentity(feed) {
+  return JSON.stringify([feed.id, "subscription:" + feed.subscriptionId]);
+}
+
+function reconcileSubscriptions() {
+  const selected = state.feeds.find((feed) => subscriptionIdentity(feed) === state.activeSource);
+  const articleFeed = state.activeArticle && state.feeds.find((feed) => feed.id === state.activeArticle.workflowId);
+  const removedArticle = state.readerOpen && state.activeArticle && !articleFeed;
+  const removedSource = state.activeSource !== "*" && !selected;
+  if (removedSource || removedArticle) {
+    state.activeSource = "*";
+    if (state.baseSnapshot) state.baseSnapshot.source = "*";
+    if (removedArticle) {
+      // Keep the original reading view and finish at its directory. A removed
+      // subscription cannot leave a stale hash or send Back into settings.
+      history.replaceState({ readerVersion: 2, list: state.baseSnapshot || snapshotList() }, "", baseURL());
+      state.navigationKeys = [];
+      showTimeline();
+    }
+    $("reader-notice").textContent = "原订阅已移除。你可以从当前列表继续阅读。";
+    $("reader-notice").hidden = false;
+  }
+  const target = articleFeed || selected;
+  if (target && normalizeView(target.view) !== state.activeView) {
+    state.activeView = normalizeView(target.view);
+    if (state.baseSnapshot) state.baseSnapshot.view = state.activeView;
+    const list = { ...(history.state?.list || snapshotList()), view: state.activeView, source: state.activeSource };
+    history.replaceState({ ...history.state, list }, "");
+    state.navigationKeys = state.entries.filter((entry) => entry.view === state.activeView
+      && (state.activeSource === "*" || entry.sourceId === state.activeSource)).map((entry) => entry.key);
+    $("reader-notice").textContent = "订阅的阅读样式已更改，已返回它所属的栏目。";
+    $("reader-notice").hidden = false;
+  }
+}
+
+function viewEntries(view = state.activeView) {
+  return state.entries.filter((entry) => entry.view === view);
+}
+
 function filteredEntries() {
-  const selected = state.activeFeed === "*"
-    ? state.entries
-    : state.entries.filter((entry) => entry.workflowId === state.activeFeed);
-  return [...selected].sort((a, b) => b.timestamp - a.timestamp || a.title.localeCompare(b.title, "zh-CN"));
+  return viewEntries().filter((entry) => state.activeSource === "*" || entry.sourceId === state.activeSource)
+    .sort((a, b) => b.timestamp - a.timestamp || a.title.localeCompare(b.title, "zh-CN"));
 }
 
 function sourceLabel(entry) {
-  return entry.sourceTitle ? entry.workflowTitle + " / " + entry.sourceTitle : entry.workflowTitle;
+  return entry.sourceTitle || "未标注来源";
+}
+
+function displayTitle(entry) {
+  const prefix = entry.sourceTitle ? "[" + entry.sourceTitle + "] " : "";
+  return prefix && entry.title.startsWith(prefix) ? entry.title.slice(prefix.length) : entry.title;
+}
+
+function sourcesForView() {
+  const sources = new Map();
+  for (const feed of state.feeds) {
+    if (normalizeView(feed.view) !== state.activeView) continue;
+    const id = subscriptionIdentity(feed);
+    sources.set(id, { id, title: feed.title, status: feed.status, workflowId: feed.id });
+  }
+  for (const entry of viewEntries()) {
+    if (!sources.has(entry.sourceId)) sources.set(entry.sourceId, {
+      id: entry.sourceId, title: sourceLabel(entry),
+      workflowId: entry.workflowId, workflowTitle: entry.workflowTitle,
+    });
+  }
+  return [...sources.values()];
+}
+
+function reconcileSourceSelection() {
+  if (state.activeSource === "*" || sourcesForView().some((source) => source.id === state.activeSource)) return;
+  // Only a completed directory/feed refresh can prove the selected source is
+  // gone. Match the existing "全部" fallback in both filtering and history.
+  state.activeSource = "*";
+  $("timeline-scroll").scrollTop = 0;
+  listMeta.reset();
+  if (state.baseSnapshot) state.baseSnapshot = { ...state.baseSnapshot, source: "*", listTop: 0, focusKey: null };
+  history.replaceState({ ...history.state, list: snapshotList() }, "");
 }
 
 function renderFilters() {
-  const nav = $("feed-filters");
-  const existing = new Map(Array.from(nav.children, (tab) => [tab.dataset.feed, tab]));
-  const feeds = [{ id: "*", title: "全部" }, ...state.feeds];
-  for (const [index, feed] of feeds.entries()) {
-    const entries = feed.id === "*" ? state.entries : state.entries.filter((entry) => entry.workflowId === feed.id);
-    const unread = unreadCount(entries);
-    const tab = existing.get(feed.id) || makeFilter(feed.id, feed.title);
-    tab.firstElementChild.textContent = feed.title;
-    tab.setAttribute("aria-pressed", String(state.activeFeed === feed.id));
-    updateFilterCount(tab, entries.length, unread);
-    if (nav.children[index] !== tab) nav.insertBefore(tab, nav.children[index] || null);
+  for (const nav of [$("view-rail"), $("view-bottom")]) {
+    for (const view of VIEWS) {
+      let button = nav.querySelector('[data-view="' + view.id + '"]');
+      if (!button) {
+        button = document.createElement("button");
+        button.type = "button";
+        button.className = nav.id === "view-rail" ? "rail-link" : "bottom-link";
+        button.dataset.view = view.id;
+        button.innerHTML = view.icon;
+        const name = document.createElement("span");
+        name.textContent = view.title;
+        const count = document.createElement("span");
+        count.className = "count";
+        button.append(name, count);
+        nav.append(button);
+      }
+      const unread = unreadCount(viewEntries(view.id));
+      button.querySelector(".count").textContent = unread;
+      button.classList.toggle("active", state.activeView === view.id);
+      button.setAttribute("aria-pressed", String(state.activeView === view.id));
+      button.setAttribute("aria-label", view.title + "，" + unread + " 篇未读");
+    }
   }
-  for (const [id, tab] of existing) if (!feeds.some((feed) => feed.id === id)) tab.remove();
-  updateFilterOverflow();
-}
-
-function updateFilterOverflow() {
+  const sources = [{ id: "*", title: "全部" }, ...sourcesForView()];
   const nav = $("feed-filters");
-  nav.classList.toggle("has-more", nav.scrollWidth - nav.clientWidth - nav.scrollLeft > 2);
-}
-
-function updateFilterCount(tab, total, unread) {
-  const totalCount = tab.querySelector(".filter-total");
-  totalCount.textContent = String(total);
-  totalCount.title = total + " 篇文章";
-  tab.setAttribute("aria-label", tab.firstElementChild.textContent + "，" + total + " 篇文章，" + unread + " 篇未读");
-  const count = tab.querySelector(".filter-count");
-  count.textContent = String(unread);
-  count.title = unread + " 篇未读";
-  count.setAttribute("aria-label", unread + " 篇未读");
-  count.classList.toggle("has-unread", unread > 0);
-}
-
-function makeFilter(id, label) {
-  const button = document.createElement("button");
-  button.className = "filter-tab";
-  button.type = "button";
-  button.dataset.feed = id;
-  button.setAttribute("aria-pressed", String(state.activeFeed === id));
-  const name = document.createElement("span");
-  name.className = "filter-name";
-  name.textContent = label;
-  const total = document.createElement("span");
-  total.className = "filter-total";
-  const count = document.createElement("span");
-  count.className = "filter-count";
-  button.append(name, total, count);
-  return button;
+  const existing = new Map(Array.from(nav.children, (node) => [node.dataset.source, node]));
+  for (const [index, source] of sources.entries()) {
+    const entries = viewEntries().filter((entry) => source.id === "*" || entry.sourceId === source.id);
+    let button = existing.get(source.id);
+    if (!button) {
+      button = document.createElement("button");
+      button.type = "button";
+      button.className = "source-row" + (source.id === "*" ? " all" : "");
+      button.dataset.source = source.id;
+      const name = document.createElement("span");
+      name.className = "filter-name";
+      const count = document.createElement("span");
+      count.className = "count filter-count";
+      button.append(name, count);
+    }
+    button.firstElementChild.textContent = source.title;
+    const status = { preparing: "准备中", paused: "暂停中", invalid: "订阅失效（聚合已删除）" }[source.status];
+    let statusLabel = button.querySelector(".source-state");
+    if (!statusLabel) {
+      statusLabel = document.createElement("small");
+      statusLabel.className = "source-state";
+      button.firstElementChild.after(statusLabel);
+    }
+    statusLabel.textContent = status || "";
+    statusLabel.hidden = !status;
+    button.dataset.status = source.status || "ready";
+    button.title = source.title + (status ? " · " + status : "");
+    const unread = unreadCount(entries);
+    button.lastElementChild.textContent = unread;
+    button.classList.toggle("current", state.activeSource === source.id);
+    button.setAttribute("aria-pressed", String(state.activeSource === source.id));
+    button.setAttribute("aria-label", button.title + "，" + unread + " 篇未读");
+    if (nav.children[index] !== button) nav.insertBefore(button, nav.children[index] || null);
+  }
+  for (const [id, node] of existing) if (!sources.some((source) => source.id === id)) node.remove();
+  $("source-total").textContent = sources.length - 1;
+  const selected = sources.find((source) => source.id === state.activeSource) || sources[0];
+  const unread = unreadCount(filteredEntries());
+  $("source-picker-name").textContent = selected.title;
+  $("source-picker-count").textContent = unread;
+  $("toggle-workflows").title = selected.title;
+  $("toggle-workflows").setAttribute("aria-label", "选择来源：" + selected.title + "，" + unread + " 篇未读");
 }
 
 function renderTimeline() {
   renderFilters();
   const entries = filteredEntries();
+  const view = VIEWS.find((view) => view.id === state.activeView);
+  const sources = sourcesForView();
+  const source = sources.find((source) => source.id === state.activeSource);
+  const sourceMessage = {
+    preparing: "第一次抓取正在进行，内容准备好后会自动出现。",
+    paused: "暂停中，暂停前的内容仍可阅读。",
+    invalid: "订阅失效：聚合已删除。已有内容仍可阅读，可在设置中移除此订阅。",
+  }[source?.status];
+  $("timeline-heading").textContent = state.activeView === "article" ? "留待慢读" : view.title;
+  $("list-title").textContent = source?.title || "全部" + view.title;
   const unread = unreadCount(entries);
-  const active = state.feeds.find((feed) => feed.id === state.activeFeed);
-  $("list-title").textContent = active ? active.title : "全部文章";
   $("unread-summary").textContent = state.loading && !state.entries.length ? "正在读取" : unread + " 篇未读";
   $("mark-workflow-read").hidden = unread === 0;
-  $("mark-workflow-read").textContent = active ? "此订阅全部已读" : "全部标为已读";
-  $("workflow-label").textContent = active ? active.title : "全部订阅";
-  $("queue-unread").textContent = $("unread-summary").textContent;
   const list = $("article-list");
   const focusedKey = document.activeElement?.closest("[data-entry]")?.dataset.entry;
   const scrollTop = $("timeline-scroll").scrollTop;
-  list.replaceChildren();
-  for (const entry of entries) list.append(renderEntry(entry));
-  if (focusedKey) Array.from(list.children).find((row) => row.dataset.entry === focusedKey)?.focus({ preventScroll: true });
+  list.replaceChildren(...entries.map(renderEntry));
+  list.classList.toggle("legacy-list", !["article", "social"].includes(state.activeView));
+  list.classList.toggle("social-list", state.activeView === "social");
+  scheduleSocialClamps();
+  if (focusedKey) entryRow(focusedKey)?.focus({ preventScroll: true });
   $("timeline-scroll").scrollTop = scrollTop;
   list.setAttribute("aria-busy", String(state.loading));
-  const pending = state.activeFeed === "*" ? state.loading : state.pendingFeeds.has(state.activeFeed);
-  const failed = state.directoryError || (state.activeFeed === "*"
-    ? state.failures > 0 : state.feedErrors.has(state.activeFeed));
-  $("loading-state").hidden = entries.length > 0 || !pending;
-  const status = $("feed-status");
-  status.hidden = !failed && !(pending && entries.length);
-  const retained = state.directoryError || state.entries.some((entry) =>
-    state.feedErrors.has(entry.workflowId) && (state.activeFeed === "*" || entry.workflowId === state.activeFeed));
-  status.textContent = failed
-    ? (entries.length
-      ? (retained ? "部分订阅读取失败，已保留上次读取的文章。可点击刷新重试。" : "部分订阅读取失败，其他文章仍可阅读。可点击刷新重试。")
-      : "订阅读取失败，请点击刷新重试。")
-    : "正在刷新，已显示的文章可以继续阅读。";
-  const empty = entries.length === 0 && !pending;
+  const failed = state.directoryError || sources.some((source) => state.feedErrors.has(source.workflowId)
+    && (state.activeSource === "*" || source.id === state.activeSource));
+  $("loading-state").hidden = entries.length > 0 || !state.loading;
+  $("feed-status").hidden = !sourceMessage && !failed && !(state.loading && entries.length);
+  $("feed-status").textContent = failed
+    ? (entries.length ? "部分订阅读取失败，已保留可阅读的内容。可点击刷新重试。" : "订阅读取失败，请点击刷新重试。")
+    : sourceMessage || "正在刷新，已显示的文章可以继续阅读。";
+  const empty = !entries.length && !state.loading;
   $("empty-state").hidden = !empty;
-  $("empty-title").textContent = failed ? "订阅暂时不可用" : "暂时没有文章";
-  $("empty-copy").textContent = failed
-    ? "请点击刷新重试；受保护的订阅无法从公开阅读页读取。"
-    : "刷新订阅后，新文章会显示在这里。";
-  updateArticleNavigation();
+  const noSources = !sources.length;
+  $("empty-title").textContent = failed ? "订阅暂时不可用" : noSources ? "这里还没有订阅源" : source ? source.title + "暂时没有条目" : "暂时没有条目";
+  $("empty-copy").textContent = sourceMessage || (failed ? "请点击刷新重试，已发布的内容会继续保留。"
+    : noSources ? view.title + "视图尚未分配订阅源。现有内容仍可从对应的视图阅读。"
+      : "当前公开订阅中还没有这个源的条目。新内容发布后会出现在这里。");
+  if (!failed && !sourceMessage && state.activeView === "social") {
+    $("empty-title").textContent = noSources ? "还没有社媒订阅" : "这里还没有帖子";
+    $("empty-copy").textContent = noSources ? "这里可以阅读已发布的社媒来源。" : "新内容发布后会出现在这里，可以稍后刷新或切换来源。";
+  }
+  $("empty-action").hidden = failed || (!noSources && !source);
+  $("empty-action").textContent = noSources ? "查看文章" : "查看全部" + view.title;
+}
+
+function entryRow(key) {
+  return Array.from($("article-list").children).find((row) => row.dataset.entry === key);
 }
 
 function updateEntryState(button, entry) {
   const read = isRead(entry);
   button.classList.toggle("read", read);
   button.classList.toggle("unread", !read);
-  button.setAttribute("aria-label", (read ? "已读：" : "未读：") + sourceLabel(entry) + "，" + entry.title);
+  const info = entry.view === "social" ? social.model(entry) : null;
+  button.setAttribute("aria-label", (read ? "已读：" : "未读：")
+    + (info ? (info.author || "作者未提供") + "，" + (info.title || "帖子") : sourceLabel(entry) + "，" + displayTitle(entry)));
+  button.querySelector(".read-label")?.replaceChildren(read ? "已读" : "");
   if (state.activeArticle?.key === entry.key) button.setAttribute("aria-current", "true");
   else button.removeAttribute("aria-current");
 }
 
 function updateReadState() {
-  // Keep list nodes, focus and scroll position intact while switching articles.
+  const scrollTop = $("timeline-scroll").scrollTop;
   const entriesByKey = new Map(state.entries.map((entry) => [entry.key, entry]));
   for (const button of $("article-list").children) {
     const entry = entriesByKey.get(button.dataset.entry);
     if (entry) updateEntryState(button, entry);
   }
-  for (const tab of $("feed-filters").children) {
-    const entries = tab.dataset.feed === "*" ? state.entries
-      : state.entries.filter((entry) => entry.workflowId === tab.dataset.feed);
-    const unread = unreadCount(entries);
-    updateFilterCount(tab, entries.length, unread);
-  }
+  renderFilters();
   const unread = unreadCount(filteredEntries());
   $("unread-summary").textContent = unread + " 篇未读";
   $("mark-workflow-read").hidden = unread === 0;
-  $("queue-unread").textContent = unread + " 篇未读";
-  updateArticleNavigation();
+  // Read typography can resize rows; preserve position instead of treating
+  // the browser's scroll anchoring adjustment as an upward gesture.
+  $("timeline-scroll").scrollTop = scrollTop;
 }
 
 function renderEntry(entry) {
+  if (entry.view === "social") {
+    const row = social.render(entry);
+    if (social.model(entry).fallback) row.dataset.socialFallback = "true";
+    updateEntryState(row, entry);
+    return row;
+  }
   const button = document.createElement("button");
   button.type = "button";
   button.className = "entry";
   button.dataset.entry = entry.key;
-  updateEntryState(button, entry);
-
+  const meta = document.createElement("span");
+  meta.className = "entry-meta";
   const source = document.createElement("span");
   source.className = "entry-source";
-  const workflow = document.createElement("span");
-  workflow.className = "source-workflow";
-  workflow.textContent = entry.workflowTitle;
-  source.append(workflow);
-  if (entry.sourceTitle) {
-    const divider = document.createElement("span");
-    divider.className = "source-divider";
-    divider.textContent = "/";
-    const name = document.createElement("span");
-    name.className = "source-name";
-    name.textContent = entry.sourceTitle;
-    source.append(divider, name);
-  }
-
+  const dot = document.createElement("span");
+  dot.className = "dot";
+  dot.setAttribute("aria-hidden", "true");
+  source.append(dot, sourceLabel(entry));
+  const right = document.createElement("span");
   const time = document.createElement("time");
   time.className = "entry-time";
   time.dateTime = Number.isFinite(Date.parse(entry.published)) ? new Date(entry.published).toISOString() : "";
   time.textContent = relativeTime(entry.published);
-  if (entry.published) time.title = exactTime(entry.published);
+  time.title = exactTime(entry.published);
+  const read = document.createElement("span");
+  read.className = "read-label";
+  right.append(time, read);
+  meta.append(source, right);
   const title = document.createElement("span");
   title.className = "entry-title";
-  title.textContent = entry.title;
-  button.append(source, time, title);
-
-  const excerpt = entry.excerpt;
-  if (excerpt) {
+  title.textContent = displayTitle(entry);
+  button.append(meta, title);
+  if (entry.excerpt) {
     const summary = document.createElement("span");
     summary.className = "entry-excerpt";
-    summary.textContent = excerpt;
+    summary.textContent = entry.excerpt;
     button.append(summary);
   }
-  if (entry.sourceTitle) {
-    const origin = document.createElement("span");
-    origin.className = "entry-origin";
-    origin.textContent = entry.sourceTitle;
-    button.append(origin);
-  }
-  if (entry.thumbnail) {
+  if (entry.view !== "article" && entry.thumbnail) {
     button.classList.add("has-thumbnail");
     const image = document.createElement("img");
     image.className = "entry-thumbnail";
@@ -633,12 +1046,10 @@ function renderEntry(entry) {
     image.alt = "";
     image.loading = "lazy";
     image.decoding = "async";
-    image.addEventListener("error", () => {
-      image.remove();
-      button.classList.remove("has-thumbnail");
-    }, { once: true });
+    image.addEventListener("error", () => { image.remove(); button.classList.remove("has-thumbnail"); }, { once: true });
     button.append(image);
   }
+  updateEntryState(button, entry);
   return button;
 }
 
@@ -649,6 +1060,7 @@ function showShareToast(message) {
   clearTimeout(shareToastTimer);
   toast.textContent = message;
   toast.hidden = false;
+  chrome.show();
   shareToastTimer = setTimeout(() => { toast.hidden = true; }, 5000);
 }
 
@@ -664,7 +1076,7 @@ async function copyOriginalLink(url) {
   input.readOnly = true;
   input.tabIndex = -1;
   input.setAttribute("aria-hidden", "true");
-  document.body.append(input);
+  $("reader-layer").append(input);
   try {
     input.focus({ preventScroll: true });
     input.select();
@@ -683,6 +1095,8 @@ async function shareArticle() {
   if (!entry?.link || button.disabled) return;
   const hadFocus = document.activeElement === button;
   button.disabled = true;
+  shareBusy = true;
+  chrome.show();
   $("share-toast").hidden = true;
   try {
     if (typeof navigator.share === "function") {
@@ -695,154 +1109,353 @@ async function shareArticle() {
       await copyOriginalLink(entry.link);
       showShareToast("链接已复制，可粘贴到 Karakeep");
     } catch {
-      showShareToast("复制失败，请从「看原文」复制链接");
+      showShareToast("复制失败，请从「阅读原文」复制链接");
     }
   } finally {
-    button.disabled = false;
+    shareBusy = false;
+    button.disabled = !state.activeArticle?.link;
+    chrome.show();
     if (hadFocus && state.activeArticle?.key === entry.key && document.activeElement === document.body) {
       button.focus({ preventScroll: true });
     }
   }
 }
 
+function snapshotList(focusKey = null) {
+  return {
+    view: state.activeView, source: state.activeSource,
+    listTop: $("timeline-scroll").scrollTop, sourceTop: $("feed-filters").scrollTop,
+    windowY: window.scrollY, focusKey,
+  };
+}
+
+function baseURL() { return "/reader" + location.search; }
+
+function currentRoute() { return parseReaderRoute(location.pathname, location.hash); }
+
+function hasEntryRoute() { return currentRoute().kind !== "list"; }
+
+function saveReadingPosition() {
+  if (settingsActive) return;
+  if (!state.readerOpen || !history.state?.readerBack) return;
+  history.replaceState({ ...history.state, readTop: $("article-view").scrollTop }, "");
+}
+
+function lockShell() {
+  if (state.readerOpen) return;
+  if (state.filtersOpen) syncSourceDrawer(false);
+  state.readerOpen = true;
+  state.listScrollY = window.scrollY;
+  document.body.style.top = -state.listScrollY + "px";
+  document.body.classList.add("reading-active");
+  syncReaderPresentation();
+  moveUndoToast();
+}
+
+function syncReaderPresentation() {
+  syncShell();
+  if (!state.readerOpen) return;
+  const layer = $("reader-layer");
+  const modal = !desktop.matches;
+  const top = $("article-view").scrollTop;
+  const focus = layer.contains(document.activeElement) ? document.activeElement : null;
+  $("shell-root").inert = modal;
+  layer.setAttribute("aria-modal", String(modal));
+  if (!layer.open || layer.matches(":modal") !== modal) {
+    const viewer = $("image-lightbox");
+    const viewerOpen = viewer.open;
+    const viewerFocus = viewer.contains(document.activeElement) ? document.activeElement : $("lightbox-close");
+    // Reopen the gallery last so it stays above a newly modal mobile reader.
+    if (viewerOpen) viewer.close();
+    if (layer.open) layer.close();
+    if (modal) layer.showModal();
+    else layer.show();
+    if (viewerOpen) {
+      viewer.showModal();
+      viewerFocus.focus({ preventScroll: true });
+    }
+    $("article-view").scrollTop = top;
+    if (!viewerOpen) focus?.focus({ preventScroll: true });
+  }
+}
+
+function moveUndoToast() {
+  const parent = $("image-lightbox").open ? $("image-lightbox") : state.readerOpen ? $("reader-layer") : document.body;
+  parent.append($("read-undo-toast"));
+  document.body.classList.toggle("has-read-undo", !$("read-undo-toast").hidden);
+}
+
 function showArticle(entry) {
-  if (!entry) return showTimeline();
   const changed = state.activeArticle?.key !== entry.key;
-  const contentChanged = state.activeArticle?.html !== entry.html;
-  if (changed || contentChanged) closeLightbox();
-  const scrollTop = $("article-view").scrollTop;
-  const scrollY = window.scrollY;
+  const contentChanged = changed || state.activeArticle?.html !== entry.html || state.activeArticle?.view !== entry.view;
+  if (contentChanged) disposeLightbox();
+  const restoreTop = changed ? Number(history.state?.readTop) || 0 : $("article-view").scrollTop;
   state.activeArticle = entry;
-  $("reader-notice").hidden = true;
+  lockShell();
   markRead(entry);
+  const isSocial = entry.view === "social";
+  const info = isSocial ? social.model(entry) : null;
+  $("reader-layer").classList.toggle("reading-social", isSocial);
+  $("social-reading-meta").hidden = !isSocial;
+  $("social-reading-meta").replaceChildren(...(isSocial ? [social.byline(entry, true)] : []));
+  $("article-title").classList.toggle("social-accessible-title", isSocial && !info.title);
+  $("article-title").classList.toggle("community-reader-title", isSocial && Boolean(info.title));
+  $("article-title").textContent = isSocial ? info.title || (info.author || "作者未提供") + "的帖子" : displayTitle(entry);
   $("article-source").textContent = sourceLabel(entry);
-  const date = $("article-date");
-  date.textContent = exactTime(entry.published);
-  date.dateTime = Number.isFinite(Date.parse(entry.published)) ? new Date(entry.published).toISOString() : "";
-  date.title = exactTime(entry.published);
-  $("article-title").textContent = entry.title;
+  $("article-date").textContent = exactTime(entry.published);
+  $("article-date").dateTime = Number.isFinite(Date.parse(entry.published)) ? new Date(entry.published).toISOString() : "";
+  $("reading-meta").hidden = isSocial;
+  $("reader-loading").hidden = true;
   if (contentChanged) {
     $("article-content").replaceChildren(safeArticleFragment(entry.html, entry.baseURL));
     prepareArticleImages();
+    if (isSocial) social.prepareReader(entry, $("article-content"));
     for (const paragraph of $("article-content").querySelectorAll(":scope > p")) {
       if (paragraph.children.length === 1 && paragraph.firstElementChild.tagName === "STRONG"
-          && ["AI 摘要", "AI 翻译", "原文"].includes(paragraph.textContent.trim())) {
-        paragraph.classList.add("content-label");
-      }
+          && ["AI 摘要", "AI 翻译", "原文"].includes(paragraph.textContent.trim())) paragraph.classList.add("content-label");
     }
   }
   const content = $("article-content");
-  $("article-body-empty").hidden = Boolean(content.textContent.trim()
-    || content.querySelector("img[src]:not([src='']), video[src]:not([src='']), video source[src]:not([src=''])"));
+  const empty = !content.textContent.trim() && !content.querySelector("img[src], video[src], video source[src]");
+  $("article-body-empty").hidden = !empty;
   $("article-body-empty").textContent = entry.link
-    ? "这篇文章未提供正文。可点击「看原文」继续阅读。" : "这篇文章未提供正文，也未提供原文链接。";
+    ? "这篇文章没有正文。订阅只提供了标题。可以前往原文继续阅读。"
+    : "这篇文章没有正文。订阅只提供了标题，可返回列表继续阅读。";
+  if (isSocial) $("article-body-empty").textContent = "这条帖子没有正文，可以前往原文继续阅读。";
   const original = $("original-link");
-  if (entry.link) {
-    original.href = entry.link;
-    original.hidden = false;
-  } else {
-    original.removeAttribute("href");
-    original.hidden = true;
-  }
-  $("share-article").hidden = !entry.link;
+  original.setAttribute("aria-disabled", String(!entry.link));
+  if (entry.link) original.href = entry.link;
+  else original.removeAttribute("href");
+  $("share-article").disabled = !entry.link;
+  $("share-article").setAttribute("aria-label", entry.link ? "分享文章" : "分享不可用：没有原文链接");
+  original.setAttribute("aria-label", entry.link ? "阅读原文" : "原文不可用：没有原文链接");
   if (changed) $("share-toast").hidden = true;
-  syncViews();
-  document.title = entry.title + " · RSS 阅读";
+  $("reader-layer").classList.remove("loading");
+  document.title = $("article-title").textContent + " · RSS 阅读";
   updateReadState();
-  $("article-view").scrollTop = changed ? 0 : scrollTop;
-  if (!desktop.matches) {
-    window.scrollTo(0, changed ? 0 : scrollY);
-    if (changed) $("article-title").focus({ preventScroll: true });
+  chrome.ignoreScroll();
+  $("article-view").scrollTop = restoreTop;
+  if (changed) {
+    $("article-title").focus({ preventScroll: true });
+    chrome.reset();
   }
 }
 
-function syncViews() {
-  const reading = Boolean(state.activeArticle);
-  const focused = desktop.matches && reading && state.focusMode;
-  document.body.classList.toggle("reading-active", reading);
-  document.body.classList.toggle("focus-mode", focused);
-  $("workflow-navigation").hidden = reading && (!desktop.matches || focused);
-  $("timeline-view").hidden = reading && (!desktop.matches || focused);
-  $("feed-filters").hidden = !desktop.matches && !state.filtersOpen;
-  $("toggle-workflows").setAttribute("aria-expanded", String(state.filtersOpen));
-  $("article-view").hidden = !reading;
-  $("detail-empty").hidden = !desktop.matches || reading;
-  $("focus-article").setAttribute("aria-pressed", String(focused));
+function navigationEntries() {
+  const entries = new Map(state.entries.map((entry) => [entry.key, entry]));
+  return state.navigationKeys.map((key) => entries.get(key)).filter(Boolean);
 }
 
-function setFocusMode(focused) {
-  // Retain the visible paragraph while its measure changes between preview and focus.
-  const scroller = $("article-view");
-  const anchor = Array.from($("article-content").children).find((node) =>
-    node.getBoundingClientRect().bottom > scroller.getBoundingClientRect().top + 90);
-  const top = anchor?.getBoundingClientRect().top;
-  const scrollTop = scroller.scrollTop;
-  state.focusMode = focused;
-  window.history.replaceState({ ...window.history.state, readerFocus: focused }, "");
-  syncViews();
-  scroller.scrollTop = scrollTop;
-  if (anchor && scrollTop > 0) scroller.scrollTop += anchor.getBoundingClientRect().top - top;
-  (focused ? $("back-to-list") : $("focus-article")).focus({ preventScroll: true });
-}
-
-function updateArticleNavigation() {
-  const entries = filteredEntries();
+function switchArticle(offset, keyboard = false) {
+  const entries = navigationEntries();
   const index = entries.findIndex((entry) => entry.key === state.activeArticle?.key);
-  $("previous-article").disabled = index <= 0;
-  $("next-article").disabled = index < 0 || index >= entries.length - 1;
+  if (index >= 0 && entries[index + offset]) openEntry(entries[index + offset], keyboard);
 }
 
-function switchArticle(offset) {
-  const entries = filteredEntries();
-  const index = entries.findIndex((entry) => entry.key === state.activeArticle?.key);
-  if (index >= 0 && entries[index + offset]) openEntry(entries[index + offset]);
+function restoreList(snapshot) {
+  if (!snapshot) return;
+  if (state.activeView !== snapshot.view || state.activeSource !== snapshot.source) {
+    state.activeView = normalizeView(snapshot.view);
+    state.activeSource = snapshot.source || "*";
+    renderTimeline();
+  }
+  $("timeline-scroll").scrollTop = Number(snapshot.listTop) || 0;
+  $("feed-filters").scrollTop = Number(snapshot.sourceTop) || 0;
+  window.scrollTo(0, Number(snapshot.windowY) || 0);
 }
 
 function showTimeline() {
-  closeLightbox();
-  const previous = state.activeArticle;
+  const wasOpen = state.readerOpen;
+  const selection = state.pendingSelection;
+  state.pendingSelection = null;
+  disposeLightbox();
   state.activeArticle = null;
-  state.focusMode = false;
+  state.readerOpen = false;
+  state.exitPending = false;
+  $("reader-layer").close();
+  $("shell-root").inert = false;
+  document.body.classList.remove("reading-active");
+  document.body.style.top = "";
   $("share-toast").hidden = true;
-  $("reader-notice").hidden = true;
-  syncViews();
+  chrome.stop();
+  moveUndoToast();
   document.title = "阅读 · RSS Pipeline";
+  syncShell();
+  if (wasOpen) {
+    restoreList(state.baseSnapshot);
+    (entryRow(state.baseSnapshot?.focusKey) || $("timeline-heading")).focus({ preventScroll: true });
+    history.replaceState({ readerVersion: 2, list: state.baseSnapshot || snapshotList() }, "");
+  }
   updateReadState();
-  if (previous && !desktop.matches) {
-    window.scrollTo(0, state.listScrollY);
-    Array.from($("article-list").children).find((row) => row.dataset.entry === previous.key)?.focus({ preventScroll: true });
+  if (selection) {
+    selectList(selection.view, selection.source, selection.resetSources);
+    const target = selection.resetSources
+      ? $("view-rail").querySelector('[data-view="' + state.activeView + '"]')
+      : Array.from($("feed-filters").children).find((node) => node.dataset.source === state.activeSource);
+    target?.focus({ preventScroll: true });
   }
 }
 
-function routeFromHash() {
-  const match = window.location.hash.match(/^#entry=(.*)$/);
-  if (!match) return showTimeline();
-  let key;
-  try { key = decodeURIComponent(match[1]); }
-  catch { return showUnavailableArticle(); }
-  const entry = state.entries.find((candidate) => candidate.key === key);
-  if (entry) {
-    state.focusMode = Boolean(window.history.state?.readerFocus);
-    return showArticle(entry);
+function ensureReaderHistory() {
+  if (history.state?.readerVersion === 2 && history.state.readerBack) {
+    state.baseSnapshot = history.state.list;
+    return;
   }
-  showUnavailableArticle();
+  const url = location.pathname + location.search + location.hash;
+  state.baseSnapshot = history.state?.list || snapshotList();
+  history.replaceState({ readerVersion: 2, list: state.baseSnapshot }, "", baseURL());
+  history.pushState({ readerVersion: 2, readerBack: true, readerDepth: 1, list: state.baseSnapshot, cold: true }, "", url);
 }
 
-function showUnavailableArticle() {
-  showTimeline();
-  if (!state.loading) {
-    $("reader-notice").textContent = "这篇文章暂时无法打开，可能已不在订阅中。请刷新重试，或从列表选择其他文章。";
-    $("reader-notice").hidden = false;
+function routeFromLocation(event) {
+  if (location.pathname.startsWith("/reader/settings")) {
+    settingsDepth = history.state?.settingsDepth || settingsDepth;
+    if (settingsDirtyBack) {
+      settingsDirtyBack = false;
+      settingsUI?.returnReading?.();
+      return;
+    }
+    void openSettings(location.pathname, true);
+    return;
   }
-}
-
-function openEntry(entry) {
-  const reading = Boolean(state.activeArticle);
-  if (!reading && !desktop.matches) state.listScrollY = window.scrollY;
-  const method = desktop.matches || reading ? "replaceState" : "pushState";
-  const readerBack = reading ? Boolean(window.history.state?.readerBack) : !desktop.matches;
-  window.history[method]({ entry: entry.key, readerBack, readerFocus: state.focusMode }, "", "#entry=" + encodeURIComponent(entry.key));
+  if (settingsActive) {
+    if (!settingsReturnAuthorized && settingsUI?.hasChanges?.()) {
+      if (!settingsDirtyBack) { settingsDirtyBack = true; history.go(Math.max(1, settingsDepth)); }
+      return;
+    }
+    returnFromSettings(); return;
+  }
+  if (event?.type === "popstate" || event?.type === "hashchange") state.exitPending = false;
+  const route = currentRoute();
+  if (route.kind === "list") {
+    const viewerEntry = state.entries.find((entry) => entry.key === history.state?.timelineViewer);
+    if (viewerEntry) {
+      restoreList(history.state.list);
+      restoreSocialLightbox(viewerEntry, history.state.imageIndex || 0);
+      return;
+    }
+    showTimeline();
+    syncSourceDrawer(Boolean(history.state?.drawer));
+    history.replaceState({ ...history.state, readerVersion: 2, list: snapshotList() }, "");
+    return;
+  }
+  if (route.kind === "invalid") return unavailableEntry(true);
+  ensureReaderHistory();
+  const entry = resolveEntry(state.entries, route);
+  if (!entry) return unavailableEntry(false);
+  if (route.kind === "legacy") {
+    const path = entryPath(entry);
+    if (!path) return unavailableEntry(true);
+    history.replaceState({ ...history.state, entry: entry.key }, "", path + location.search);
+  }
+  state.baseSnapshot = history.state?.list || state.baseSnapshot || snapshotList();
+  if (!state.navigationKeys.length || history.state?.cold) {
+    if (history.state?.cold) {
+      state.activeView = entry.view;
+      state.activeSource = "*";
+      renderTimeline();
+      state.baseSnapshot = { ...snapshotList(), focusKey: entry.key };
+      history.replaceState({ ...history.state, list: state.baseSnapshot, cold: false }, "");
+    } else restoreList(state.baseSnapshot);
+    state.navigationKeys = filteredEntries().map((entry) => entry.key);
+  }
   showArticle(entry);
+  if (history.state?.viewer) restoreLightbox(history.state.imageIndex || 0);
+  else if ($("image-lightbox").open) disposeLightbox();
+}
+
+function unavailableEntry(malformed) {
+  if (!malformed && (state.loading || !state.loaded || state.failures || state.directoryError)) {
+    lockShell();
+    state.activeArticle = null;
+    $("reader-layer").classList.add("loading");
+    $("reader-layer").classList.remove("reading-social");
+    $("social-reading-meta").hidden = true;
+    $("article-title").classList.remove("social-accessible-title", "community-reader-title");
+    $("article-title").textContent = state.loading || !state.loaded ? "正在打开这篇文章" : "暂时无法载入这篇文章";
+    $("reader-loading-message").textContent = state.loading || !state.loaded ? "正在读取已发布的订阅，请稍候。" : "部分订阅读取失败。可以重试，或关闭阅读层继续浏览。";
+    $("reader-loading").hidden = false;
+    $("retry-entry").hidden = state.loading || !state.loaded;
+    $("reading-meta").hidden = true;
+    $("article-body-empty").hidden = true;
+    $("article-content").replaceChildren();
+    $("article-title").focus({ preventScroll: true });
+    return;
+  }
+  // Only a complete successful load (or a malformed identity) proves absence.
+  if (state.exitPending) return;
+  if (history.state?.readerBack) {
+    state.exitPending = true;
+    history.go(-(history.state.readerDepth || 1));
+  } else {
+    history.replaceState({ readerVersion: 2 }, "", baseURL());
+    showTimeline();
+  }
+  $("reader-notice").textContent = "这篇文章已不在当前订阅中。你可以从列表继续阅读。";
+  $("reader-notice").hidden = false;
+}
+
+function openEntry(entry, keyboard = false) {
+  const path = entryPath(entry);
+  if (!path) return unavailableEntry(true);
+  const reading = state.readerOpen;
+  if (reading) saveReadingPosition();
+  if (!reading) {
+    state.baseSnapshot = snapshotList(entry.key);
+    state.navigationKeys = filteredEntries().map((entry) => entry.key);
+    history.replaceState({ readerVersion: 2, list: state.baseSnapshot }, "", baseURL());
+  }
+  history.pushState({
+    readerVersion: 2, readerBack: true, readerDepth: reading ? (history.state?.readerDepth || 1) + 1 : 1,
+    entry: entry.key, list: state.baseSnapshot, readTop: 0,
+  }, "", path + location.search);
+  showArticle(entry);
+  if (!keyboard) chrome.show();
+}
+
+function closeReader() {
+  if (state.exitPending) return;
+  if ($("image-lightbox").open) return closeLightbox();
+  saveReadingPosition();
+  if (history.state?.readerBack) {
+    state.exitPending = true;
+    history.go(-(history.state.readerDepth || 1));
+  } else {
+    history.replaceState({ readerVersion: 2 }, "", baseURL());
+    showTimeline();
+  }
+}
+
+async function showOriginalQuote(entry, index) {
+  const content = $("article-content");
+  const quotes = Array.from(content.querySelectorAll(".social-reader-quote"))
+    .filter((node) => !node.parentElement.closest(".social-reader-quote"));
+  const original = Array.from(content.querySelectorAll(".content-label")).findLast((node) => node.textContent.trim() === "原文");
+  const originals = original ? quotes.filter((node) => original.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) : quotes;
+  const target = originals[index];
+  if (!target) return;
+  const controller = new AbortController();
+  let interrupted = false;
+  for (const name of ["wheel", "touchstart", "keydown"]) $("article-view").addEventListener(name, () => { interrupted = true; }, { once: true, passive: true, signal: controller.signal });
+  target.scrollIntoView({ block: "start" });
+  saveReadingPosition();
+  // Published translations can repeat media before the original. Their late
+  // intrinsic sizes must not leave the requested quote outside the viewport.
+  const preceding = Array.from(content.querySelectorAll("img, video[poster]"))
+    .filter((node) => node.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING);
+  await Promise.allSettled(preceding.map((node) => {
+    if (node.tagName === "IMG") return node.decode();
+    const poster = new Image();
+    poster.src = node.poster;
+    return poster.decode();
+  }).concat(document.fonts.ready));
+  requestAnimationFrame(() => {
+    controller.abort();
+    if (!interrupted && state.readerOpen && state.activeArticle?.key === entry.key && target.isConnected) {
+      target.scrollIntoView({ block: "start" });
+      saveReadingPosition();
+    }
+  });
 }
 
 async function fetchReader(url) {
@@ -854,40 +1467,70 @@ async function fetchReader(url) {
 }
 
 async function refreshFeeds() {
-  if (state.loading) return;
+  if (state.loading || settingsActive) return;
   state.loading = true;
   $("refresh").disabled = true;
   $("refresh").setAttribute("aria-busy", "true");
   $("sync-status").textContent = "正在刷新";
   renderTimeline();
   try {
-    const directoryResponse = await fetchReader("/reader/api/feeds");
-    const feeds = await directoryResponse.json();
-    if (!Array.isArray(feeds)) throw new Error("工作流列表暂不可用");
-    state.feeds = feeds.filter((feed) => typeof feed.id === "string" && typeof feed.title === "string");
+    const directoryResponse = await fetchReader("/reader/api/subscriptions");
+    const { subscriptions } = await directoryResponse.json();
+    if (settingsActive) return;
+    if (!Array.isArray(subscriptions)) throw new Error("订阅列表暂不可用");
+    state.feeds = subscriptions.filter((feed) => typeof feed.id === "string" && typeof feed.title === "string")
+      .map((feed) => ({ ...feed, subscriptionId: feed.id, id: feed.workflow_id || feed.id }));
+    for (const feed of state.feeds) {
+      const oldIds = (feed.source_ids || []).map((id) => JSON.stringify([feed.id, id]));
+      let legacySource = false;
+      try {
+        const [workflowId, sourceId] = JSON.parse(state.activeSource);
+        legacySource = workflowId === feed.id && typeof sourceId === "string"
+          && !sourceId.startsWith("subscription:");
+      } catch { /* The all-sources selection is intentionally not JSON. */ }
+      if (oldIds.includes(state.activeSource) || legacySource) {
+        const originalSource = state.activeSource;
+        state.activeSource = subscriptionIdentity(feed);
+        if (state.baseSnapshot?.source === originalSource) state.baseSnapshot.source = state.activeSource;
+        if (history.state?.list?.source === originalSource) {
+          history.replaceState({ ...history.state, list: { ...history.state.list, source: state.activeSource } }, "");
+        }
+      }
+    }
     state.directoryError = false;
-    if (!state.feeds.some((feed) => feed.id === state.activeFeed)) state.activeFeed = "*";
+
     state.entries = state.entries.filter((entry) => state.feeds.some((feed) => feed.id === entry.workflowId));
+    state.loadedFeeds = new Set([...state.loadedFeeds].filter((id) => state.feeds.some((feed) => feed.id === id)));
     state.failures = 0;
     state.feedErrors.clear();
-    state.pendingFeeds = new Set(state.feeds.map((feed) => feed.id));
+    const available = state.feeds.filter((feed) => feed.status !== "invalid"
+      && feed.status !== "preparing" && (feed.status !== "paused"
+        || !state.loadedFeeds.has(feed.id)));
+    state.pendingFeeds = new Set(available.map((feed) => feed.id));
+    state.entries = state.entries.map((entry) => {
+      const feed = state.feeds.find((candidate) => candidate.id === entry.workflowId);
+      return feed ? { ...entry, sourceId: subscriptionIdentity(feed), view: normalizeView(feed.view), workflowTitle: feed.title } : entry;
+    });
+    reconcileSubscriptions();
     renderTimeline();
     // Independent subscriptions become readable as soon as they arrive. A stalled
     // source has a deadline and cannot keep the whole reader waiting indefinitely.
-    const queue = [...state.feeds];
+    const queue = [...available];
     const worker = async () => {
       while (queue.length) {
         const feed = queue.shift();
         try {
-          const response = await fetchReader("/feeds/" + encodeURIComponent(feed.id) + ".xml");
+          const response = await fetchReader(feed.url);
           const entries = parseFeed(await response.text(), feed);
           state.entries = state.entries.filter((entry) => entry.workflowId !== feed.id).concat(entries);
+          state.loadedFeeds.add(feed.id);
         } catch {
           state.failures += 1;
           state.feedErrors.add(feed.id);
         } finally {
           state.pendingFeeds.delete(feed.id);
           renderTimeline();
+          if (hasEntryRoute()) routeFromLocation();
         }
       }
     };
@@ -896,44 +1539,91 @@ async function refreshFeeds() {
       ? "部分订阅未能读取，可点击刷新重试"
       : "已更新 · " + new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
     state.loading = false;
+    state.loaded = true;
+    reconcileSourceSelection();
+    if (state.restorePending) {
+      if (state.readerOpen) state.navigationKeys = filteredEntries().map((entry) => entry.key);
+      state.restorePending = false;
+    }
     renderTimeline();
-    if (window.location.hash.startsWith("#entry=")) routeFromHash();
+    if (hasEntryRoute()) routeFromLocation();
   } catch {
     state.directoryError = true;
-    $("sync-status").textContent = "工作流列表暂不可用，可点击刷新重试";
+    $("sync-status").textContent = "订阅列表暂不可用，可点击刷新重试";
     if (state.entries.length === 0) state.failures += 1;
     state.loading = false;
+    state.loaded = true;
+    if (state.restorePending) {
+      if (state.readerOpen) state.navigationKeys = filteredEntries().map((entry) => entry.key);
+      state.restorePending = false;
+    }
     renderTimeline();
   } finally {
     state.loading = false;
     $("refresh").disabled = false;
     $("refresh").setAttribute("aria-busy", "false");
     $("article-list").setAttribute("aria-busy", "false");
+    if (hasEntryRoute()) routeFromLocation();
+    clearTimeout(preparationTimer);
+    if (!settingsActive && (refreshAfterSettings || state.feeds.some((feed) => feed.status === "preparing"))) {
+      preparationTimer = setTimeout(refreshFeeds, refreshAfterSettings ? 0 : 5000);
+      refreshAfterSettings = false;
+    }
   }
 }
 
+for (const control of document.querySelectorAll(".rail-settings, .mobile-settings")) {
+  control.addEventListener("click", () => void openSettings());
+}
+
 $("feed-filters").addEventListener("click", (event) => {
-  const tab = event.target.closest("[data-feed]");
-  if (!tab) return;
-  state.activeFeed = tab.dataset.feed;
-  state.filtersOpen = false;
-  syncViews();
-  $("reader-notice").hidden = true;
-  if (state.activeArticle && !filteredEntries().some((entry) => entry.key === state.activeArticle.key)) {
-    window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    showTimeline();
-  }
-  renderTimeline();
-  $("timeline-scroll").scrollTop = 0;
-  if (!desktop.matches) $("toggle-workflows").focus({ preventScroll: true });
+  const button = event.target.closest("[data-source]");
+  if (!button) return;
+  selectList(state.activeView, button.dataset.source);
+  if (state.filtersOpen) closeSources();
+});
+for (const nav of [$("view-rail"), $("view-bottom")]) nav.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-view]");
+  if (button) selectView(button.dataset.view);
+});
+$("empty-action").addEventListener("click", () => {
+  if (!sourcesForView().length) selectView("article");
+  else selectList(state.activeView, "*");
 });
 
 $("article-list").addEventListener("click", (event) => {
   const row = event.target.closest("[data-entry]");
   if (!row) return;
   const entry = state.entries.find((candidate) => candidate.key === row.dataset.entry);
-  if (entry) openEntry(entry);
+  if (!entry) return;
+  if (entry.view === "social") {
+    if (event.target.closest("a[href]")) return;
+    if (event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const image = event.target.closest("[data-social-image]");
+    if (image) return openSocialLightbox(entry, Number(image.dataset.socialImage), image);
+    if (!window.getSelection().isCollapsed) return;
+    const quote = event.target.closest(".social-more-quote");
+    openEntry(entry);
+    if (quote) showOriginalQuote(entry, Number(quote.dataset.quoteIndex));
+    return;
+  }
+  openEntry(entry);
 });
+
+$("article-list").addEventListener("keydown", (event) => {
+  if (!event.target.matches(".social-entry") || !["Enter", " "].includes(event.key)) return;
+  event.preventDefault();
+  const entry = state.entries.find((entry) => entry.key === event.target.dataset.entry);
+  if (entry) openEntry(entry, true);
+});
+
+let socialClampFrame;
+function scheduleSocialClamps() {
+  cancelAnimationFrame(socialClampFrame);
+  socialClampFrame = requestAnimationFrame(() => social.updateClamps($("article-list")));
+}
+new ResizeObserver(scheduleSocialClamps).observe($("article-list"));
+document.fonts.ready.then(scheduleSocialClamps);
 
 $("mark-workflow-read").addEventListener("click", markWorkflowRead);
 $("undo-read").addEventListener("click", undoWorkflowRead);
@@ -941,21 +1631,27 @@ $("undo-read-countdown").addEventListener("click", undoWorkflowRead);
 document.addEventListener("visibilitychange", updateReadUndoCountdown);
 window.addEventListener("pageshow", updateReadUndoCountdown);
 
-$("back-to-list").addEventListener("click", () => {
-  if (desktop.matches && state.focusMode) return setFocusMode(false);
-  if (window.location.hash.startsWith("#entry=") && window.history.state?.readerBack) {
-    window.history.back();
-  } else {
-    window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    showTimeline();
+$("back-to-list").addEventListener("click", closeReader);
+$("close-reader").addEventListener("click", closeReader);
+$("reader-layer").addEventListener("cancel", (event) => { event.preventDefault(); closeReader(); });
+$("reader-layer").addEventListener("keydown", (event) => {
+  if (event.key !== "Tab" || desktop.matches) return;
+  const targets = Array.from($("reader-layer").querySelectorAll("button, a[href], [tabindex='0']"))
+    .filter((node) => !node.disabled && !node.closest("[inert]") && node.getClientRects().length
+      && getComputedStyle(node).visibility !== "hidden");
+  if (!targets.length) return;
+  const index = targets.indexOf(document.activeElement);
+  if (event.shiftKey ? index <= 0 : index === targets.length - 1) {
+    event.preventDefault();
+    targets[event.shiftKey ? targets.length - 1 : 0].focus({ preventScroll: true });
   }
 });
-
-$("focus-article").addEventListener("click", () => setFocusMode(!state.focusMode));
-$("toggle-workflows").addEventListener("click", () => {
-  state.filtersOpen = !state.filtersOpen;
-  syncViews();
-});
+$("toggle-workflows").addEventListener("click", openSources);
+$("expand-sources").addEventListener("click", expandSources);
+$("reader-expand-sources").addEventListener("click", expandSources);
+$("collapse-sources").addEventListener("click", collapseSources);
+$("source-scrim").addEventListener("click", closeSources);
+$("retry-entry").addEventListener("click", refreshFeeds);
 $("refresh").addEventListener("click", refreshFeeds);
 $("article-content").addEventListener("click", (event) => {
   const image = event.target.closest("img.image-preview")
@@ -1015,22 +1711,50 @@ $("lightbox-image").addEventListener("error", () => {
   $("lightbox-status").hidden = false;
   $("lightbox-status").textContent = "图片暂时无法加载，可切换其他图片或关闭后重试。";
 });
+let swipeStart = null;
+$("image-lightbox").addEventListener("pointerdown", (event) => {
+  if (event.pointerType !== "touch" || !event.isPrimary || event.clientX <= 20 || event.clientX >= innerWidth - 20) { swipeStart = null; return; }
+  swipeStart = { x: event.clientX, y: event.clientY };
+});
+$("image-lightbox").addEventListener("pointerup", (event) => {
+  if (!swipeStart) return;
+  const dx = event.clientX - swipeStart.x, dy = event.clientY - swipeStart.y;
+  swipeStart = null;
+  if (lightbox.images.length > 1 && Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.5) showLightboxImage(lightbox.index + (dx < 0 ? 1 : -1));
+});
+$("image-lightbox").addEventListener("pointercancel", () => { swipeStart = null; });
+$("original-link").addEventListener("click", (event) => {
+  if ($("original-link").getAttribute("aria-disabled") === "true") event.preventDefault();
+});
 $("share-article").addEventListener("click", shareArticle);
-$("previous-article").addEventListener("click", () => switchArticle(-1));
-$("next-article").addEventListener("click", () => switchArticle(1));
 document.addEventListener("keydown", (event) => {
-  if ($("image-lightbox").open || !desktop.matches || !state.activeArticle || event.defaultPrevented
+  if (event.key === "Escape" && desktop.matches && state.readerOpen
+      && !state.filtersOpen && !$("image-lightbox").open && !event.defaultPrevented) {
+    event.preventDefault();
+    closeReader();
+    return;
+  }
+  if (settingsActive || $("image-lightbox").open || state.filtersOpen || !desktop.matches || !state.activeArticle || event.defaultPrevented
       || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
       || event.target.closest("input, textarea, select, [contenteditable], [role='textbox']")) return;
   const offset = event.key === "j" ? 1 : event.key === "k" ? -1 : 0;
   if (offset) {
     event.preventDefault();
-    switchArticle(offset);
+    switchArticle(offset, true);
   }
 });
-desktop.addEventListener("change", syncViews);
-window.addEventListener("popstate", routeFromHash);
-window.addEventListener("hashchange", routeFromHash);
+desktop.addEventListener("change", () => {
+  if (state.readerOpen && state.filtersOpen) syncSourceDrawer(false);
+  syncReaderPresentation();
+});
+wide.addEventListener("change", () => {
+  if (state.readerOpen && state.filtersOpen) syncSourceDrawer(false);
+  syncReaderPresentation();
+});
+$("article-view").addEventListener("scroll", saveReadingPosition, { passive: true });
+window.addEventListener("pagehide", saveReadingPosition);
+window.addEventListener("popstate", routeFromLocation);
+window.addEventListener("hashchange", routeFromLocation);
 window.addEventListener("storage", (event) => {
   if (event.storageArea !== localStorage) return;
   if (event.key === null) pendingReadUndo?.snapshot.clear();
@@ -1038,18 +1762,18 @@ window.addEventListener("storage", (event) => {
   if (event.key === null || event.key.startsWith(STORAGE_PREFIX)) updateReadState();
 });
 readChannel?.addEventListener("message", (event) => {
-  if (typeof event.data === "string") pendingReadUndo?.snapshot.delete(event.data);
+  if (typeof event.data === "string") { pendingReadUndo?.snapshot.delete(event.data); updateReadState(); }
 });
 
-$("feed-filters").addEventListener("scroll", updateFilterOverflow, { passive: true });
-new ResizeObserver(updateFilterOverflow).observe($("feed-filters"));
 new ResizeObserver(() => {
   document.documentElement.style.setProperty("--read-undo-height", $("read-undo-toast").getBoundingClientRect().height + "px");
+  document.body.classList.toggle("has-read-undo", !$("read-undo-toast").hidden);
 }).observe($("read-undo-toast"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261207.10", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261208.1", { scope: "/reader" }).catch(() => {}));
 }
 
-syncViews();
+initializeShell();
+routeFromLocation();
 refreshFeeds();

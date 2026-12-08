@@ -10,36 +10,74 @@
   <meta name="apple-mobile-web-app-title" content="RSS 阅读">
   <meta name="description" content="阅读 RSS Pipeline 发布的文章。">
   <title>阅读 · RSS Pipeline</title>
-  <link rel="manifest" href="/reader/manifest.webmanifest?v=20261207.10">
-  <link rel="apple-touch-icon" href="/reader/assets/icon-180.png?v=20261207.10">
-  <link rel="icon" href="/reader/assets/icon.svg?v=20261207.10" type="image/svg+xml">
-  <link rel="stylesheet" href="/reader/assets/reader.css?v=20261207.10">
-  <script type="module" src="/reader/assets/reader.js?v=20261207.10"></script>
+  <link rel="manifest" href="/reader/manifest.webmanifest?v=20261208.1">
+  <link rel="apple-touch-icon" href="/reader/assets/icon-180.png?v=20261208.1">
+  <link rel="icon" href="/reader/assets/icon.svg?v=20261208.1" type="image/svg+xml">
+  <link rel="stylesheet" href="/reader/assets/reader.css?v=20261208.1">
+  <script type="module" src="/reader/assets/reader.js?v=20261208.1"></script>
 </head>
 <body>
-  <div class="app-shell">
-    <header class="site-header">
-      <button id="back-to-list" class="back-button" type="button" aria-label="返回目录">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 4-6 6 6 6M2 10h15"/></svg>
-        <span>返回目录</span>
-      </button>
-      <a class="brand" href="/reader" aria-label="RSS 阅读首页">
-        <img class="brand-icon" src="/reader/assets/icon.svg?v=20261207.10" width="26" height="26" alt="" aria-hidden="true">
-        <span class="brand-name">RSS 阅读</span>
-      </a>
-      <div class="header-tools">
-        <button id="share-article" class="icon-button share-button" type="button" hidden>
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 12V2.5m-3.5 3.5L10 2.5 13.5 6M6 8H4.5v9h11V8H14"/></svg>
-          <span>分享</span>
-        </button>
-        <span id="sync-status" class="sync-status" role="status" aria-live="polite"></span>
-        <button id="refresh" class="icon-button refresh-button" type="button" aria-label="刷新订阅">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.1 7.2A6.5 6.5 0 0 0 4.8 5.3L3 7.1M3 7.1V3.8M3 7.1h3.3M3.9 12.8a6.5 6.5 0 0 0 11.3 1.9l1.8-1.8m0 0v3.3m0-3.3h-3.3"/></svg>
-          <span>刷新</span>
-        </button>
+  <main id="shell-root" class="shell">
+    <aside class="rail" aria-label="阅读视图">
+      <a class="rail-brand" href="/reader" aria-label="RSS 阅读首页"><img class="brand-icon" src="/reader/assets/icon.svg?v=20261208.1" width="28" height="28" alt=""></a>
+      <nav id="view-rail" class="view-links" aria-label="视图"></nav>
+      <button class="rail-settings icon" type="button" aria-label="设置" title="设置"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 2-.5 2-2 .9-1.8-.6-2 3.4L3 9v2l-1.3 1.3 2 3.4 1.8-.6 2 .9.5 2h4l.5-2 2-.9 1.8.6 2-3.4L17 11V9l1.3-1.3-2-3.4-1.8.6-2-.9-.5-2Z"/><circle cx="10" cy="10" r="3"/></svg><span>设置</span></button>
+    </aside>
+    <aside id="workflow-navigation" class="sources" aria-label="当前视图的订阅源">
+      <div class="sources-head"><span class="sources-brand">RSS 阅读</span><button id="collapse-sources" class="icon" type="button" aria-label="收起来源栏"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h14v14H3zM7 3v14m7-11-4 4 4 4"/></svg></button></div>
+      <div class="sources-label"><span>订阅源</span><span id="source-total"></span></div>
+      <nav id="feed-filters" class="source-list" aria-label="按来源筛选"></nav>
+      <p class="source-note">阅读记录保存在本机。</p>
+    </aside>
+    <div id="source-resizer" class="source-resizer" role="separator" tabindex="0" aria-label="调整来源栏宽度" aria-orientation="vertical" aria-valuemin="200" aria-valuemax="360" aria-valuenow="248"></div>
+    <section id="timeline-view" class="list-pane" aria-labelledby="timeline-heading">
+      <header class="list-header">
+        <div class="list-heading"><button id="expand-sources" class="icon" type="button" aria-label="展开来源栏" aria-expanded="false" aria-controls="workflow-navigation"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h14v14H3zM7 3v14m3-11 4 4-4 4"/></svg></button><h1 id="timeline-heading" tabindex="-1">留待慢读</h1></div>
+        <div class="header-tools"><span class="mobile-brand-label"><img src="/reader/assets/icon.svg?v=20261208.1" width="20" height="20" alt="">RSS 阅读</span><span id="sync-status" class="sync-status" role="status"></span><button class="mobile-settings icon" type="button" aria-label="设置" title="设置"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 2-.5 2-2 .9-1.8-.6-2 3.4L3 9v2l-1.3 1.3 2 3.4 1.8-.6 2 .9.5 2h4l.5-2 2-.9 1.8.6 2-3.4L17 11V9l1.3-1.3-2-3.4-1.8.6-2-.9-.5-2Z"/><circle cx="10" cy="10" r="3"/></svg></button><button id="refresh" class="text-button" type="button" aria-label="刷新订阅"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 7a6.5 6.5 0 0 0-11-2L3 7m0-4v4h4m-3 6a6.5 6.5 0 0 0 11 2l2-2m0 4v-4h-4"/></svg><span>刷新</span></button></div>
+        <div id="list-meta" class="list-meta" aria-hidden="false">
+          <div class="list-meta-clip">
+            <div class="header-bottom">
+              <span class="list-summary"><span id="list-title">全部文章</span> / <span id="unread-summary"></span></span>
+              <button id="toggle-workflows" class="source-picker" type="button" aria-label="选择来源：全部，0 篇未读" aria-haspopup="dialog" aria-expanded="false" aria-controls="workflow-navigation"><span id="source-picker-name">全部</span><span id="source-picker-count">0</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7 5 5 5-5"/></svg></button>
+              <button id="mark-workflow-read" class="text-button" type="button" hidden>全部标为已读</button>
+            </div>
+          </div>
+        </div>
+      </header>
+      <div id="timeline-scroll" class="list-scroll" tabindex="0" aria-label="条目列表">
+        <p id="feed-status" class="feed-status" role="status" hidden></p>
+        <p id="reader-notice" class="feed-status" role="status" hidden></p>
+        <div id="loading-state" class="loading-state" role="status" hidden>正在读取订阅，条目会陆续显示…</div>
+        <div id="article-list" class="article-list" aria-live="polite" aria-busy="true"></div>
+        <div id="empty-state" class="empty" hidden><h2 id="empty-title"></h2><p id="empty-copy"></p><button id="empty-action" class="text-button" type="button">查看文章</button></div>
       </div>
-    </header>
-
+    </section>
+    <nav id="view-bottom" class="bottom-nav" aria-label="阅读视图"></nav>
+  </main>
+  <button id="source-scrim" class="source-scrim" type="button" aria-label="关闭来源选择器" hidden></button>
+  <dialog id="reader-layer" class="reader-layer" aria-modal="true" aria-labelledby="article-title">
+    <button id="reader-expand-sources" class="reader-expand-sources icon" type="button" aria-label="展开来源栏" aria-expanded="false" aria-controls="workflow-navigation"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h14v14H3zM7 3v14m3-11 4 4-4 4"/></svg></button>
+    <button id="close-reader" class="reader-close icon" type="button" aria-label="关闭阅读层"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg></button>
+    <section id="article-view" class="reader-scroller" tabindex="-1" aria-label="文章正文">
+      <button id="back-to-list" class="mobile-return" type="button" aria-label="返回列表"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 4-6 6 6 6M2 10h15"/></svg><span>返回列表</span></button>
+      <article class="reader-article">
+        <div id="social-reading-meta" hidden></div>
+        <h1 id="article-title" tabindex="-1"></h1>
+        <div id="reading-meta" class="reading-meta"><span id="article-source"></span><time id="article-date"></time><span>已读</span></div>
+        <div id="article-content" class="prose"></div>
+        <div id="article-body-empty" class="body-empty" hidden></div>
+        <div id="reader-loading" class="loading-reader" role="status" hidden><p id="reader-loading-message"></p><button id="retry-entry" class="text-button" type="button" hidden>重试</button></div>
+      </article>
+    </section>
+    <div id="reader-tools" class="reader-tools" role="group" aria-label="阅读工具">
+      <!-- Future AI control belongs here as a direct button for summary/translation options. -->
+      <div id="reader-ai-slot" hidden></div>
+      <button id="share-article" class="reader-tool icon" type="button" aria-label="分享文章" data-tip="分享" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 12V2.5m-3.5 3.5L10 2.5 13.5 6M6 8H4.5v9h11V8H14"/></svg></button>
+      <a id="original-link" class="reader-tool icon" target="_blank" rel="noopener noreferrer" aria-label="阅读原文" data-tip="阅读原文" aria-disabled="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M11 3h6v6m0-6-9 9M8 4H3v13h13v-5"/></svg></a>
+      <button id="back-to-top" class="reader-tool icon" type="button" aria-label="回到顶部" data-tip="回到顶部" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h12m-6 14V7m-5 5 5-5 5 5"/></svg></button>
+    </div>
+    <div id="share-toast" class="share-toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+  </dialog>
     <div id="read-undo-toast" class="read-undo-toast" hidden>
       <div class="read-undo-content">
         <p id="read-undo-message" role="status" aria-live="polite" aria-atomic="true"></p>
@@ -54,82 +92,6 @@
       </div>
     </div>
 
-    <main class="reader-main">
-      <aside id="workflow-navigation" class="workflow-navigation" aria-labelledby="timeline-heading">
-        <div class="intro-row">
-          <div>
-            <h1 id="timeline-heading"><span class="desktop-label">我的订阅</span><span class="mobile-label">留待慢读</span></h1>
-            <p id="queue-unread" class="intro-copy"></p>
-          </div>
-        </div>
-
-        <div class="workflow-actions">
-        <button id="toggle-workflows" class="text-button workflow-toggle" type="button" aria-expanded="false" aria-controls="feed-filters">
-          <span id="workflow-label">全部订阅</span>
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg>
-        </button>
-        <button id="mark-workflow-read" class="text-button" type="button" hidden>全部标为已读</button>
-        </div>
-        <nav id="feed-filters" class="feed-filters" aria-label="按工作流筛选"></nav>
-        <p class="sidebar-note">阅读进度，只为你保留。</p>
-      </aside>
-
-      <section id="timeline-view" aria-labelledby="list-title">
-        <h2 class="queue-title">留待慢读</h2>
-        <div class="timeline-toolbar">
-          <div class="timeline-heading-group">
-            <h2 id="list-title">全部文章</h2>
-            <span id="unread-summary" class="unread-summary"></span>
-          </div>
-        </div>
-
-        <p id="feed-status" class="feed-status" role="status" hidden></p>
-        <p id="reader-notice" class="feed-status" role="status" hidden></p>
-
-        <div id="timeline-scroll" class="timeline-scroll" tabindex="0" aria-label="文章列表">
-          <div id="loading-state" class="loading-state" role="status" hidden>正在读取订阅，文章会陆续显示…</div>
-          <div id="article-list" class="article-list" aria-live="polite" aria-busy="true"></div>
-          <div id="empty-state" class="empty-state" hidden>
-            <h2 id="empty-title">暂时没有文章</h2>
-            <p id="empty-copy">刷新订阅后，新文章会显示在这里。</p>
-          </div>
-        </div>
-      </section>
-
-      <section id="detail-empty" class="detail-empty" aria-label="文章阅读区" hidden>
-        <h2>选择一篇文章</h2>
-        <p>从左侧列表打开文章，在这里接着读。</p>
-      </section>
-
-      <section id="article-view" class="article-view" aria-labelledby="article-title" hidden>
-        <div class="article-navigation">
-          <button id="focus-article" class="back-button focus-button" type="button" aria-pressed="false">
-            <span>专注阅读</span>
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4"/></svg>
-          </button>
-          <div class="article-switcher" role="group" aria-label="切换文章">
-            <button id="previous-article" class="back-button" type="button" aria-keyshortcuts="k" title="上一篇（k）" disabled>上一篇 <kbd aria-hidden="true">k</kbd></button>
-            <button id="next-article" class="back-button" type="button" aria-keyshortcuts="j" title="下一篇（j）" disabled>下一篇 <kbd aria-hidden="true">j</kbd></button>
-          </div>
-          <a id="original-link" class="original-link" href="#" target="_blank" rel="noopener noreferrer" hidden>看原文</a>
-        </div>
-        <article class="reading-paper">
-          <div class="article-heading">
-            <h1 id="article-title" tabindex="-1"></h1>
-
-          </div>
-          <div class="reading-meta">
-            <span id="article-source" class="reading-source"></span>
-            <time id="article-date"></time>
-          </div>
-          <div id="article-content" class="prose"></div>
-          <p id="article-body-empty" class="body-empty" hidden></p>
-        </article>
-      </section>
-    </main>
-    <footer class="site-footer"><span>文章只从已发布的订阅读取</span></footer>
-    <div id="share-toast" class="share-toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
-  </div>
   <dialog id="image-lightbox" class="image-lightbox" aria-label="图片查看器">
     <div class="lightbox-toolbar">
       <span id="lightbox-position" aria-live="polite" aria-atomic="true"></span>
@@ -155,5 +117,6 @@
       </div>
     </div>
   </dialog>
+  <div id="settings-root" hidden></div>
 </body>
 </html>

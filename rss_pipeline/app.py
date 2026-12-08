@@ -23,15 +23,18 @@ from fastapi.staticfiles import StaticFiles
 from .admin import ASSETS
 from .admin import router as admin_router
 from .ai import AIClients
-from .config import AIProvider, Config, WorkflowConfig
+from .auth import router as auth_router
+from .config import AIProvider, Config, SourceView, WorkflowConfig, public_source_id
+from .config_db import ConfigDB
 from .config_file import ConfigFile
 from .config_secrets import SecretStore, resolve_secret
 from .items import Artifact, Item, plain_text, xml_text
-from .network import Fetcher, PublicFetcher, public_connector
+from .network import Fetcher, LimitedFetcher, PublicFetcher, public_connector
 from .poller import Poller
 from .rsshub_html import normalize_rsshub_quotes
 from .scheduler import TimingWheel
 from .store import Database, FeedEntry, Store
+from .subscriptions import router as subscriptions_router
 
 logger = logging.getLogger(__name__)
 READER_ASSETS = Path(__file__).with_name("reader_assets")
@@ -136,7 +139,11 @@ def _render_feed(workflow: WorkflowConfig, url: str, entries: list[FeedEntry]) -
         ET.SubElement(element, "title").text = xml_text(item_title)
         if source:
             public_source_url = urlsplit(str(source.url))._replace(query="").geturl()
-            ET.SubElement(element, "source", url=xml_text(public_source_url)).text = xml_text(
+            ET.SubElement(
+                element, "source", url=xml_text(public_source_url),
+                id=public_source_id(workflow.id, source.key),
+                view=source.view if source.view in SourceView else SourceView.ARTICLE,
+            ).text = xml_text(
                 source_name
             )
         if item.link:
@@ -172,17 +179,31 @@ def create_app(
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-        config_file = ConfigFile.from_env()
-        active_etag = None
-        if config is None:
-            document, settings = await asyncio.to_thread(config_file.load)
-            active_etag = document.etag
-        else:
-            settings = config
-        application.state.config_file = config_file
-        application.state.active_config_etag = active_etag
-        application.state.apply_failed = False
         directory = state_dir or Path(os.getenv("RSS_PIPELINE_STATE_DIR", "data"))
+        database: Database | None = None
+        backend = os.getenv("RSS_PIPELINE_CONFIG_BACKEND", "db")
+        if backend == "file":
+            config_store = ConfigFile.from_env()
+            if config is None:
+                document, settings = await asyncio.to_thread(config_store.load)
+            else:
+                from .config_file import ConfigDocument, dump_yaml
+
+                document = ConfigDocument(dump_yaml(config.model_dump(mode="json")))
+                settings = config
+        elif backend == "db":
+            database = await asyncio.to_thread(Database, directory / "_pipeline.sqlite3")
+            config_store = ConfigDB(database)
+            await asyncio.to_thread(config_store.initialize, ConfigFile.from_env(), seed=config)
+            document, settings = await asyncio.to_thread(config_store.load)
+        else:
+            raise ValueError("RSS_PIPELINE_CONFIG_BACKEND must be db or file")
+        application.state.config_store = config_store
+        # Keep this internal alias for integrations using the former file repository.
+        application.state.config_file = config_store
+        application.state.active_config_etag = document.etag
+        application.state.active_config_revision = document.revision
+        application.state.apply_failed = False
         secret_store = SecretStore(directory / "secrets.json")
         stored_secrets = await asyncio.to_thread(secret_store.read)
         credentials = {
@@ -196,13 +217,13 @@ def create_app(
         providers = {provider.id: provider for provider in settings.ai.providers}
         workflows = {workflow.id: workflow for workflow in settings.workflows}
         pollers: dict[str, Poller] = {}
-        database: Database | None = None
         database_lock = asyncio.Lock()
         state_lock = asyncio.Lock()
         config_lock = asyncio.Lock()
         application.state.state_lock = state_lock
         application.state.config_lock = config_lock
         application.state.workflows = workflows
+        application.state.subscriptions = settings.subscriptions
         application.state.pollers = pollers
         async with (
             aiohttp.ClientSession(
@@ -213,7 +234,8 @@ def create_app(
             httpx.AsyncClient(timeout=20, follow_redirects=False) as model_http,
         ):
             application.state.model_http = model_http
-            public_fetcher = fetcher or PublicFetcher(public_http)
+            public_fetcher = LimitedFetcher(fetcher or PublicFetcher(public_http))
+            application.state.public_fetcher = public_fetcher
             models = ai or AIClients(credentials)
 
             async def build_poller(
@@ -236,10 +258,19 @@ def create_app(
 
             scheduler = TimingWheel()
             application.state.scheduler = scheduler
+            refresh_requested = asyncio.Event()
 
             def register(workflow, poller, model_clients, provider_map):
                 async def cycle(scheduled_at):
                     nonlocal poller
+                    if isinstance(config_store, ConfigDB):
+                        revision = await asyncio.to_thread(config_store.revision)
+                        if revision != application.state.active_config_revision:
+                            # Applying in this cycle would deadlock while draining
+                            # its own timer. Request reconciliation separately.
+                            refresh_requested.set()
+                            if not application.state.apply_failed:
+                                return
                     run_id = str(uuid4())
                     if poller is None:
                         poller = await build_poller(workflow, model_clients, provider_map)
@@ -247,7 +278,13 @@ def create_app(
                             pollers[workflow.id] = poller
                     await poller.run_once(scheduled_at, run_id)
 
-                return scheduler.add(workflow.id, workflow.interval_seconds, cycle)
+                # Stable per-workflow phase spreads subsequent fetches while a new
+                # subscription still gets its first pull immediately.
+                spread = min(30, workflow.interval_seconds * 0.1)
+                phase = int(hashlib.sha256(workflow.id.encode()).hexdigest()[:8], 16) / 2**32
+                return scheduler.add(
+                    workflow.id, workflow.interval_seconds, cycle, phase=phase * spread,
+                )
 
             async def start(workflow: WorkflowConfig) -> None:
                 if workflow.token_env and not credentials.get(workflow.token_env):
@@ -264,7 +301,7 @@ def create_app(
             await asyncio.gather(*(start(wf) for wf in workflows.values()))
             tasks = {
                 wf.id: register(wf, pollers.get(wf.id), models, providers)
-                for wf in workflows.values()
+                for wf in workflows.values() if wf.enabled
             }
             scheduler.start()
             # Compatibility name: values now represent wheel registrations, not sleep tasks.
@@ -273,7 +310,7 @@ def create_app(
             async def apply_config() -> None:
                 # The caller holds config_lock across saving, reloading and responding.
                 nonlocal workflows, pollers, tasks, credentials, providers, models
-                document, updated = await asyncio.to_thread(config_file.load)
+                document, updated = await asyncio.to_thread(config_store.load)
                 updated_secrets = await asyncio.to_thread(secret_store.read)
                 updated_credentials = {
                     name: value
@@ -284,7 +321,7 @@ def create_app(
                 updated_models = ai or AIClients(updated_credentials)
                 updated_workflows = {workflow.id: workflow for workflow in updated.workflows}
                 updated_pollers = {}
-                for workflow in updated.workflows:
+                for workflow in updated_workflows.values():
                     previous = pollers.get(workflow.id)
                     references = {
                         step.ai_config.provider for step in workflow.actions if step.ai_config
@@ -312,7 +349,8 @@ def create_app(
                 replaced = {
                     name
                     for name in tasks
-                    if name not in updated_pollers or updated_pollers[name] is not pollers.get(name)
+                    if name not in updated_pollers or not updated_workflows[name].enabled
+                    or updated_pollers[name] is not pollers.get(name)
                 }
                 stopped = [tasks[name] for name in replaced]
                 for timer in stopped:
@@ -333,30 +371,62 @@ def create_app(
                     tasks.update(
                         {
                             wf.id: register(wf, updated_pollers[wf.id], models, providers)
-                            for wf in updated.workflows
-                            if wf.id not in tasks
+                            for wf in updated_workflows.values()
+                            if wf.enabled and wf.id not in tasks
                         }
                     )
                     application.state.workflows = workflows
+                    application.state.subscriptions = updated.subscriptions
                     application.state.pollers = pollers
                     application.state.tasks = tasks
                     application.state.active_credentials = credentials
                     application.state.active_stored_secrets = updated_secrets
                     application.state.active_config_etag = document.etag
+                    application.state.active_config_revision = document.revision
 
             application.state.apply_config = apply_config
+
+            async def watch_config() -> None:
+                # Discover new/enabled workflows even when no timers are registered.
+                # Only the DB revision is polled; YAML is never reopened after import.
+                while True:
+                    try:
+                        await asyncio.wait_for(refresh_requested.wait(), timeout=1)
+                    except TimeoutError:
+                        pass
+                    refresh_requested.clear()
+                    try:
+                        async with config_lock:
+                            revision = await asyncio.to_thread(config_store.revision)
+                            if revision != application.state.active_config_revision:
+                                await apply_config()
+                                application.state.apply_failed = False
+                    except Exception as exc:
+                        application.state.apply_failed = True
+                        logger.error("DB configuration could not be applied (%s)", type(exc).__name__)
+
+            watcher = (
+                asyncio.create_task(watch_config(), name="config-revision")
+                if isinstance(config_store, ConfigDB) else None
+            )
             try:
                 yield
             finally:
+                if watcher is not None:
+                    watcher.cancel()
+                    await asyncio.gather(watcher, return_exceptions=True)
                 await scheduler.close()
 
     application = FastAPI(title="RSS Pipeline", lifespan=lifespan)
     application.include_router(admin_router)
+    application.include_router(auth_router)
+    application.include_router(subscriptions_router)
     application.mount("/admin/assets", _AdminAssets(directory=ASSETS), name="admin-assets")
     application.mount("/reader/assets", _ReaderAssets(directory=READER_ASSETS), name="reader-assets")
 
     @application.get("/reader", include_in_schema=False)
     @application.get("/reader/", include_in_schema=False)
+    @application.get("/reader/feeds/{resource_path:path}", include_in_schema=False)
     async def reader_page() -> FileResponse:
         return FileResponse(
             READER_ASSETS.with_name("reader_page.html"),
@@ -367,6 +437,23 @@ def create_app(
                     "connect-src 'self'; img-src 'self' https: http:; media-src https: http:; "
                     "font-src 'self'; "
                     "manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+                ),
+                "Referrer-Policy": "no-referrer",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+    @application.get("/reader/settings", include_in_schema=False)
+    @application.get("/reader/settings/{settings_path:path}", include_in_schema=False)
+    async def settings_page(settings_path: str = "") -> FileResponse:
+        return FileResponse(
+            READER_ASSETS.with_name("settings_page.html"),
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Security-Policy": (
+                    "default-src 'none'; script-src 'self'; style-src 'self'; "
+                    "connect-src 'self'; img-src 'self'; font-src 'self'; "
+                    "base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
                 ),
                 "Referrer-Policy": "no-referrer",
                 "X-Content-Type-Options": "nosniff",
@@ -400,10 +487,34 @@ def create_app(
     @application.get("/reader/api/feeds")
     async def reader_feeds(request: Request) -> JSONResponse:
         async with request.app.state.state_lock:
-            feeds = [
-                {"id": workflow.id, "title": workflow.title or workflow.id}
+            snapshots = [
+                (workflow, request.app.state.pollers.get(workflow.id))
                 for workflow in request.app.state.workflows.values()
             ]
+
+        def directory() -> list[dict]:
+            feeds = []
+            for workflow, poller in snapshots:
+                titles = poller.store.source_titles() if poller else {}
+                sources = []
+                for source in workflow.sources:
+                    title = source.label or titles.get(source.key) or source.id or "未命名来源"
+                    match = _RELEASE_NOTES_TITLE.match(title)
+                    if not source.label and match:
+                        title = match.group(1).strip()
+                    sources.append({
+                        "id": public_source_id(workflow.id, source.key),
+                        "title": title, "view": source.view,
+                    })
+                feeds.append({
+                    "id": workflow.id, "title": workflow.title or workflow.id, "sources": sources,
+                })
+            return feeds
+
+        try:
+            feeds = await asyncio.to_thread(directory)
+        except sqlite3.Error:
+            raise HTTPException(status_code=503, detail="Source directory is unavailable") from None
         return JSONResponse(feeds, headers={"Cache-Control": "no-store"})
 
     @application.get("/feeds/{workflow_id}.xml", response_class=Response, name="feed")

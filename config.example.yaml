@@ -17,17 +17,23 @@ ai:
 workflows:
   - id: tech-news-cn
     title: 中文技术资讯
+    view: article
+    kind: aggregation
+    enabled: true
     interval: 30m
     keep_latest: 50
     token_env: TECH_NEWS_FEED_TOKEN
     sources:
       - id: simon-willison
+        view: article  # article / social / picture / video / notification; default: article
         url: https://simonwillison.net/atom/everything/
+        full_text: auto
       - id: cloudflare
         url: https://blog.cloudflare.com/rss/
-        full_text: true
+        full_text: auto
       - id: martin-fowler
         url: https://martinfowler.com/feed.atom
+        full_text: auto
     actions:
       - type: ai_filter
         ai_config: {provider: google, model: gemini-decision-1}
@@ -40,3 +46,11 @@ workflows:
       - type: ai_summary
         ai_config: {provider: cpa-main, model: gpt-6.1-sol}
         params: {lang: zh, max_input_chars: 6000}
+
+subscriptions:
+  - id: sub-tech-news-cn
+    workflow_id: tech-news-cn
+    title: 中文技术资讯
+    view: article
+    enabled: true
+    kind: aggregation

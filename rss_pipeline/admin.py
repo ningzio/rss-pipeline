@@ -2,7 +2,6 @@ import asyncio
 import json
 import logging
 import os
-import secrets
 import sqlite3
 from dataclasses import dataclass
 from functools import cache
@@ -11,14 +10,15 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import Field, ValidationError, field_validator
 
 from .actions import registry
 from .ai import AIClients, ResolvedAI
 from .ai_catalog import NON_CHAT_MODEL_PATTERN, catalog_data, supports_chat
 from .ai_models import ModelCatalogError, fetch_models
-from .config import AIProvider, AIReference, Config
+from .auth import require_admin
+from .config import AIProvider, AIReference, Config, FullTextMode, SourceConfig, SourceView
 from .config_file import (
     ConfigDocument,
     InvalidConfig,
@@ -28,6 +28,7 @@ from .config_file import (
     validate_config,
 )
 from .config_secrets import redact_config, resolve_secret, restore_config
+from .subscriptions import guard_deleted_aggregations, sync_aggregate_subscriptions
 
 ASSETS = Path(__file__).with_name("admin_assets")
 NO_STORE = {"Cache-Control": "no-store"}
@@ -35,17 +36,6 @@ MAX_CONFIG_BYTES = 1024 * 1024
 PROMPT_OPTIMIZE_TIMEOUT = 20
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin")
-
-
-def require_admin(request: Request) -> None:
-    token = os.getenv("RSS_PIPELINE_ADMIN_TOKEN")
-    if not token:
-        raise HTTPException(503, "管理功能尚未启用", headers=NO_STORE)
-    scheme, _, credential = request.headers.get("authorization", "").partition(" ")
-    if scheme.lower() != "bearer" or not secrets.compare_digest(
-        credential.encode(), token.encode()
-    ):
-        raise HTTPException(401, "管理令牌无效", headers={**NO_STORE, "WWW-Authenticate": "Bearer"})
 
 
 admin_api = APIRouter(prefix="/api", dependencies=[Depends(require_admin)])
@@ -124,7 +114,11 @@ def config_response(
     if as_yaml:
         payload = {"text": dump_yaml(data) if data else ""}
     else:
-        payload = {"ai": data.get("ai", {"providers": []}), "workflows": data.get("workflows", [])}
+        payload = {
+            "ai": data.get("ai", {"providers": []}),
+            "workflows": data.get("workflows", []),
+            "subscriptions": data.get("subscriptions", []),
+        }
     payload.update(
         restart_required=pending_restart(request, snapshot),
         issues=redact_config(snapshot.issues, snapshot.known_keys),
@@ -139,7 +133,7 @@ def config_response(
 async def current_snapshot(request: Request) -> Snapshot:
     try:
         return await asyncio.to_thread(read_snapshot, request)
-    except (OSError, UnicodeError, ValueError):
+    except (OSError, UnicodeError, ValueError, sqlite3.Error):
         raise HTTPException(503, "无法读取配置或密钥状态", headers=NO_STORE) from None
 
 
@@ -155,30 +149,41 @@ async def apply_saved_config(request: Request) -> dict:
     return {"applied": True}
 
 
-def prepare_draft(text: str, previous: Snapshot, *, as_yaml: bool) -> ConfigDocument:
+def prepare_draft(
+    text: str, previous: Snapshot, *, as_yaml: bool, saved_workflow_id: str | None = None
+) -> ConfigDocument:
     draft = read_yaml(text) if as_yaml else request_json(text)
     try:
         restored = restore_config(draft, previous.data, previous.known_keys)
     except ValueError as exc:
         raise InvalidConfig([str(exc)]) from None
     validate_config(restored)
+    # New drafts use the current default; only legacy files loaded at startup
+    # should migrate an omitted full_text switch to the old "off" default.
+    for workflow in restored.get("workflows", []):
+        for source in workflow.get("sources", []):
+            source.setdefault("full_text", FullTextMode.AUTO.value)
+    restored = sync_aggregate_subscriptions(previous.data, restored, saved_workflow_id)
+    validate_config(restored)
     return ConfigDocument(dump_yaml(restored))
 
 
 @router.get("", include_in_schema=False)
-async def admin_page() -> FileResponse:
-    return FileResponse(
-        ASSETS.with_name("admin_page.html"),
-        headers={
-            **NO_STORE,
-            "Content-Security-Policy": (
-                "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
-                "img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
-            ),
-            "Referrer-Policy": "no-referrer",
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
+async def admin_page(request: Request) -> RedirectResponse:
+    from pydantic import TypeAdapter
+
+    from .config import Identifier
+
+    target = "/reader/settings/aggregations"
+    selected = request.query_params.get("workflow") or request.query_params.get("id")
+    if selected:
+        try:
+            TypeAdapter(Identifier).validate_python(selected)
+        except ValidationError:
+            pass
+        else:
+            target += f"/{selected}"
+    return RedirectResponse(target, status_code=302, headers=NO_STORE)
 
 
 @cache
@@ -191,6 +196,8 @@ def schema_data() -> dict:
         },
         "ai_providers": catalog_data(),
         "non_chat_model_pattern": NON_CHAT_MODEL_PATTERN,
+        "source": SourceConfig.model_json_schema(),
+        "source_views": [{"id": view.value, "name": view.label} for view in SourceView],
     }
 
 
@@ -239,16 +246,25 @@ async def save_config(request: Request) -> JSONResponse:
         if snapshot.document.etag != revision:
             raise HTTPException(412, "配置已被修改，请重新读取后再保存", headers=NO_STORE)
         try:
-            document = await asyncio.to_thread(prepare_draft, draft, snapshot, as_yaml=as_yaml)
-            await asyncio.to_thread(request.app.state.config_file.save, document, revision)
+            document = await asyncio.to_thread(
+                prepare_draft, draft, snapshot, as_yaml=as_yaml,
+                saved_workflow_id=request.headers.get("x-saved-aggregation"),
+            )
+            guard_deleted_aggregations(
+                snapshot.data, read_yaml(document.text),
+                set(filter(None, request.headers.get("x-confirm-subscriptions", "").split(","))),
+            )
+            saved = await asyncio.to_thread(request.app.state.config_store.save, document, revision)
+            if isinstance(saved, ConfigDocument):
+                document = saved
         except InvalidConfig as exc:
             raise HTTPException(
                 422, redact_config(exc.issues, snapshot.known_keys), headers=NO_STORE
             ) from None
         except StaleConfig:
             raise HTTPException(412, "配置已被修改，请重新读取后再保存", headers=NO_STORE) from None
-        except (OSError, UnicodeError):
-            raise HTTPException(503, "无法写入配置，请检查配置目录权限", headers=NO_STORE) from None
+        except (OSError, UnicodeError, sqlite3.Error):
+            raise HTTPException(503, "无法写入配置，请检查存储状态和权限", headers=NO_STORE) from None
         result = await apply_saved_config(request)
         saved = await asyncio.to_thread(snapshot_from, request, document, snapshot.stored_keys)
         return await asyncio.to_thread(
@@ -384,6 +400,29 @@ async def workflow_store(workflow_id: str, request: Request):
     if poller is None:
         raise HTTPException(503, "工作流状态不可用", headers=NO_STORE)
     return poller.store
+
+
+@admin_api.get("/workflows/{workflow_id}/sources")
+async def workflow_source_status(workflow_id: str, request: Request) -> JSONResponse:
+    from .full_text_detection import current_status
+
+    store = await workflow_store(workflow_id, request)
+    async with request.app.state.state_lock:
+        workflow = request.app.state.workflows.get(workflow_id)
+    if workflow is None:
+        raise HTTPException(404, "工作流不存在", headers=NO_STORE)
+    sources = []
+    try:
+        for source in workflow.sources:
+            saved = await asyncio.to_thread(store.full_text_status, source.key)
+            sources.append({
+                "source_key": source.key, "url": str(source.url), "id": source.id,
+                "full_text": source.full_text.value,
+                "full_text_status": current_status(source, saved),
+            })
+    except sqlite3.Error:
+        raise HTTPException(503, "无法读取来源状态", headers=NO_STORE) from None
+    return JSONResponse({"sources": sources}, headers=NO_STORE)
 
 
 @admin_api.get("/workflows/{workflow_id}/runs")

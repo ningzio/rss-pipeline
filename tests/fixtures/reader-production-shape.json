@@ -1,0 +1,512 @@
+{
+  "ai": {
+    "providers": [
+      {
+        "id": "fixture-chat",
+        "name": "合成对话服务",
+        "source": "custom",
+        "api_base": "https://models.fixture.example/v1",
+        "protocol": "openai-chat",
+        "models": [
+          {
+            "id": "fixture-model"
+          }
+        ],
+        "legacy_api_key_env": "FIXTURE_CHAT_KEY"
+      },
+      {
+        "id": "fixture-decisions",
+        "name": "合成决策服务",
+        "source": "builtin",
+        "builtin_id": "google",
+        "models": [
+          {
+            "id": "gemini-decision-1"
+          }
+        ]
+      }
+    ]
+  },
+  "workflows": [
+    {
+      "id": "x-subscriptions",
+      "title": "X 订阅",
+      "interval": "30m",
+      "keep_latest": 100,
+      "source_title_prefix": true,
+      "enabled": true,
+      "sources": [
+        {
+          "id": "source-1",
+          "url": "https://sources.fixture.example/x-subscriptions/1.xml",
+          "label": "Lookonchain",
+          "view": "social",
+          "full_text": false,
+          "pubdate_offset_hours": 8,
+          "enabled": true
+        },
+        {
+          "id": "source-2",
+          "url": "https://sources.fixture.example/x-subscriptions/2.xml",
+          "label": "Jane Wong",
+          "view": "social",
+          "full_text": false,
+          "pubdate_offset_hours": 8,
+          "enabled": true
+        },
+        {
+          "id": "source-3",
+          "url": "https://sources.fixture.example/x-subscriptions/3.xml",
+          "label": "Ethan Mollick",
+          "view": "social",
+          "full_text": false,
+          "pubdate_offset_hours": 8,
+          "enabled": true
+        },
+        {
+          "id": "source-4",
+          "url": "https://sources.fixture.example/x-subscriptions/4.xml",
+          "label": "Simon Willison",
+          "view": "social",
+          "full_text": false,
+          "pubdate_offset_hours": 8,
+          "enabled": true
+        },
+        {
+          "id": "source-5",
+          "url": "https://sources.fixture.example/x-subscriptions/5.xml",
+          "label": "Varun Mohan",
+          "view": "social",
+          "full_text": false,
+          "pubdate_offset_hours": 8,
+          "enabled": true
+        },
+        {
+          "id": "source-6",
+          "url": "https://sources.fixture.example/x-subscriptions/6.xml",
+          "label": "Mark Gurman",
+          "view": "social",
+          "full_text": false,
+          "pubdate_offset_hours": 8,
+          "enabled": true
+        },
+        {
+          "id": "source-7",
+          "url": "https://sources.fixture.example/x-subscriptions/7.xml",
+          "label": "Sam Altman",
+          "view": "social",
+          "full_text": false,
+          "pubdate_offset_hours": 8,
+          "enabled": true
+        },
+        {
+          "id": "source-8",
+          "url": "https://sources.fixture.example/x-subscriptions/8.xml",
+          "label": "National Geographic",
+          "view": "social",
+          "full_text": false,
+          "pubdate_offset_hours": 8,
+          "enabled": true
+        },
+        {
+          "id": "source-9",
+          "url": "https://sources.fixture.example/x-subscriptions/9.xml",
+          "label": "Antigravity",
+          "view": "social",
+          "full_text": false,
+          "pubdate_offset_hours": 8,
+          "enabled": true
+        },
+        {
+          "id": "source-10",
+          "url": "https://sources.fixture.example/x-subscriptions/10.xml",
+          "label": "OpenAI",
+          "view": "social",
+          "full_text": false,
+          "pubdate_offset_hours": 8,
+          "enabled": true
+        },
+        {
+          "id": "source-11",
+          "url": "https://sources.fixture.example/x-subscriptions/11.xml",
+          "label": "Anthropic",
+          "view": "social",
+          "full_text": false,
+          "pubdate_offset_hours": 8,
+          "enabled": true
+        },
+        {
+          "id": "source-12",
+          "url": "https://sources.fixture.example/x-subscriptions/12.xml",
+          "label": "Google DeepMind",
+          "view": "social",
+          "full_text": false,
+          "pubdate_offset_hours": 8,
+          "enabled": true
+        },
+        {
+          "id": "source-13",
+          "url": "https://sources.fixture.example/x-subscriptions/13.xml",
+          "label": "Mistral AI",
+          "view": "social",
+          "full_text": false,
+          "pubdate_offset_hours": 8,
+          "enabled": true
+        },
+        {
+          "id": "source-14",
+          "url": "https://sources.fixture.example/x-subscriptions/14.xml",
+          "label": "Hugging Face",
+          "view": "social",
+          "full_text": false,
+          "pubdate_offset_hours": 8,
+          "enabled": true
+        },
+        {
+          "id": "source-15",
+          "url": "https://sources.fixture.example/x-subscriptions/15.xml",
+          "label": "Tibo",
+          "view": "social",
+          "full_text": false,
+          "pubdate_offset_hours": 8,
+          "enabled": true
+        }
+      ],
+      "actions": []
+    },
+    {
+      "id": "photography",
+      "title": "摄影直通",
+      "interval": "30m",
+      "keep_latest": 100,
+      "source_title_prefix": true,
+      "enabled": true,
+      "sources": [
+        {
+          "id": "source-1",
+          "url": "https://sources.fixture.example/photography/1.xml",
+          "label": "Bing 每日壁纸",
+          "view": "picture",
+          "full_text": false,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        },
+        {
+          "id": "source-2",
+          "url": "https://sources.fixture.example/photography/2.xml",
+          "label": "NASA 每日一图",
+          "view": "picture",
+          "full_text": false,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        },
+        {
+          "id": "source-3",
+          "url": "https://sources.fixture.example/photography/3.xml",
+          "label": "BOOOOOOOM",
+          "view": "picture",
+          "full_text": false,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        },
+        {
+          "id": "source-4",
+          "url": "https://sources.fixture.example/photography/4.xml",
+          "label": "Nat Geo 每日照片",
+          "view": "picture",
+          "full_text": false,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        },
+        {
+          "id": "source-5",
+          "url": "https://sources.fixture.example/photography/5.xml",
+          "label": "IGNANT",
+          "view": "picture",
+          "full_text": false,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        },
+        {
+          "id": "source-6",
+          "url": "https://sources.fixture.example/photography/6.xml",
+          "label": "Feature Shoot",
+          "view": "picture",
+          "full_text": false,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        }
+      ],
+      "actions": []
+    },
+    {
+      "id": "articles-zh",
+      "title": "中文文章",
+      "interval": "30m",
+      "keep_latest": 100,
+      "source_title_prefix": true,
+      "enabled": true,
+      "sources": [
+        {
+          "id": "source-1",
+          "url": "https://sources.fixture.example/articles-zh/1.xml",
+          "label": "InfoQ 中文",
+          "view": "article",
+          "full_text": true,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        },
+        {
+          "id": "source-2",
+          "url": "https://sources.fixture.example/articles-zh/2.xml",
+          "label": "Solidot 奇客",
+          "view": "article",
+          "full_text": true,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        },
+        {
+          "id": "source-3",
+          "url": "https://sources.fixture.example/articles-zh/3.xml",
+          "label": "少数派",
+          "view": "article",
+          "full_text": true,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        },
+        {
+          "id": "source-4",
+          "url": "https://sources.fixture.example/articles-zh/4.xml",
+          "label": "小众软件",
+          "view": "article",
+          "full_text": true,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        },
+        {
+          "id": "source-5",
+          "url": "https://sources.fixture.example/articles-zh/5.xml",
+          "label": "逛逛GitHub",
+          "view": "article",
+          "full_text": true,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        },
+        {
+          "id": "source-6",
+          "url": "https://sources.fixture.example/articles-zh/6.xml",
+          "label": "AIHOT 精选",
+          "view": "article",
+          "full_text": true,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        },
+        {
+          "id": "source-7",
+          "url": "https://sources.fixture.example/articles-zh/7.xml",
+          "label": "HelloGithub",
+          "view": "article",
+          "full_text": true,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        },
+        {
+          "id": "source-8",
+          "url": "https://sources.fixture.example/articles-zh/8.xml",
+          "label": "异次元软件世界",
+          "view": "article",
+          "full_text": true,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        },
+        {
+          "id": "source-9",
+          "url": "https://sources.fixture.example/articles-zh/9.xml",
+          "label": "玩樂達人",
+          "view": "article",
+          "full_text": true,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        }
+      ],
+      "actions": [
+        {
+          "type": "ai_filter",
+          "ai_config": {
+            "provider": "fixture-decisions",
+            "model": "gemini-decision-1"
+          },
+          "params": {
+            "criteria": "仅过滤明确重复与广告",
+            "threshold": 0.85
+          }
+        },
+        {
+          "type": "full_text",
+          "params": {}
+        },
+        {
+          "type": "ai_summary",
+          "ai_config": {
+            "provider": "fixture-chat",
+            "model": "fixture-model"
+          },
+          "params": {
+            "lang": "zh",
+            "max_input_chars": 6000
+          }
+        }
+      ]
+    },
+    {
+      "id": "articles-en",
+      "title": "英文文章",
+      "interval": "30m",
+      "keep_latest": 100,
+      "source_title_prefix": true,
+      "enabled": true,
+      "sources": [
+        {
+          "id": "source-1",
+          "url": "https://sources.fixture.example/articles-en/1.xml",
+          "label": "OpenAI News",
+          "view": "article",
+          "full_text": true,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        },
+        {
+          "id": "source-2",
+          "url": "https://sources.fixture.example/articles-en/2.xml",
+          "label": "Anthropic Engineering",
+          "view": "article",
+          "full_text": true,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        }
+      ],
+      "actions": [
+        {
+          "type": "ai_filter",
+          "ai_config": {
+            "provider": "fixture-decisions",
+            "model": "gemini-decision-1"
+          },
+          "params": {
+            "criteria": "仅过滤明确重复与广告",
+            "threshold": 0.85
+          }
+        },
+        {
+          "type": "full_text",
+          "params": {}
+        },
+        {
+          "type": "ai_summary",
+          "ai_config": {
+            "provider": "fixture-chat",
+            "model": "fixture-model"
+          },
+          "params": {
+            "lang": "zh",
+            "max_input_chars": 6000
+          }
+        }
+      ]
+    },
+    {
+      "id": "community",
+      "title": "社区直通",
+      "interval": "30m",
+      "keep_latest": 100,
+      "source_title_prefix": true,
+      "enabled": true,
+      "sources": [
+        {
+          "id": "source-1",
+          "url": "https://sources.fixture.example/community/1.xml",
+          "label": "LINUX DO 热门话题",
+          "view": "social",
+          "full_text": false,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        },
+        {
+          "id": "source-2",
+          "url": "https://sources.fixture.example/community/2.xml",
+          "label": "V2EX 最热主题",
+          "view": "social",
+          "full_text": false,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        },
+        {
+          "id": "source-3",
+          "url": "https://sources.fixture.example/community/3.xml",
+          "label": "B站每周必看",
+          "view": "social",
+          "full_text": false,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        }
+      ],
+      "actions": []
+    },
+    {
+      "id": "software-updates",
+      "title": "软件更新",
+      "interval": "30m",
+      "keep_latest": 100,
+      "source_title_prefix": true,
+      "enabled": true,
+      "sources": [
+        {
+          "id": "source-1",
+          "url": "https://sources.fixture.example/software-updates/1.xml",
+          "label": "RSSHub",
+          "view": "notification",
+          "full_text": false,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        },
+        {
+          "id": "source-2",
+          "url": "https://sources.fixture.example/software-updates/2.xml",
+          "label": "Karakeep",
+          "view": "notification",
+          "full_text": false,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        },
+        {
+          "id": "source-3",
+          "url": "https://sources.fixture.example/software-updates/3.xml",
+          "label": "CPA",
+          "view": "notification",
+          "full_text": false,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        },
+        {
+          "id": "source-4",
+          "url": "https://sources.fixture.example/software-updates/4.xml",
+          "label": "Claude Code",
+          "view": "notification",
+          "full_text": false,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        },
+        {
+          "id": "source-5",
+          "url": "https://sources.fixture.example/software-updates/5.xml",
+          "label": "Antigravity",
+          "view": "article",
+          "full_text": false,
+          "pubdate_offset_hours": 0,
+          "enabled": true
+        }
+      ],
+      "actions": []
+    }
+  ]
+}
