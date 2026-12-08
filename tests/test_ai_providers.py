@@ -438,7 +438,7 @@ def test_provider_keys_are_staged_then_applied_with_the_saved_config(admin):
     state = admin.app.state
     response = admin.get("/admin/api/config", headers=AUTH)
     revision = response.headers["etag"]
-    draft = {key: response.json()[key] for key in ("ai", "workflows")}
+    draft = {key: response.json()[key] for key in ("auth", "ai", "workflows")}
     provider = custom()
     draft["ai"]["providers"].append(provider)
     draft["workflows"][0]["actions"] = [
@@ -498,7 +498,7 @@ def test_non_ai_startup_and_saves_do_not_import_litellm(admin, monkeypatch):
 
     monkeypatch.setattr("rss_pipeline.ai.import_module", no_import)
     response = admin.get("/admin/api/config", headers=AUTH)
-    draft = {key: response.json()[key] for key in ("ai", "workflows")}
+    draft = {key: response.json()[key] for key in ("auth", "ai", "workflows")}
     saved = admin.put(
         "/admin/api/config", headers={**AUTH, "If-Match": response.headers["etag"]}, json=draft
     )

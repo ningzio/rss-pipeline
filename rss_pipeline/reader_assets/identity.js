@@ -1,0 +1,55 @@
+// T-81/T-82 integration boundary: a root administrator is never a personal subject.
+const AUTH = "/reader/api/auth";
+let current = { status: "anonymous", subject: null, namespace: `${location.origin}:guest` };
+let channel;
+try { channel = new BroadcastChannel("rss-reader:identity"); } catch { /* focus probe remains */ }
+export async function authRequest(path, options = {}) {
+  const response = await fetch(path.startsWith("/reader/") || path.startsWith("/admin/") ? path : AUTH + "/" + path.replace(/^\/+/, ""), {
+    ...options, credentials: "same-origin", cache: "no-store",
+    headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers },
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (response.status === 401 || data.code === "account_disabled") expire();
+    const error = new Error(typeof data.detail === "string" ? data.detail : "请求失败，请重试。");
+    Object.assign(error, { status: response.status, code: data.code, retryAfter: Number(response.headers.get("Retry-After")) || 0 });
+    throw error;
+  }
+  return { data, etag: response.headers.get("ETag") };
+}
+function publish(session) {
+  const authenticatedSubject = session.kind === "user" ? session.user.id : null;
+  const expired = !authenticatedSubject && session.kind !== "admin_emergency"
+    && (current.status === "authenticated" || current.status === "expired");
+  const subject = authenticatedSubject || (expired ? current.subject : null);
+  const next = { status: authenticatedSubject ? "authenticated" : expired ? "expired" : "anonymous", subject,
+    namespace: `${location.origin}:${subject || "guest"}`, session };
+  const changed = current.subject !== next.subject || current.status !== next.status || current.session?.kind !== session.kind;
+  const newlyExpired = expired && current.status === "authenticated";
+  current = next;
+  if (changed) window.dispatchEvent(new CustomEvent("reader:identitychange", { detail: current }));
+  if (newlyExpired) window.dispatchEvent(new Event("reader:sessionexpired"));
+  return current;
+}
+export function expire() {
+  if (current.status !== "authenticated") return;
+  current = { ...current, status: "expired" };
+  window.dispatchEvent(new CustomEvent("reader:identitychange", { detail: current }));
+  window.dispatchEvent(new Event("reader:sessionexpired"));
+}
+export async function refreshIdentity() {
+  try { return publish((await authRequest("/session")).data); }
+  catch (error) { if (error.status === 403) publish({ kind: "anonymous", authenticated: false }); throw error; }
+}
+export function identityChanged() { current = { ...current, status: "anonymous", subject: null }; channel?.postMessage({ type: "check", explicit: true }); return refreshIdentity(); }
+channel?.addEventListener("message", event => { if (event.data?.explicit) current = { ...current, status: "anonymous", subject: null }; void refreshIdentity().catch(() => {}); });
+window.addEventListener("focus", () => void refreshIdentity().catch(() => {}));
+window.addEventListener("pageshow", () => void refreshIdentity().catch(() => {}));
+export const IdentityAdapter = {
+  current: () => current,
+  beginLogin: (returnTo) => window.dispatchEvent(new CustomEvent("reader:beginlogin", { detail: { returnTo } })),
+};
+export async function personalRequest(url, options = {}) {
+  if (current.status !== "authenticated") throw new Error("请先登录阅读账户");
+  return authRequest(url, { ...options, headers: { ...options.headers, "X-Reader-Subject": current.subject } });
+}

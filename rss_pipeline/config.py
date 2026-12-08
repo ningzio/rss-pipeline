@@ -27,6 +27,40 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class OAuthProviderConfig(StrictModel):
+    enabled: bool = True
+    client_id_env: EnvName
+    client_secret_env: EnvName
+
+
+class AuthConfig(StrictModel):
+    # Closed by default. Other registration modes require a separately approved feature.
+    registration_mode: Literal["allowlist"] = "allowlist"
+    allowlist: list[str] = Field(default_factory=list, max_length=1000)
+    providers: dict[Literal["google", "github", "linuxdo"], OAuthProviderConfig] = Field(
+        default_factory=dict
+    )
+    admin_token_web_login: bool = True
+
+    @field_validator("allowlist")
+    @classmethod
+    def exact_identities(cls, values: list[str]) -> list[str]:
+        normalized = [value.strip() for value in values]
+        for value in normalized:
+            kind, _, subject = value.partition(":")
+            if kind == "google_email":
+                valid = bool(re.fullmatch(r"[^\s@:*]+@[^\s@:*]+\.[^\s@:*]+", subject))
+            elif kind == "google":
+                valid = bool(re.fullmatch(r"[A-Za-z0-9_-]{1,255}", subject))
+            else:
+                valid = kind in {"github", "linuxdo"} and bool(re.fullmatch(r"[0-9]{1,64}", subject))
+            if not valid:
+                raise ValueError("准入项须为 Google 邮箱/sub、GitHub 数字 ID 或 Linux.do 稳定 ID")
+        if len(set(normalized)) != len(normalized):
+            raise ValueError("准入项重复")
+        return normalized
+
+
 class SourceView(StrEnum):
     ARTICLE = "article"
     SOCIAL = "social"
@@ -266,6 +300,7 @@ class SubscriptionConfig(StrictModel):
 
 
 class Config(StrictModel):
+    auth: AuthConfig = Field(default_factory=AuthConfig)
     ai: AIConfig = Field(default_factory=AIConfig)
     workflows: list[WorkflowConfig] = Field(default_factory=list)
     subscriptions: list[SubscriptionConfig] = Field(default_factory=list)
@@ -280,7 +315,9 @@ class Config(StrictModel):
 
     @property
     def secret_names(self) -> set[str]:
-        return {name for provider in self.ai.providers for name in provider.secret_names} | {
+        return {name for provider in self.auth.providers.values() for name in (
+            provider.client_id_env, provider.client_secret_env,
+        )} | {name for provider in self.ai.providers for name in provider.secret_names} | {
             workflow.token_env for workflow in self.workflows if workflow.token_env
         }
 

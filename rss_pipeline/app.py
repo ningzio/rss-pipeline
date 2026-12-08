@@ -19,7 +19,9 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from .access import router as access_router
 from .admin import ASSETS
 from .admin import router as admin_router
 from .ai import AIClients
@@ -30,11 +32,13 @@ from .config_file import ConfigFile
 from .config_secrets import SecretStore, resolve_secret
 from .items import Artifact, Item, plain_text, xml_text
 from .network import Fetcher, LimitedFetcher, PublicFetcher, public_connector
+from .oauth import OAuthService
 from .poller import Poller
 from .rsshub_html import normalize_rsshub_quotes
 from .scheduler import TimingWheel
 from .store import Database, FeedEntry, Store
 from .subscriptions import router as subscriptions_router
+from .users import UserStore
 
 logger = logging.getLogger(__name__)
 READER_ASSETS = Path(__file__).with_name("reader_assets")
@@ -214,6 +218,15 @@ def create_app(
         application.state.secret_store = secret_store
         application.state.active_stored_secrets = stored_secrets
         application.state.active_credentials = credentials
+        try:
+            if database is None:
+                database = await asyncio.to_thread(Database, directory / "_pipeline.sqlite3")
+            application.state.user_store = await asyncio.to_thread(UserStore, database)
+        except (OSError, sqlite3.Error):
+            # File-backend recovery must still serve the public shell and per-feed 503s.
+            application.state.user_store = None
+            logger.error("account state unavailable")
+        application.state.auth_config = settings.auth
         providers = {provider.id: provider for provider in settings.ai.providers}
         workflows = {workflow.id: workflow for workflow in settings.workflows}
         pollers: dict[str, Poller] = {}
@@ -234,6 +247,7 @@ def create_app(
             httpx.AsyncClient(timeout=20, follow_redirects=False) as model_http,
         ):
             application.state.model_http = model_http
+            application.state.oauth = OAuthService(model_http)
             public_fetcher = LimitedFetcher(fetcher or PublicFetcher(public_http))
             application.state.public_fetcher = public_fetcher
             models = ai or AIClients(credentials)
@@ -311,6 +325,7 @@ def create_app(
                 # The caller holds config_lock across saving, reloading and responding.
                 nonlocal workflows, pollers, tasks, credentials, providers, models
                 document, updated = await asyncio.to_thread(config_store.load)
+                application.state.auth_config = updated.auth
                 updated_secrets = await asyncio.to_thread(secret_store.read)
                 updated_credentials = {
                     name: value
@@ -418,8 +433,24 @@ def create_app(
                 await scheduler.close()
 
     application = FastAPI(title="RSS Pipeline", lifespan=lifespan)
+
+    @application.exception_handler(StarletteHTTPException)
+    async def api_error(request: Request, exc: StarletteHTTPException):
+        payload = {"detail": exc.detail}
+        if code := getattr(exc, "code", None):
+            payload["code"] = code
+        return JSONResponse(payload, status_code=exc.status_code, headers=exc.headers)
+
+    @application.middleware("http")
+    async def private_responses(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith(("/reader/api/auth", "/reader/api/settings", "/admin/api")):
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["Vary"] = "Cookie, Authorization"
+        return response
     application.include_router(admin_router)
     application.include_router(auth_router)
+    application.include_router(access_router)
     application.include_router(subscriptions_router)
     application.mount("/admin/assets", _AdminAssets(directory=ASSETS), name="admin-assets")
     application.mount("/reader/assets", _ReaderAssets(directory=READER_ASSETS), name="reader-assets")
@@ -427,6 +458,9 @@ def create_app(
     @application.get("/reader", include_in_schema=False)
     @application.get("/reader/", include_in_schema=False)
     @application.get("/reader/feeds/{resource_path:path}", include_in_schema=False)
+    @application.get("/reader/login", include_in_schema=False)
+    @application.get("/reader/account", include_in_schema=False)
+    @application.get("/reader/account/sessions", include_in_schema=False)
     async def reader_page() -> FileResponse:
         return FileResponse(
             READER_ASSETS.with_name("reader_page.html"),

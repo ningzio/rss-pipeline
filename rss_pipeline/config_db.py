@@ -105,6 +105,12 @@ class ConfigDB:
                 Database._backup(db, database.path, ".pre-config-db.bak")
                 db.executescript(_SCHEMA)
             self._upgrade_reader(db)
+            if not any(row["name"] == "auth_json" for row in db.execute(
+                "PRAGMA table_info(config_state)"
+            )):
+                Database._backup(db, database.path, ".pre-auth-config.bak")
+                with db:
+                    db.execute("ALTER TABLE config_state ADD COLUMN auth_json TEXT")
 
     def _upgrade_reader(self, db: sqlite3.Connection) -> None:
         columns = {row["name"] for row in db.execute("PRAGMA table_info(config_state)")}
@@ -194,6 +200,8 @@ class ConfigDB:
                     raise InvalidConfig(["数据库配置缺少版本，请先恢复备份"])
                 self._replace(db, data, settings, 1)
                 db.execute("INSERT INTO config_state(id, revision, reader_version) VALUES(1,1,1)")
+                if "auth" in data:
+                    db.execute("UPDATE config_state SET auth_json=? WHERE id=1", (_json(data["auth"]),))
         return self.load()
 
     def revision(self) -> int | None:
@@ -244,6 +252,10 @@ class ConfigDB:
                 "kind": row["kind"] if reader_schema else "aggregation",
             }, WorkflowConfig))
         data = {"ai": {"providers": providers}, "workflows": workflows}
+        if any(row["name"] == "auth_json" for row in db.execute("PRAGMA table_info(config_state)")):
+            auth = db.execute("SELECT auth_json FROM config_state WHERE id=1").fetchone()
+            if auth and auth["auth_json"] is not None:
+                data["auth"] = json.loads(auth["auth_json"])
         reader = db.execute("SELECT reader_version FROM config_state WHERE id=1").fetchone() if reader_schema else None
         if reader and reader["reader_version"]:
             data["subscriptions"] = [_projection(row, {
@@ -280,6 +292,8 @@ class ConfigDB:
                 raise StaleConfig()
             current_revision = row["revision"]
             current_data = self._data(db)
+            if "auth" in current_data and "auth" not in data:
+                raise InvalidConfig(["auth_config_missing · 请重新读取配置后保存"])
             if "subscriptions" not in data:
                 data["subscriptions"] = current_data.get("subscriptions", [])
                 settings = validate_config(data)
@@ -301,6 +315,9 @@ class ConfigDB:
 
     @staticmethod
     def _replace(db: sqlite3.Connection, data: dict, settings: Config, revision: int) -> None:
+        if "auth" in data:
+            # The initial config_state row is inserted after this method returns.
+            db.execute("UPDATE config_state SET auth_json=? WHERE id=1", (_json(data["auth"]),))
         db.execute("DELETE FROM config_subscriptions")
         db.execute("DELETE FROM config_sources")
         db.execute("DELETE FROM config_workflows")

@@ -81,6 +81,8 @@ def _reference_value(value: Any) -> bool:
 
 
 def _nonsecret_value(field: Any, value: Any) -> bool:
+    if field == "admin_token_web_login" and isinstance(value, bool):
+        return True
     if value is None or _reference_value(value) or (field == "token_env" and value == ""):
         return True
     # Token budgets in plugin parameters describe a count and hold no credentials.
