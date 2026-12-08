@@ -318,3 +318,72 @@ def test_source_modes_views_enabled_and_secret_references_are_sql_fields(source,
     assert auto.full_text == FullTextMode.AUTO
     assert auto.full_text_mode == "auto"
     assert auto.extract_full_text is False  # No evidence to enable extraction yet.
+
+
+@pytest.mark.parametrize("existing", ["neither", "auth", "podcast"])
+def test_account_and_podcast_upgrades_preserve_each_others_config(source, existing):
+    config_file, raw = source
+    raw = deepcopy(raw)
+    if existing == "auth":
+        raw["auth"] = {
+            "allowlist": ["google_email:reader@example.test"],
+            "providers": {"google": {
+                "client_id_env": "FIXTURE_GOOGLE_ID",
+                "client_secret_env": "FIXTURE_GOOGLE_SECRET",
+            }},
+        }
+    if existing == "podcast":
+        raw["workflows"][0]["sources"][0].update(view="podcast", media_public=True)
+    config_file.seed.write_text(dump_yaml(raw), encoding="utf-8")
+    repo = repository(source)
+    original = repo.initialize(config_file)
+    database = repo.database
+    # Recreate the schemas that shipped before either feature, or with only one.
+    for suffix in (".pre-auth-config.bak", ".pre-podcast-config.bak"):
+        database.path.with_name(database.path.name + suffix).unlink(missing_ok=True)
+    with closing(database.connect()) as db, db:
+        if existing != "auth":
+            db.execute("ALTER TABLE config_state DROP COLUMN auth_json")
+        if existing != "podcast":
+            db.execute("ALTER TABLE config_sources DROP COLUMN media_public")
+            for table in ("config_sources", "config_subscriptions"):
+                sql = db.execute(
+                    "SELECT sql FROM sqlite_master WHERE name=?", (table,),
+                ).fetchone()[0]
+                sql = sql.replace(table, table + "_old", 1).replace(",'podcast'", "")
+                db.execute(sql)
+                db.execute(f"INSERT INTO {table}_old SELECT * FROM {table}")
+                db.execute(f"DROP TABLE {table}")
+                db.execute(f"ALTER TABLE {table}_old RENAME TO {table}")
+
+    upgraded = ConfigDB(database)
+    assert upgraded.load() == original
+    document, settings = upgraded.load()
+    data = read_yaml(document.text)
+    data["auth"] = {"allowlist": ["google:fixture-reader"]}
+    data["workflows"][0]["sources"][0].update(view="podcast", media_public=True)
+    data["subscriptions"][0]["view"] = "podcast"
+    saved = upgraded.save(ConfigDocument(dump_yaml(data)), document.etag)
+    reopened = ConfigDB(database)
+    assert reopened.read() == saved
+    current = reopened.load()[1]
+    assert current.auth.allowlist == ["google:fixture-reader"]
+    assert current.workflows[0].sources[0].view == "podcast"
+    assert current.workflows[0].sources[0].media_public
+    assert current.subscriptions[0].view == "podcast"
+    assert current.ai == settings.ai
+    expected = {"auth", "podcast"} - ({existing} if existing != "neither" else set())
+    for feature in {"auth", "podcast"} - expected:
+        assert not database.path.with_name(database.path.name + f".pre-{feature}-config.bak").exists()
+    for feature in expected:
+        backup = database.path.with_name(database.path.name + f".pre-{feature}-config.bak")
+        assert backup.stat().st_mode & 0o777 == 0o600
+        with closing(sqlite3.connect(backup)) as db:
+            if feature == "auth":
+                assert "auth_json" not in {row[1] for row in db.execute("PRAGMA table_info(config_state)")}
+            else:
+                assert "media_public" not in {row[1] for row in db.execute("PRAGMA table_info(config_sources)")}
+        before = backup.read_bytes()
+        modified = backup.stat().st_mtime_ns
+        ConfigDB(database)
+        assert backup.read_bytes() == before and backup.stat().st_mtime_ns == modified

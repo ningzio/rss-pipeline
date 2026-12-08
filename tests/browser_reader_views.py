@@ -698,10 +698,12 @@ def supplemental(context, base, out):
     page.evaluate("navigator.serviceWorker.ready")
     page.wait_for_function("() => navigator.serviceWorker.controller !== null")
     cached = page.evaluate("""async () => {
-      const cache = await caches.open('rss-reader-shell-20261208.6');
+      const cache = await caches.open('rss-reader-shell-20261208.140');
       return (await cache.keys()).map(r => r.url);
     }""")
-    assert any("reader-chrome.js?v=20261208.6" in url for url in cached)
+    for asset in ("reader-chrome.js", "account.js", "identity.js", "account.css",
+                  "reader-video.js", "reader-audio.js", "reader-audio.css"):
+        assert base + f"/reader/assets/{asset}?v=20261208.140" in cached, asset
     context.set_offline(True)
     page.reload()
     expect(page.locator("#view-rail [data-view]")).to_have_count(6)
@@ -720,6 +722,8 @@ def subscription_settings(context, base, out):
     # radio group, rather than the retired source-view schema dropdown.
     page.goto(base + "/admin")
     expect(page).to_have_url(base + "/reader/settings/aggregations")
+    expect(page.locator("#settings-token")).not_to_be_visible()
+    page.get_by_text("使用管理员令牌应急登录", exact=True).click()
     page.locator("#settings-token").fill("views-fixture-only")
     page.get_by_role("button", name="解锁设置", exact=True).click()
     expect(page.locator("#settings-root")).to_have_attribute("data-auth", "unlocked")

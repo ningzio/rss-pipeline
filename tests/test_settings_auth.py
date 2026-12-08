@@ -40,7 +40,7 @@ def test_session_has_absolute_lifetime_and_secure_cookie(auth_client, monkeypatc
     cookie = response.headers["set-cookie"]
     assert "HttpOnly" in cookie
     assert "Secure" in cookie
-    assert "SameSite=strict" in cookie
+    assert "SameSite=lax" in cookie
     assert "Max-Age=2592000" in cookie
     assert "Path=/" in cookie
     expiry = response.json()["expires_at"]
@@ -48,18 +48,18 @@ def test_session_has_absolute_lifetime_and_secure_cookie(auth_client, monkeypatc
     assert response.headers["cache-control"] == "no-store"
     now[0] += auth.SESSION_SECONDS - 1
     response = auth_client.get("/reader/api/auth/session")
-    assert response.json() == {"authenticated": True, "expires_at": expiry}
+    assert response.json() == {"authenticated": True, "kind": "admin_emergency", "user": None, "admin_authenticated": True, "expires_at": expiry}
     assert "set-cookie" not in response.headers
     now[0] += 1
-    assert auth_client.get("/reader/api/auth/session").status_code == 401
+    assert auth_client.get("/reader/api/auth/session").json() == {"authenticated": False, "kind": "anonymous"}
     assert auth_client.get("/protected").status_code == 401
 
 
 def test_cookie_tampering_and_token_rotation_revoke_access(auth_client, monkeypatch):
     assert login(auth_client).status_code == 200
-    original = auth_client.cookies.get(auth.COOKIE_NAME)
+    original = auth_client.cookies.get(auth.EMERGENCY_COOKIE)
     tampered = original[:-1] + ("0" if original[-1] != "0" else "1")
-    assert auth_client.get("/protected", headers={"Cookie": f"{auth.COOKIE_NAME}={tampered}"}).status_code == 401
+    assert auth_client.get("/protected", headers={"Cookie": f"{auth.EMERGENCY_COOKIE}={tampered}"}).status_code == 401
     monkeypatch.setenv("RSS_PIPELINE_ADMIN_TOKEN", "rotated-test-token")
     assert auth_client.get("/protected").status_code == 401
 
