@@ -1,8 +1,8 @@
-import { openLogin, showAccount } from "./account.js?v=20261208.160";
-import { refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261208.160";
-import { icon, element, button, input, select, field, modal } from "/admin/assets/visual.js?v=20261208.160";
-import { settingsIcon } from "./settings-icons.js?v=20261208.160";
-import { SettingsEditor, VIEWS } from "./settings-editor.js?v=20261208.160";
+import { openLogin, showAccount } from "./account.js?v=20261208.161";
+import { refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261208.161";
+import { icon, element, button, input, select, field, modal } from "/admin/assets/visual.js?v=20261208.161";
+import { settingsIcon } from "./settings-icons.js?v=20261208.161";
+import { SettingsEditor, VIEWS } from "./settings-editor.js?v=20261208.161";
 
 const SETTINGS = [["subscriptions", "订阅", "rss", "添加 RSS，安排阅读样式"], ["aggregations", "聚合", "layers", "组合来源与处理动作"], ["keys", "密钥", "key", "管理提供商、模型与密钥"]];
 const BASE = "/reader/settings";
@@ -513,7 +513,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
       summary.append(copy, button("绑定管理员登录方式", () => void showAccount("/reader/account"), { style: "quiet" }));
     } else {
       const copy = element("div"); copy.append(element("strong", "", "尚未登录"), element("p", "field-hint", "公开阅读可继续。管理订阅与连接需要管理员权限。"));
-      summary.append(copy, button("登录账户", () => openLogin({ admin: true, returnTo: "/reader/settings" }), { style: "quiet" }));
+      summary.append(copy, button("登录", () => openLogin({ admin: true, returnTo: "/reader/settings" }), { style: "quiet" }));
     }
     if (authenticated) summary.append(button("退出登录", () => void logout(), { style:"quiet" }));
     return summary;
@@ -529,7 +529,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
       const directory = element("nav", "settings-directory"); directory.setAttribute("aria-label", "设置目录");
       directory.append(element("h2", "", "管理阅读来源"), element("p", "field-hint", "订阅、聚合与密钥由管理员维护。使用已授权账户登录。"));
       if (IdentityAdapter.current().status === "authenticated") directory.append(element("p", "field-hint", "当前账户没有管理权限，可以管理自己的账户与登录方式。"));
-      else directory.append(button("登录账户", () => openLogin({ admin: true, returnTo: "/reader/settings" }), { style: "primary" }));
+      else directory.append(button("登录", () => openLogin({ admin: true, returnTo: "/reader/settings" }), { style: "primary" }));
       main.append(directory);
     }
     const frame = element("div", "settings-frame"); frame.append(navigation(), main);
