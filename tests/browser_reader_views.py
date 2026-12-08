@@ -66,6 +66,54 @@ def check_targets(page, selectors):
                 assert box["width"] >= 43.9 and box["height"] >= 43.9, (selector, box)
 
 
+def check_view_selection(page, selected):
+    nav = "#view-rail" if page.viewport_size["width"] >= 768 else "#view-bottom"
+    buttons = page.locator(nav + " [data-view]")
+    expect(page.locator(nav + " .active")).to_have_attribute("data-view", selected)
+    assert buttons.evaluate_all("nodes => nodes.map(e => e.dataset.view)") == list(COUNTS)
+    states = buttons.evaluate_all("""nodes => {
+      const probe = document.createElement('span');
+      document.body.append(probe);
+      const color = token => {
+        probe.style.color = `var(${token})`;
+        return getComputedStyle(probe).color;
+      };
+      const accent = color('--accent'), muted = color('--muted');
+      probe.remove();
+      return nodes.map(e => {
+        const s = getComputedStyle(e);
+        return {view: e.dataset.view, pressed: e.getAttribute('aria-pressed'),
+          colors: [e, ...e.querySelectorAll('svg, span')].map(n => getComputedStyle(n).color),
+          expected: e.classList.contains('active') ? accent : muted,
+          background: s.backgroundColor, outline: s.outlineStyle, shadow: s.boxShadow,
+          borders: ['Top', 'Right', 'Bottom', 'Left'].map(side =>
+            s[`border${side}Width`] === '0px' || s[`border${side}Color`] === 'rgba(0, 0, 0, 0)')};
+      });
+    }""")
+    for state in states:
+        assert state["pressed"] == str(state["view"] == selected).lower(), state
+        assert set(state["colors"]) == {state["expected"]}, state
+        assert state["background"] == "rgba(0, 0, 0, 0)", state
+        assert state["outline"] == "none" and state["shadow"] == "none", state
+        assert all(state["borders"]), state
+    colors = contrast(page, [nav + " .active", nav + " .active .count"])
+    assert min(color["ratio"] for color in colors) >= 4.5, colors
+    check_targets(page, [nav + " [data-view]"])
+    # Selection stays box-free after pointer input; keyboard focus stays visible.
+    page.keyboard.press("Tab")
+    active = page.locator(nav + " .active")
+    active.focus()
+    focus = active.evaluate("""e => {
+      const s = getComputedStyle(e);
+      return {width: parseFloat(s.outlineWidth), offset: parseFloat(s.outlineOffset),
+        style: s.outlineStyle};
+    }""")
+    assert focus["style"] == "solid" and focus["width"] >= 2, focus
+    assert focus["width"] + focus["offset"] <= 0, focus
+    active.click()
+    active.evaluate("e => e.blur()")
+
+
 def wait_reader(page):
     expect(page.locator("#reader-layer")).to_be_visible()
     expect(page.locator("#reader-loading")).to_be_hidden()
@@ -83,6 +131,7 @@ def walk(page, context, base, out, width, theme):
     all_keys = set()
     for name, count in COUNTS.items():
         view(page, name)
+        check_view_selection(page, name)
         all_keys.update(page.locator(".entry").evaluate_all("rows => rows.map(e => e.dataset.entry)"))
         assert page.locator(".entry").count() == count
         no_overflow(page)
@@ -649,10 +698,10 @@ def supplemental(context, base, out):
     page.evaluate("navigator.serviceWorker.ready")
     page.wait_for_function("() => navigator.serviceWorker.controller !== null")
     cached = page.evaluate("""async () => {
-      const cache = await caches.open('rss-reader-shell-20261208.2');
+      const cache = await caches.open('rss-reader-shell-20261208.3');
       return (await cache.keys()).map(r => r.url);
     }""")
-    assert any("reader-chrome.js?v=20261208.2" in url for url in cached)
+    assert any("reader-chrome.js?v=20261208.3" in url for url in cached)
     context.set_offline(True)
     page.reload()
     expect(page.locator("#view-rail [data-view]")).to_have_count(5)

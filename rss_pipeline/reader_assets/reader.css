@@ -1,4 +1,4 @@
-@import url("fonts.css?v=20261208.2");
+@import url("fonts.css?v=20261208.3");
 
 :root {
   --page:#f5f1e8;
@@ -151,10 +151,8 @@ time,.count {
   font-size:11px;
   line-height:15px}
 .rail-link.active {
-  background:var(--page);
-  border-color:var(--accent);
   font-weight:600;
-  color:var(--ink)}
+  color:var(--accent)}
 .settings-slot {
   position:absolute;
   bottom:22px;
@@ -775,11 +773,8 @@ time,.count {
 .bottom-link .count {
   font-size:10px}
 .bottom-link.active {
-  color:var(--ink);
-  font-weight:600;
-  background:var(--selected);
-  outline:1px solid var(--strong);
-  outline-offset:-5px}
+  color:var(--accent);
+  font-weight:600}
 .empty {
   padding:140px 30px 70px;
   text-align:left}
@@ -1000,6 +995,7 @@ button { text-align: start; }
 .rail-brand { display: flex; width: 64px; height: 98px; align-items: flex-start; justify-content: center; padding-top: 26px; }
 .view-links { display: flex; flex-direction: column; gap: 12px; }
 .rail-link, .bottom-link { padding: 0; border-radius: 0; background: transparent; cursor: pointer; }
+.rail-link:focus-visible, .bottom-link:focus-visible { outline-offset: -3px; }
 .rail-settings { position: absolute; bottom: 22px; width: 64px; height: 64px; display: flex; flex-direction: column; gap: 6px; font-size: 11px; opacity: .58; }
 .sources-head { height: 78px; min-height: 78px; padding: 0 16px 0 23px; align-items: center; border-bottom: 1px solid var(--line); }
 .sources-brand { font: 500 18px/1.5 var(--song); color: var(--ink); }
@@ -1144,7 +1140,7 @@ body:not(.sources-collapsed) #expand-sources { display: none; }
 @media (forced-colors: active) {
   :root { --ink: CanvasText; --muted: CanvasText; --page: Canvas; --paper: Canvas; --side: Canvas; --line: ButtonBorder; --strong: ButtonBorder; --accent: Highlight; }
   .dot { background: CanvasText; }
-  .rail-link.active, .bottom-link.active, .source-row.current { outline: 1px solid Highlight; }
+  .source-row.current { outline: 1px solid Highlight; }
 }
 .mobile-brand-label { display: none; }
 @media (max-width: 767px) {
