@@ -1,6 +1,6 @@
-import { icon, element, button, input, select, field, modal } from "/admin/assets/visual.js?v=20261207.19";
-import { settingsIcon } from "./settings-icons.js?v=20261207.19";
-import { SettingsEditor, VIEWS } from "./settings-editor.js?v=20261207.19";
+import { icon, element, button, input, select, field, modal } from "/admin/assets/visual.js?v=20261207.20";
+import { settingsIcon } from "./settings-icons.js?v=20261207.20";
+import { SettingsEditor, VIEWS } from "./settings-editor.js?v=20261207.20";
 
 const SETTINGS = [["subscriptions", "订阅", "rss", "添加 RSS，安排阅读样式"], ["aggregations", "聚合", "layers", "组合来源与处理动作"], ["keys", "密钥", "key", "管理提供商、模型与密钥"]];
 const BASE = "/reader/settings";
@@ -223,7 +223,7 @@ export function mountSettings(root, { onReturn = () => { location.href = "/reade
     root.replaceChildren();
     const rail = element("aside", "settings-rail"); rail.setAttribute("aria-label", "阅读视图");
     const brand = element("a", "settings-brand"); brand.href = "/reader"; brand.dataset.return = "";
-    brand.setAttribute("aria-label", "返回阅读"); brand.innerHTML = '<img src="/reader/assets/icon.svg?v=20261207.19" alt="书间" width="28" height="28">';
+    brand.setAttribute("aria-label", "返回阅读"); brand.innerHTML = '<img src="/reader/assets/icon.svg?v=20261207.20" alt="书间" width="28" height="28">';
     rail.append(brand);
     VIEWS.forEach(([view, label]) => {
       const link = element("a", "settings-rail-link"); link.href = `/reader?view=${view}`; link.dataset.return = "";
