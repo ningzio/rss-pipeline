@@ -11,7 +11,7 @@ from xml.etree import ElementTree as ET
 
 import feedparser
 import nh3
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
 from yarl import URL
 
 from .config import SourceConfig
@@ -296,7 +296,9 @@ class _ImageSources(HTMLParser):
             self.sources.append(src)
 
 
-def parse_source_feed(body: bytes, source: SourceConfig, url: str) -> ParsedFeed:
+def parse_source_feed(body: bytes, source: SourceConfig, url: str | HttpUrl) -> ParsedFeed:
+    # Feedparser and urllib require a string base URI, not a Pydantic URL object.
+    url = str(url)
     try:
         root = ET.fromstring(body)
     except (ET.ParseError, LookupError, ValueError) as exc:
@@ -441,5 +443,5 @@ def _podcast_metadata(entry: dict, feed: dict, base: str) -> PodcastMetadata | N
     )
 
 
-def parse_feed(body: bytes, source: SourceConfig, url: str) -> list[Item]:
+def parse_feed(body: bytes, source: SourceConfig, url: str | HttpUrl) -> list[Item]:
     return parse_source_feed(body, source, url).items
