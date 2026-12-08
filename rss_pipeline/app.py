@@ -35,6 +35,7 @@ from .rsshub_html import normalize_rsshub_quotes
 from .scheduler import TimingWheel
 from .store import Database, FeedEntry, Store
 from .subscriptions import router as subscriptions_router
+from .video_embeds import trusted_player_url
 
 logger = logging.getLogger(__name__)
 READER_ASSETS = Path(__file__).with_name("reader_assets")
@@ -56,6 +57,8 @@ class _ReaderAssets(StaticFiles):
 
 CONTENT_NS = "http://purl.org/rss/1.0/modules/content/"
 ET.register_namespace("content", CONTENT_NS)
+MEDIA_NS = "http://search.yahoo.com/mrss/"
+ET.register_namespace("media", MEDIA_NS)
 ARTIFACT_LABELS = {
     "summary": "AI 摘要",
     "translation": "AI 翻译",
@@ -150,6 +153,8 @@ def _render_feed(workflow: WorkflowConfig, url: str, entries: list[FeedEntry]) -
             ET.SubElement(element, "link").text = xml_text(item.link)
         if item.published:
             ET.SubElement(element, "pubDate").text = format_datetime(item.published, usegmt=True)
+        if embed_url := trusted_player_url(item.embed_url):
+            ET.SubElement(element, f"{{{MEDIA_NS}}}player", url=embed_url)
         if item.artifacts:
             # Both RSS reader paths get the same final presentation; downstream
             # actions never see this merged string in either body field.
@@ -435,7 +440,7 @@ def create_app(
                 "Content-Security-Policy": (
                     "default-src 'none'; script-src 'self'; style-src 'self'; "
                     "connect-src 'self'; img-src 'self' https: http:; media-src https: http:; "
-                    "font-src 'self'; "
+                    "font-src 'self'; frame-src https://player.bilibili.com/player.html; "
                     "manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
                 ),
                 "Referrer-Policy": "no-referrer",

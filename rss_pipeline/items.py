@@ -11,7 +11,7 @@ from xml.etree import ElementTree as ET
 
 import feedparser
 import nh3
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .config import SourceConfig
 from .github_images import github_image_url
@@ -24,6 +24,7 @@ from .image_sources import (
 )
 from .publication import shift_publication
 from .rsshub_html import STRUCTURAL_CLASSES, normalize_rsshub_quotes
+from .video_embeds import extract_player_url, trusted_player_url
 
 TAGS = {
     "a",
@@ -134,6 +135,12 @@ class Item(BaseModel):
     summary: str
     source: str
     artifacts: list[Artifact] = Field(default_factory=list)
+    embed_url: str | None = None
+
+    @field_validator("embed_url")
+    @classmethod
+    def validate_embed_url(cls, value: str | None) -> str | None:
+        return trusted_player_url(value)
 
     @property
     def body(self) -> str:
@@ -290,8 +297,13 @@ def parse_source_feed(body: bytes, source: SourceConfig, url: str) -> ParsedFeed
                 for part in entry.get("content", [])
                 if part.get("value")
             ),
-            summary,
+            entry_summary,
         )
+        embed_url = extract_player_url(content) or extract_player_url(entry_summary)
+        # Media RSS preserves structured players when our output is subscribed
+        # to again. It receives the same narrow validation as source iframes.
+        if embed_url is None:
+            embed_url = trusted_player_url(entry.get("media_player", {}).get("url"))
         # A correction must not create new GUIDs for entries without an ID/link.
         identity = entry.get("id") or link
         if not identity:
@@ -310,6 +322,7 @@ def parse_source_feed(body: bytes, source: SourceConfig, url: str) -> ParsedFeed
                 content=_with_image_enclosures(content, entry, link or url),
                 summary=summary,
                 source=source_name or "RSS",
+                embed_url=embed_url,
             )
         )
     return ParsedFeed(items, source_title)

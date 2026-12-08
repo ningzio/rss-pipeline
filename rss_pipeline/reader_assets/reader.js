@@ -1,6 +1,6 @@
-import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261208.2";
-import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261208.2";
-import { createSocialRenderer } from "./reader-social.js?v=20261208.2";
+import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261208.3";
+import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261208.3";
+import { createSocialRenderer } from "./reader-social.js?v=20261208.3";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
@@ -103,9 +103,9 @@ async function openSettings(path = "/reader/settings", fromHistory = false) {
     if (!settingsUI) {
       const style = document.createElement("link");
       style.rel = "stylesheet";
-      style.href = "/reader/assets/settings.css?v=20261208.2";
+      style.href = "/reader/assets/settings.css?v=20261208.3";
       document.head.append(style);
-      const { mountSettings } = await import("./settings.js?v=20261208.2");
+      const { mountSettings } = await import("./settings.js?v=20261208.3");
       settingsUI = await mountSettings($("settings-root"), {
         onReturn: () => {
           settingsReturnAuthorized = true;
@@ -459,6 +459,26 @@ function firstChildText(element, names) {
   return "";
 }
 
+function safePlayerURL(value) {
+  if (!value || /[\u0000-\u0020\u007f\\]/u.test(value)) return "";
+  try {
+    const url = new URL(value.startsWith("//") ? "https:" + value : value);
+    if (!["http:", "https:"].includes(url.protocol) || url.host !== "player.bilibili.com"
+        || url.username || url.password || url.pathname !== "/player.html") return "";
+    const params = new URLSearchParams();
+    for (const [key, pattern] of [
+      ["bvid", /^BV[0-9A-Za-z]{10}$/u], ["aid", /^[1-9][0-9]{0,19}$/u],
+      ["cid", /^[1-9][0-9]{0,19}$/u], ["page", /^[1-9][0-9]{0,3}$/u],
+    ]) {
+      const values = url.searchParams.getAll(key);
+      if (values.length === 1 && pattern.test(values[0])) params.set(key, values[0]);
+    }
+    if (!params.has("bvid") && !params.has("aid")) return "";
+    params.set("autoplay", "0");
+    return "https://player.bilibili.com/player.html?" + params;
+  } catch { return ""; }
+}
+
 function parseFeed(xmlText, feed) {
   const xml = new DOMParser().parseFromString(xmlText, "application/xml");
   if (xml.querySelector("parsererror")) throw new Error("订阅格式无法解析");
@@ -490,6 +510,9 @@ function parseFeed(xmlText, feed) {
         html: content,
         excerpt: getExcerpt(content),
         thumbnail: getThumbnail(content, link || sourceURL),
+        embedURL: safePlayerURL(Array.from(item.children)
+          .find((node) => node.namespaceURI === "http://search.yahoo.com/mrss/"
+            && node.localName === "player")?.getAttribute("url")),
       };
       entry.key = JSON.stringify([feed.id, guid || link || entry.title + ":" + published]);
       entry.readKey = readKey(entry);
@@ -607,6 +630,88 @@ function safeArticleFragment(markup, base) {
   const fragment = document.createDocumentFragment();
   for (const child of parsed.body.childNodes) fragment.append(copySafeNode(child, document, base));
   return fragment;
+}
+
+let disposeVideoEmbed = () => {};
+
+function prepareVideoEmbed(entry, content) {
+  const url = entry.view === "video" ? safePlayerURL(entry.embedURL) : "";
+  if (!url) return;
+  const figure = document.createElement("figure");
+  figure.className = "video-embed";
+  const stage = document.createElement("div");
+  stage.className = "video-embed-stage";
+  if (entry.thumbnail) {
+    const cover = document.createElement("img");
+    cover.className = "video-embed-cover";
+    cover.src = entry.thumbnail;
+    cover.alt = entry.title;
+    cover.referrerPolicy = "no-referrer";
+    stage.append(cover);
+    // The list keeps its thumbnail. In the reading layer this same image
+    // becomes the player's fallback rather than a second full-size cover.
+    Array.from(content.querySelectorAll("img"))
+      .find((image) => image.src === entry.thumbnail)?.remove();
+  }
+  const controls = document.createElement("div");
+  controls.className = "video-embed-controls";
+  const status = document.createElement("span");
+  status.setAttribute("role", "status");
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "text-button";
+  controls.append(status, toggle);
+  figure.append(stage, controls);
+  content.prepend(figure);
+  let frame;
+  let timer;
+  const showCover = (message) => {
+    clearTimeout(timer);
+    frame?.remove();
+    frame = null;
+    stage.hidden = !entry.thumbnail;
+    stage.setAttribute("aria-busy", "false");
+    status.textContent = message;
+    toggle.textContent = "重新加载播放器";
+  };
+  const load = () => {
+    stage.hidden = false;
+    stage.setAttribute("aria-busy", "true");
+    status.textContent = "播放器加载中…";
+    toggle.textContent = "显示封面";
+    frame = document.createElement("iframe");
+    frame.title = entry.title + " · B 站播放器";
+    frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation");
+    frame.referrerPolicy = "no-referrer";
+    frame.allow = "fullscreen; picture-in-picture; encrypted-media";
+    frame.allowFullscreen = true;
+    frame.hidden = true;
+    const loadingFrame = frame;
+    frame.addEventListener("load", () => {
+      if (frame !== loadingFrame) return;
+      clearTimeout(timer);
+      frame.hidden = false;
+      stage.setAttribute("aria-busy", "false");
+      status.textContent = "";
+    }, { once: true });
+    frame.addEventListener("error", () => {
+      if (frame === loadingFrame) showCover("播放器加载失败，可阅读原文。");
+    }, { once: true });
+    frame.src = url;
+    stage.append(frame);
+    timer = setTimeout(() => showCover("播放器加载超时，可重试或阅读原文。"), 15000);
+  };
+  // Cross-origin players cannot expose every internal/network error to us.
+  // Keep an escape hatch visible even after the iframe's load event fires.
+  toggle.addEventListener("click", () => frame
+    ? showCover("已显示封面，可重试或阅读原文。") : load());
+  disposeVideoEmbed = () => {
+    clearTimeout(timer);
+    frame?.remove();
+    frame = null;
+    figure.remove();
+  };
+  load();
 }
 
 function prepareArticleImages() {
@@ -1191,8 +1296,9 @@ function moveUndoToast() {
 
 function showArticle(entry) {
   const changed = state.activeArticle?.key !== entry.key;
-  const contentChanged = changed || state.activeArticle?.html !== entry.html || state.activeArticle?.view !== entry.view;
-  if (contentChanged) disposeLightbox();
+  const contentChanged = changed || state.activeArticle?.html !== entry.html
+    || state.activeArticle?.view !== entry.view || state.activeArticle?.embedURL !== entry.embedURL;
+  if (contentChanged) { disposeLightbox(); disposeVideoEmbed(); }
   const restoreTop = changed ? Number(history.state?.readTop) || 0 : $("article-view").scrollTop;
   state.activeArticle = entry;
   lockShell();
@@ -1213,6 +1319,7 @@ function showArticle(entry) {
   if (contentChanged) {
     $("article-content").replaceChildren(safeArticleFragment(entry.html, entry.baseURL));
     prepareArticleImages();
+    prepareVideoEmbed(entry, $("article-content"));
     if (isSocial) social.prepareReader(entry, $("article-content"));
     for (const paragraph of $("article-content").querySelectorAll(":scope > p")) {
       if (paragraph.children.length === 1 && paragraph.firstElementChild.tagName === "STRONG"
@@ -1220,7 +1327,7 @@ function showArticle(entry) {
     }
   }
   const content = $("article-content");
-  const empty = !content.textContent.trim() && !content.querySelector("img[src], video[src], video source[src]");
+  const empty = !content.textContent.trim() && !content.querySelector("img[src], video[src], video source[src], .video-embed");
   $("article-body-empty").hidden = !empty;
   $("article-body-empty").textContent = entry.link
     ? "这篇文章没有正文。订阅只提供了标题。可以前往原文继续阅读。"
@@ -1273,6 +1380,7 @@ function showTimeline() {
   const selection = state.pendingSelection;
   state.pendingSelection = null;
   disposeLightbox();
+  disposeVideoEmbed();
   state.activeArticle = null;
   state.readerOpen = false;
   state.exitPending = false;
@@ -1775,7 +1883,7 @@ new ResizeObserver(() => {
 }).observe($("read-undo-toast"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261208.2", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261208.3", { scope: "/reader" }).catch(() => {}));
 }
 
 initializeShell();
