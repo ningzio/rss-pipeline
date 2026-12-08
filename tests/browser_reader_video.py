@@ -3,6 +3,8 @@
 Run with Playwright's Python and --artifacts outside git. --live-feed accepts
 an externally downloaded /bilibili/weekly XML file; live players are never mocked.
 The default matrix uses synthetic HTML so failure/security tests are repeatable.
+Live acceptance checks the official player shell, per T-102's clarification:
+playback must be confirmed later on the user's network, outside datacenter bans.
 """
 
 import argparse
@@ -101,8 +103,18 @@ def nav(page, name):
 
 
 def open_entry(page, name):
-    page.locator(".entry").filter(has=page.get_by_text(name, exact=True)).click()
     from playwright.sync_api import expect
+
+    row = page.locator(".entry").filter(has=page.get_by_text(name, exact=True))
+    # A social card's central image opens the gallery; use its byline to open
+    # the reading layer and assert its identity instead of inspecting stale DOM.
+    if row.locator(".social-byline").count():
+        row.locator(".social-byline").click()
+    else:
+        row.click()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    expect(page.locator("#image-lightbox")).not_to_be_visible()
+    expect(page.locator("#article-title")).to_have_text(name)
     expect(page.locator("#reader-loading")).to_be_hidden()
 
 
@@ -234,7 +246,7 @@ def synthetic(browser, base, out, width, height, theme):
             "article_social_sanitizing": True, "client_allowlist": True}
 
 
-def live(browser, base, out, width, height, theme):
+def live_shell(browser, base, out, width, height, theme):
     from playwright.sync_api import expect
 
     context = browser.new_context(viewport={"width": width, "height": height},
@@ -242,7 +254,11 @@ def live(browser, base, out, width, height, theme):
                                   is_mobile=width < 768, service_workers="block")
     page = context.new_page()
     page_errors = []
+    provider_statuses = []
     page.on("pageerror", lambda error: page_errors.append(str(error)))
+    page.on("response", lambda response: provider_statuses.append(response.status)
+            if response.url.startswith("https://api.bilibili.com/x/web-interface/wbi/view/detail?")
+            else None)
     # Playwright's pageerror includes every child frame and opaque rejections
     # sometimes have no stack. Record top-window errors directly so failures
     # in the real third-party player are reported without misattributing them.
@@ -252,30 +268,33 @@ def live(browser, base, out, width, height, theme):
       addEventListener('unhandledrejection', e => window.videoTestAppErrors.push(String(e.reason)));
     }""")
     with urlopen(base + "/feeds/weekly.xml") as response:
-        item = ET.fromstring(response.read()).find("channel/item")
+        items = ET.fromstring(response.read()).findall("channel/item")
+    assert items and all(item.find(f"{{{MEDIA_NS}}}player") is not None for item in items)
+    item = items[0]
     guid = item.findtext("guid").rsplit(":", 1)[-1][:12]
     page.goto(base + "/reader/feeds/weekly/entries/" + guid, wait_until="domcontentloaded")
     frame_node = page.locator(".video-embed iframe")
     expect(frame_node).to_be_visible(timeout=30000)
     geometry(page)
     frame = frame_node.element_handle().content_frame()
-    frame.wait_for_selector("video", timeout=30000)
-    frame.wait_for_function("""() => {
-      const v = document.querySelector('video');
-      return v && v.readyState >= 2 && v.videoWidth > 0;
-    }""", timeout=45000)
-    # Drive the real player's actual video element, then require decoded frames.
-    frame.locator("video").evaluate("v => { v.muted = true; return v.play(); }")
-    frame.wait_for_function("document.querySelector('video').currentTime > 1", timeout=30000)
+    frame.wait_for_selector("#shinonome video", state="attached", timeout=30000)
+    frame.wait_for_function("Boolean(window.player)", timeout=30000)
+    # Let metadata settle for the evidence, without requesting playback or
+    # treating decoded frames from Bilibili's error.mp4 as the actual video.
+    frame.locator("video").evaluate("""v => new Promise(resolve => {
+      if (v.readyState >= 1) { resolve(); return; }
+      v.addEventListener('loadedmetadata', () => resolve(), {once: true});
+      v.addEventListener('error', () => resolve(), {once: true});
+      setTimeout(resolve, 5000);
+    })""")
     metrics = frame.locator("video").evaluate("""v => ({
       readyState: v.readyState, width: v.videoWidth, height: v.videoHeight,
-      time: v.currentTime, paused: v.paused,
-      decodedFrames: v.getVideoPlaybackQuality().totalVideoFrames
+      duration: Number.isFinite(v.duration) ? v.duration : null,
+      providerErrorClip: /\\/error\\.mp4(?:[?#]|$)/u.test(v.currentSrc)
     })""")
-    assert metrics["decodedFrames"] > 0 and not metrics["paused"], metrics
     frame.locator("video").evaluate("v => v.pause()")
     page.evaluate("document.fonts.ready")
-    page.screenshot(path=str(out / f"{width}-{theme}-live-player.png"))
+    page.screenshot(path=str(out / f"{width}-{theme}-live-shell.png"))
     page.locator(".video-embed-stage").screenshot(path=str(out / f"{width}-{theme}-live-frame.png"))
     app_errors = page.evaluate("window.videoTestAppErrors")
     assert not app_errors, app_errors
@@ -289,6 +308,11 @@ def live(browser, base, out, width, height, theme):
     page.screenshot(path=str(out / f"{width}-{theme}-live-cover.png"))
     context.close()
     return {"title": item.findtext("title"), "player_url": src, "video": metrics,
+            "source_items_with_player": len(items), "official_shell_initialized": True,
+            "playback_verified": False,
+            "playback_note": "Deferred to the user's network/device per T-102 clarification; "
+                             "the provider error clip is never counted as successful playback.",
+            "provider_detail_http_statuses": provider_statuses,
             "app_errors": app_errors, "third_party_player_errors": page_errors}
 
 
@@ -330,14 +354,14 @@ def main():
                     raise RuntimeError("Staging fixture did not start")
                 with sync_playwright() as p:
                     browser = p.chromium.launch()
-                    result = {"chromium": browser.version, "matrix": {}, "live": {}}
+                    result = {"chromium": browser.version, "matrix": {}, "live_shell": {}}
                     for width, height in ((1440, 1000), (390, 844)):
                         for theme in ("light", "dark"):
                             label = f"{width}-{theme}"
                             print("Testing " + label, flush=True)
                             result["matrix"][label] = synthetic(browser, base, out, width, height, theme)
                             if args.live_feed:
-                                result["live"][label] = live(browser, base, out, width, height, theme)
+                                result["live_shell"][label] = live_shell(browser, base, out, width, height, theme)
                     browser.close()
                 (out / "results.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))
                 print(json.dumps(result, ensure_ascii=False, indent=2))
