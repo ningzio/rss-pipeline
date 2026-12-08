@@ -109,7 +109,48 @@ def test_anonymous_probe_public_reader_and_private_admin(client):
         assert client.get(path).status_code == 200
     assert client.get("/admin/api/config").status_code == 401
     assert client.get("/reader/api/auth/identities").status_code == 401
-    assert client.get("/reader/api/auth/providers").json()["providers"][0]["id"] == "google"
+    assert client.get("/reader/api/auth/providers").json()["providers"] == [
+        {"id": "google", "name": "Google", "available": True}
+    ]
+
+
+@pytest.mark.parametrize("provider", ["github", "linuxdo", "unknown"])
+def test_unreleased_providers_cannot_start_oauth_even_when_configured(client, provider):
+    response = client.post(
+        f"/reader/api/auth/oauth/{provider}/start", headers=ORIGIN, json={}
+    )
+    assert response.status_code == 503
+    assert response.json()["code"] == "provider_unavailable"
+    assert client.cookies.get(auth.FLOW_COOKIE) is None
+    assert not client.app.state.oauth.flows
+
+
+def test_google_provider_without_credentials_is_visible_but_unavailable(client, monkeypatch):
+    monkeypatch.delenv("FIXTURE_OAUTH_SECRET")
+    response = client.get("/reader/api/auth/providers")
+    assert response.json()["providers"] == [
+        {"id": "google", "name": "Google", "available": False}
+    ]
+    assert response.headers["cache-control"] == "no-store"
+    response = client.post("/reader/api/auth/oauth/google/start", headers=ORIGIN, json={})
+    assert response.status_code == 503
+    assert not client.app.state.oauth.flows
+
+
+@pytest.mark.parametrize("code,expected_role", [("alice", "admin"), ("unverified", None)])
+def test_bootstrap_admin_matches_only_verified_google_email(client, monkeypatch, code, expected_role):
+    monkeypatch.setenv("AUTH_BOOTSTRAP_ADMINS", "google_email:alice@example.com")
+    client.app.state.auth_config.allowlist.clear()
+    response = callback(client, start(client)[0], code)
+    session = client.get("/reader/api/auth/session").json()
+    if expected_role:
+        assert "auth_result=success" in response.headers["location"]
+        assert session["user"]["role"] == expected_role
+        assert client.get("/admin/api/config").status_code == 200
+    else:
+        assert "result=not_allowlisted" in response.headers["location"]
+        assert session == {"authenticated": False, "kind": "anonymous"}
+        assert not client.app.state.user_store.users()
 
 
 @pytest.mark.parametrize("code", ["stranger", "unverified"])
@@ -231,7 +272,9 @@ def test_return_to_rejects_untrusted_or_secret_urls(client, target):
     assert client.app.state.oauth.flows[state].return_to == "/reader"
 
 
-def test_link_unlink_reauth_and_original_session_binding(client):
+def test_link_unlink_reauth_and_original_session_binding(client, monkeypatch):
+    # Exercise dormant multi-identity invariants without enabling them in the release.
+    monkeypatch.setattr(auth, "LOGIN_PROVIDERS", ("google", "github"))
     user = log_in(client)
     assert (
         client.delete("/reader/api/auth/identities/google", headers=ORIGIN).json()["code"]
@@ -256,7 +299,8 @@ def test_link_unlink_reauth_and_original_session_binding(client):
     assert user["id"]
 
 
-def test_link_callback_cannot_become_login_after_session_revocation(client):
+def test_link_callback_cannot_become_login_after_session_revocation(client, monkeypatch):
+    monkeypatch.setattr(auth, "LOGIN_PROVIDERS", ("google", "github"))
     log_in(client)
     state, _ = start(client, "github", "link")
     assert client.post("/reader/api/auth/logout", headers=ORIGIN).status_code == 200

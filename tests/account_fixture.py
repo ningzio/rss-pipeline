@@ -25,7 +25,7 @@ def build_account_fixture(state, port):
     app = build_fixture(state, port)
     os.environ["FIXTURE_OAUTH_ID"] = "synthetic-client"
     os.environ["FIXTURE_OAUTH_SECRET"] = "synthetic-client-secret"
-    os.environ["AUTH_BOOTSTRAP_ADMINS"] = "google:fixture-admin"
+    os.environ["AUTH_BOOTSTRAP_ADMINS"] = "google_email:admin@example.test"
     original = app.router.lifespan_context
 
     @asynccontextmanager
@@ -41,7 +41,7 @@ def build_account_fixture(state, port):
                         "client_id_env": "FIXTURE_OAUTH_ID",
                         "client_secret_env": "FIXTURE_OAUTH_SECRET",
                     }
-                    for key in ("google", "github", "linuxdo")
+                    for key in ("google",)
                 },
             }
             repository.save(ConfigDocument(dump_yaml(data)), document.etag)

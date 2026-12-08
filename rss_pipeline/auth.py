@@ -21,6 +21,8 @@ from .config_secrets import resolve_secret
 from .oauth import FLOW_SECONDS, PROVIDERS
 from .users import RECENT_SECONDS, AccountError, token_hash
 
+# The approved first release enables Google only, even with older provider config.
+LOGIN_PROVIDERS = ("google",)
 NO_STORE = {"Cache-Control": "no-store", "Vary": "Cookie, Authorization"}
 EMERGENCY_COOKIE = "rss_pipeline_emergency"
 FLOW_COOKIE = "rss_pipeline_oauth"
@@ -440,6 +442,8 @@ async def revoke_session(session_id: str, request: Request):
 
 
 def provider_credentials(request, provider):
+    if provider not in LOGIN_PROVIDERS:
+        fail("provider_unavailable", 503, "此登录方式尚未启用")
     configured = auth_config(request).providers.get(provider)
     stored = getattr(request.app.state, "active_stored_secrets", {})
     if configured is None or not configured.enabled:
@@ -455,7 +459,8 @@ def provider_credentials(request, provider):
 async def providers(request: Request):
     configured = auth_config(request)
     rows = []
-    for key, spec in PROVIDERS.items():
+    for key in LOGIN_PROVIDERS:
+        spec = PROVIDERS[key]
         entry = configured.providers.get(key)
         if entry is None or not entry.enabled:
             continue
