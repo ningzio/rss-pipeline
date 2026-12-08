@@ -136,8 +136,11 @@ class ConfigFile:
     def save(self, document: ConfigDocument, expected_etag: str) -> Config:
         settings = parse_config(document.text)
         with self._lock:
-            if self.read().etag != expected_etag:
+            current = self.read()
+            if current.etag != expected_etag:
                 raise StaleConfig()
+            if "auth" in read_yaml(current.text) and "auth" not in read_yaml(document.text):
+                raise InvalidConfig(["auth_config_missing · 请重新读取配置后保存"])
             self._write(self.destination, document.text.encode())
         return settings
 

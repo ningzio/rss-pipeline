@@ -1,4 +1,4 @@
-@import url('/reader/assets/fonts.css?v=20261208.6');
+@import url('/reader/assets/fonts.css?v=20261208.96');
 .settings-root, #settings-root {
   --page:#f5f1e8;--paper:#faf7ef;--side:#eee9df;--ink:#37392f;--text:#37392f;--muted:#616557;--line:#d9d6cb;--edge:#808373;--hover:#eae5da;--selected:#eae6db;--accent:#78634b;--on-accent:#faf7ef;--focus:#78634b;--danger:#973f35;--danger-bg:#f5e9e1;--warning:#785a28;--success:#4c6550;--field:#fcfaf5;--mono:ui-monospace,SFMono-Regular,Consolas,monospace;--song:'Reader Song','Songti SC',serif;--sans:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Noto Sans CJK SC','Microsoft YaHei',sans-serif;
   position:fixed;inset:0;z-index:50;overflow:auto;overscroll-behavior:contain;color:var(--ink);background:var(--page);font:14px/1.6 var(--sans);font-synthesis:none;color-scheme:light;scrollbar-width:thin;scrollbar-color:var(--edge) var(--page);-webkit-font-smoothing:antialiased;
@@ -316,3 +316,10 @@ body.settings-active dialog.provider-dialog .settings-inline-optimizer .settings
 @media(max-width:760px) {#settings-root .settings-mobile-session {display:flex;align-items:center;justify-content:space-between;margin-top:30px;padding-top:14px;border-top:1px solid var(--line)}}
 #settings-root .settings-crumb a {display:inline-flex;align-items:center;min-width:44px;min-height:44px}
 #settings-root .settings-root-link {min-width:44px}
+
+#settings-root .settings-admin-group {border-top:1px solid var(--line);margin-top:24px;padding-top:20px;display:grid;gap:8px}
+#settings-root .settings-public-directory {max-width:640px;margin:32px auto;padding:0 24px 70px}
+#settings-root .settings-account-summary {border-bottom:1px solid var(--line);padding:12px 0 24px;margin-bottom:24px}
+#settings-root .settings-account-summary strong {display:block;font-size:18px;margin-bottom:8px}
+#settings-root .settings-emergency {margin-top:24px;border-top:1px solid var(--line);padding-top:12px}
+#settings-root .settings-emergency summary {min-height:44px;cursor:pointer;display:flex;align-items:center}

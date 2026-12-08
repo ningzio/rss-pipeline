@@ -1,8 +1,9 @@
-import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261208.6";
-import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261208.6";
-import { createSocialRenderer } from "./reader-social.js?v=20261208.6";
-import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261208.6";
-import { createAudioController } from "./reader-audio.js?v=20261208.6";
+import { configureAccount, initAccount, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261208.96";
+import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261208.96";
+import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261208.96";
+import { createSocialRenderer } from "./reader-social.js?v=20261208.96";
+import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261208.96";
+import { createAudioController } from "./reader-audio.js?v=20261208.96";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
@@ -103,6 +104,7 @@ let preparationTimer;
 let refreshAfterSettings = false, settingsReturnAuthorized = false, settingsDirtyBack = false;
 
 async function openSettings(path = "/reader/settings", fromHistory = false) {
+  if (path === "/reader/settings/access") { await showAccount(path); return; }
   if (!settingsActive) {
     clearTimeout(preparationTimer);
     settingsReturnAuthorized = false;
@@ -124,9 +126,9 @@ async function openSettings(path = "/reader/settings", fromHistory = false) {
     if (!settingsUI) {
       const style = document.createElement("link");
       style.rel = "stylesheet";
-      style.href = "/reader/assets/settings.css?v=20261208.6";
+      style.href = "/reader/assets/settings.css?v=20261208.96";
       document.head.append(style);
-      const { mountSettings } = await import("./settings.js?v=20261208.6");
+      const { mountSettings } = await import("./settings.js?v=20261208.96");
       settingsUI = await mountSettings($("settings-root"), {
         onReturn: () => {
           settingsReturnAuthorized = true;
@@ -1191,7 +1193,7 @@ function snapshotList(focusKey = null) {
 
 function baseURL() { return "/reader" + location.search; }
 
-function currentRoute() { return parseReaderRoute(location.pathname, location.hash); }
+function currentRoute() { return isAccountPath() ? { kind: "list" } : parseReaderRoute(location.pathname, location.hash); }
 
 function hasEntryRoute() { return currentRoute().kind !== "list"; }
 
@@ -1382,6 +1384,7 @@ function ensureReaderHistory() {
 }
 
 function routeFromLocation(event) {
+  if (isAccountPath()) return;
   if (location.pathname.startsWith("/reader/settings")) {
     settingsDepth = history.state?.settingsDepth || settingsDepth;
     if (settingsDirtyBack) {
@@ -1614,6 +1617,7 @@ async function refreshFeeds() {
           state.pendingFeeds.delete(feed.id);
           renderTimeline();
           if (hasEntryRoute()) routeFromLocation();
+    void restoreAuthPosition();
         }
       }
     };
@@ -1629,6 +1633,7 @@ async function refreshFeeds() {
     }
     renderTimeline();
     if (hasEntryRoute()) routeFromLocation();
+    void restoreAuthPosition();
   } catch {
     state.directoryError = true;
     $("sync-status").textContent = "订阅列表暂不可用，可点击刷新重试";
@@ -1649,6 +1654,7 @@ async function refreshFeeds() {
     $("refresh").setAttribute("aria-busy", "false");
     $("article-list").setAttribute("aria-busy", "false");
     if (hasEntryRoute()) routeFromLocation();
+    void restoreAuthPosition();
     clearTimeout(preparationTimer);
     if (!settingsActive && (refreshAfterSettings || state.feeds.some((feed) => feed.status === "preparing"))) {
       preparationTimer = setTimeout(refreshFeeds, refreshAfterSettings ? 0 : 5000);
@@ -1857,9 +1863,52 @@ new ResizeObserver(() => {
 }).observe($("read-undo-toast"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261208.6", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261208.96", { scope: "/reader" }).catch(() => {}));
 }
 
 initializeShell();
 routeFromLocation();
 refreshFeeds();
+
+configureAccount({
+  capture() {
+    return { path: location.pathname.startsWith('/reader/feeds/') ? location.pathname : '/reader',
+      view: state.activeView, source: state.activeSource, listTop: $("timeline-scroll").scrollTop,
+      sourceTop: $("feed-filters").scrollTop, feedId: state.activeArticle?.workflowId || null,
+      guid: state.activeArticle?.guid || null, readTop: $("article-view").scrollTop,
+      readRatio: $("article-view").scrollTop / Math.max(1, $("article-view").scrollHeight),
+      focus: document.activeElement?.id || null };
+  },
+  suspend() {
+    const bookmark = { readerOpen: $("reader-layer").open, top: $("article-view").scrollTop };
+    if (bookmark.readerOpen) $("reader-layer").close();
+    $("shell-root").inert = true; return bookmark;
+  },
+  resume(bookmark) {
+    $("shell-root").inert = false;
+    if (bookmark.readerOpen) { $("reader-layer").showModal(); $("article-view").scrollTop = bookmark.top; }
+  },
+  returnPath: () => state.activeArticle && state.readerOpen ? entryPath(state.activeArticle) || '/reader' : '/reader',
+});
+void initAccount().then(() => restoreAuthPosition());
+window.addEventListener('reader:accountclosed', () => { if (!state.readerOpen) routeFromLocation(); });
+let authPositionRestored = false;
+async function restoreAuthPosition() {
+  const saved = takeReadingCheckpoint();
+  if (!saved || authPositionRestored || !state.loaded || isAccountPath()) return;
+  authPositionRestored = true;
+  const pos = saved.position;
+  if (VIEWS.some(view => view.id === pos.view)) state.activeView = pos.view;
+  state.activeSource = typeof pos.source === 'string' ? pos.source : '*';
+  renderTimeline(); $("timeline-scroll").scrollTop = Math.max(0, Number(pos.listTop) || 0);
+  $("feed-filters").scrollTop = Math.max(0, Number(pos.sourceTop) || 0);
+  const entry = state.entries.find(item => item.workflowId === pos.feedId && item.guid === pos.guid);
+  if (entry) {
+    openEntry(entry);
+    await document.fonts.ready;
+    await Promise.all([...$("article-view").querySelectorAll('img')].map(img => img.complete ? Promise.resolve() : Promise.race([img.decode().catch(() => {}), new Promise(resolve => setTimeout(resolve, 1000))])));
+    $("article-view").scrollTop = Math.max(0, Number(pos.readTop) || 0);
+    history.replaceState({ ...history.state, readTop: $("article-view").scrollTop }, '');
+  }
+  finishReadingCheckpoint();
+}

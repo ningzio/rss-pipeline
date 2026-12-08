@@ -1,6 +1,8 @@
-import { icon, element, button, input, select, field, modal } from "/admin/assets/visual.js?v=20261208.6";
-import { settingsIcon } from "./settings-icons.js?v=20261208.6";
-import { SettingsEditor, VIEWS } from "./settings-editor.js?v=20261208.6";
+import { openLogin, showAccount } from "./account.js?v=20261208.96";
+import { refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261208.96";
+import { icon, element, button, input, select, field, modal } from "/admin/assets/visual.js?v=20261208.96";
+import { settingsIcon } from "./settings-icons.js?v=20261208.96";
+import { SettingsEditor, VIEWS } from "./settings-editor.js?v=20261208.96";
 
 const SETTINGS = [["subscriptions", "订阅", "rss", "添加 RSS，安排阅读样式"], ["aggregations", "聚合", "layers", "组合来源与处理动作"], ["keys", "密钥", "key", "管理提供商、模型与密钥"]];
 const BASE = "/reader/settings";
@@ -69,6 +71,7 @@ export function mountSettings(root, { onReturn = () => { location.href = "/reade
     csrf = "";
     clearSecrets();
     if (panel) panel.hidden = true;
+    if (!expiration && !dirty && !yamlDirty) root.replaceChildren();
     renderWall();
   }
 
@@ -83,7 +86,7 @@ export function mountSettings(root, { onReturn = () => { location.href = "/reade
       error.status = response.status;
       error.details = Array.isArray(data.detail) ? data.detail : data.issues || [];
       error.retryAfter = Number(response.headers.get("Retry-After")) || 0;
-      if (response.status === 401 && !url.startsWith(AUTH)) lock(true);
+      if ((response.status === 401 || response.status === 403) && !url.startsWith(AUTH)) lock(true);
       throw error;
     }
     return { data, etag: response.headers.get("ETag") };
@@ -108,7 +111,8 @@ export function mountSettings(root, { onReturn = () => { location.href = "/reade
     if (content) frames.set(path, root.scrollTop);
     path = target.replace(new RegExp(`^${BASE}`), "").replace(/^\/+|\/+$/g, "");
     if (external) onNavigate(`${BASE}${path ? `/${path}` : ""}`, { replace });
-    if (authenticated) renderRoute();
+    if (path === "access") { void showAccount("/reader/settings/access"); return; }
+    if (authenticated) renderRoute(); else if (!path || path === "preferences") renderPublic(); else renderWall();
   }
 
   async function attempt(operation) {
@@ -124,7 +128,7 @@ export function mountSettings(root, { onReturn = () => { location.href = "/reade
     const data = configuration.data;
     if (data.issues?.length) showNotice("当前配置需要修正，可打开高级配置。", "error", data.issues);
     etag = configuration.etag;
-    lastSaved = clone({ ai: data.ai || { providers: [] }, workflows: data.workflows || [], subscriptions: data.subscriptions || [] });
+    lastSaved = clone({ ...(data.auth ? { auth: data.auth } : {}), ai: data.ai || { providers: [] }, workflows: data.workflows || [], subscriptions: data.subscriptions || [] });
     editor.setSchemas(schema.data);
     editor.load(clone(lastSaved));
     editor.setSecrets(secretState.data.secrets || [], secretState.data.providers || []);
@@ -165,7 +169,7 @@ export function mountSettings(root, { onReturn = () => { location.href = "/reade
       snapshot = await request(CONFIG, json("PUT", editor.draft, { "If-Match": etag, "X-Confirm-Subscriptions": [...editor.removedSubscriptions].join(","), ...(path.startsWith("aggregations/") && !path.endsWith("/advanced") ? { "X-Saved-Aggregation": savedAggregation } : {}) }));
       etag = snapshot.etag;
       const data = snapshot.data;
-      lastSaved = clone({ ai: data.ai || { providers: [] }, workflows: data.workflows || [], subscriptions: data.subscriptions || [] });
+      lastSaved = clone({ ...(data.auth ? { auth: data.auth } : {}), ai: data.ai || { providers: [] }, workflows: data.workflows || [], subscriptions: data.subscriptions || [] });
       editor.load(clone(lastSaved));
       editor.removedSubscriptions.clear();
       if (savedAggregation && path.split("/")[1] !== savedAggregation) { path = `aggregations/${encodeURIComponent(savedAggregation)}`; onNavigate(`${BASE}/${path}`, { replace: true }); }
@@ -223,7 +227,7 @@ export function mountSettings(root, { onReturn = () => { location.href = "/reade
     root.replaceChildren();
     const rail = element("aside", "settings-rail"); rail.setAttribute("aria-label", "阅读视图");
     const brand = element("a", "settings-brand"); brand.href = "/reader"; brand.dataset.return = "";
-    brand.setAttribute("aria-label", "返回阅读"); brand.innerHTML = '<img src="/reader/assets/icon.svg?v=20261208.6" alt="书间" width="28" height="28">';
+    brand.setAttribute("aria-label", "返回阅读"); brand.innerHTML = '<img src="/reader/assets/icon.svg?v=20261208.96" alt="书间" width="28" height="28">';
     rail.append(brand);
     VIEWS.forEach(([view, label]) => {
       const link = element("a", "settings-rail-link"); link.href = `/reader?view=${view}`; link.dataset.return = "";
@@ -238,11 +242,13 @@ export function mountSettings(root, { onReturn = () => { location.href = "/reade
     const heading = element("a", "settings-root-link"); heading.href = BASE; heading.dataset.route = ""; heading.textContent = "设置";
     left.append(back, heading);
     const session = element("div", "settings-session");
-    session.append(element("span", "", "登录有效 · 30 天内免输令牌"), button("退出登录", () => void logout(), { style: "quiet" }));
+    session.append(element("span", "", IdentityAdapter.current().session?.kind === "user" ? "管理员会话" : "令牌应急管理"), button("账户", () => void showAccount("/reader/account"), { style: "quiet" }), button("退出登录", () => void logout(), { style: "quiet" }));
     header.append(left, session);
     panel = element("div", "settings-frame");
     const nav = element("nav", "settings-nav"); nav.setAttribute("aria-label", "设置分类");
     for (const [id, label, glyph] of SETTINGS) nav.append(navLink(id, label, glyph));
+    nav.append(navLink("preferences", "阅读偏好", "article"));
+    const group = element("div", "settings-admin-group"); group.append(element("small", "field-hint", "管理员"), navLink("access", "用户与访问", "settings")); nav.append(group);
     content = element("div", "settings-content");
     notice = element("div", "settings-notice"); notice.hidden = true; notice.setAttribute("role", "status");
     const stage = element("div", "settings-stage"); stage.id = "settings-stage";
@@ -295,11 +301,17 @@ export function mountSettings(root, { onReturn = () => { location.href = "/reade
     stage.querySelectorAll(":scope > :not(.settings-editor-shell)").forEach((entry) => entry.remove());
     editorShell.hidden = true;
     notice.hidden = true;
+    if (path === "preferences") {
+      stage.prepend(intro("阅读偏好", "已读与阅读偏好保存在本机，公开阅读无需登录。"));
+      stage.append(element("p", "field-hint", "跨设备同步将通过阅读账户提供。本机已读继续可用。"));
+      savebar.hidden = true; return;
+    }
     if (!path) {
       const home = element("div", "settings-mobile-home");
       home.append(intro("管理阅读", "订阅与连接，都在这里。"));
       const directory = element("nav", "settings-directory"); directory.setAttribute("aria-label", "设置目录");
       for (const [id, label, glyph, description] of SETTINGS) directory.append(navLink(id, label, glyph, description));
+      home.prepend(accountSummary()); directory.append(navLink("preferences", "阅读偏好", "article", "本机阅读与已读偏好"), navLink("access", "用户与访问", "settings", "管理员 · 首次准入与用户状态"));
       home.append(directory, button("退出登录", () => void logout(), { style: "quiet" })); stage.prepend(home);
       if (!matchMedia("(max-width:760px)").matches) { path = "subscriptions"; renderRoute(); return; }
     } else if (path === "subscriptions") {
@@ -462,15 +474,67 @@ export function mountSettings(root, { onReturn = () => { location.href = "/reade
     dialog.append(actions); dialog.showModal();
   }
 
+
+  function accountSummary() {
+    const summary = element("div", "settings-account-summary");
+    const identity = IdentityAdapter.current();
+    if (identity.status === "authenticated") {
+      summary.append(element("strong", "", identity.session.user.display_name), button("账户与登录方式", () => void showAccount("/reader/account")));
+    } else if (identity.session?.kind === "admin_emergency") {
+      summary.append(element("strong", "", "令牌应急管理"), button("绑定管理员登录方式", () => void showAccount("/reader/account")));
+    } else {
+      summary.append(element("strong", "", "在设备之间继续阅读"), element("p", "field-hint", "登录以同步已读、收藏文章"), button("登录", () => openLogin()));
+    }
+    return summary;
+  }
+
+  function renderPublic() {
+    root.replaceChildren(); root.dataset.auth = "public"; initialized = false; editor = null;
+    const wall = element("div", "settings-auth-wall");
+    const top = element("header", "settings-auth-top"); top.append(element("h1", "", "设置"), button("返回阅读", close, { style: "quiet" }));
+    const main = element("div", "settings-public-directory"); main.append(accountSummary());
+    if (path === "preferences") main.append(intro("阅读偏好", "阅读记录保存在此浏览器。跨设备同步需要阅读账户。"), element("p", "field-hint", "本机已读继续可用；阅读方式由当前阅读器提供。"), navLink("", "设置目录", "back"));
+    else {
+      const directory = element("nav", "settings-directory"); directory.setAttribute("aria-label", "设置目录");
+      for (const [id, label, glyph, description] of SETTINGS) directory.append(navLink(id, label, glyph, description));
+      directory.append(navLink("preferences", "阅读偏好", "article", "本机阅读与已读偏好")); main.append(directory);
+      if (IdentityAdapter.current().session?.admin_authenticated) main.append(navLink("access", "用户与访问", "settings", "管理员"));
+    }
+    wall.append(top, main); root.append(wall);
+  }
+  window.addEventListener("reader:identitychange", () => { if (active && authenticated && !IdentityAdapter.current().session?.admin_authenticated) lock(true); });
+  window.addEventListener("focus", () => {
+    if (!active || authenticated) return;
+    void refreshIdentity().then(identity => { if (identity.session?.admin_authenticated) void unlock(); }).catch(() => {});
+  });
+
   function renderWall(message = "") {
     root.querySelector(".settings-auth-wall")?.remove();
     root.dataset.auth = "locked";
     const wall = element("div", "settings-auth-wall");
-    wall.innerHTML = '<header class="settings-auth-top"><h1>设置</h1><span>书间</span></header><section class="settings-auth-content"><div class="settings-auth-form"><div class="settings-auth-emblem"></div><h2>' + (expired ? "登录已到期" : "进入设置") + '</h2><p>' + (expired ? `请重新输入管理令牌。${dirty || yamlDirty ? "未保存的编辑已暂存。" : "阅读不受影响。"}` : "订阅与连接设置，需要管理令牌。") + '</p><form id="settings-login"><label for="settings-token">管理令牌</label><input id="settings-token" class="form-input" type="password" autocomplete="current-password" required spellcheck="false"><p class="field-hint">登录后，此浏览器 30 天内无需再次输入。</p><p id="settings-login-error" class="field-error" role="alert" hidden></p><button class="button button-primary" type="submit">解锁设置</button></form><a href="/reader" data-return class="settings-auth-return">返回阅读</a></div></section>';
+    wall.innerHTML = '<header class="settings-auth-top"><h1>设置</h1><span>书间</span></header><section class="settings-auth-content"><div class="settings-auth-form"><div class="settings-auth-emblem"></div><h2>' + (expired ? "登录已到期" : "进入设置") + '</h2><p>' + (expired ? `请重新登录。${dirty || yamlDirty ? "非敏感编辑留在当前标签页。" : "阅读不受影响。"}` : "全局订阅与连接设置，需要管理员权限。") + '</p><form id="settings-login"><label for="settings-token">管理令牌</label><input id="settings-token" class="form-input" type="password" autocomplete="current-password" required spellcheck="false"><p class="field-hint">登录后，此浏览器 30 天内无需再次输入。</p><p id="settings-login-error" class="field-error" role="alert" hidden></p><button class="button button-primary" type="submit">解锁设置</button></form><a href="/reader" data-return class="settings-auth-return">返回阅读</a></div></section>';
     wall.querySelector(".settings-auth-emblem").append(icon("lock"));
     const error = wall.querySelector("#settings-login-error");
     if (message) { error.textContent = message; error.hidden = false; }
     const form = wall.querySelector("form");
+    const oauth = button("使用登录方式进入", () => openLogin({ admin: true, returnTo: "/reader/settings" }), { style: "primary" });
+    form.before(oauth);
+    if (IdentityAdapter.current().status === "authenticated" && !IdentityAdapter.current().session?.admin_authenticated) {
+      oauth.textContent = "此账号没有管理权限"; oauth.disabled = true;
+      form.hidden = true;
+      form.before(button("管理自己的账户", () => void showAccount("/reader/account")));
+    } else {
+      const details = element("details", "settings-emergency"); const summary = element("summary", "button", "使用管理员令牌应急登录");
+      details.append(summary); form.before(details); details.append(form);
+      if (new URLSearchParams(location.search).has("emergency")) details.open = true;
+    }
+    if (expired) {
+      oauth.textContent = "在新标签页重新登录";
+      oauth.onclick = () => {
+        const tab = window.open("/reader/login?return_to=/reader/settings", "_blank");
+        if (!tab) { if (window.confirm("无法打开新标签页。同页登录后，未保存的设置需重新编辑。继续？")) openLogin({ admin: true, returnTo: "/reader/settings" }); }
+      };
+    }
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const password = form.querySelector("input"); const submit = form.querySelector("button");
@@ -480,7 +544,7 @@ export function mountSettings(root, { onReturn = () => { location.href = "/reade
         const result = await request(`${AUTH}/login`, json("POST", { token: password.value }));
         password.value = ""; password.removeAttribute("aria-invalid");
         csrf = result.data.csrf_token || result.data.csrf || "";
-        await unlock();
+        await identityChanged(); await unlock();
       } catch (failure) {
         password.value = ""; password.setAttribute("aria-invalid", "true");
         error.textContent = failure.status === 401 ? "令牌不正确，请重新输入。" : failure.status === 429 ? "尝试次数过多，请稍后重试。" : failure.message || "连接失败，请重试。"; error.hidden = false;
@@ -496,7 +560,7 @@ export function mountSettings(root, { onReturn = () => { location.href = "/reade
         password.focus();
       } finally { form.setAttribute("aria-busy", "false"); if (!submit.disabled) submit.textContent = "解锁设置"; }
     });
-    root.append(wall); wall.querySelector("input").focus();
+    root.append(wall); oauth.focus();
   }
 
   async function unlock() {
@@ -532,7 +596,7 @@ export function mountSettings(root, { onReturn = () => { location.href = "/reade
 
   void (async () => {
     renderWall();
-    try { const result = await request(`${AUTH}/session`); csrf = result.data.csrf_token || result.data.csrf || ""; await unlock(); }
+    try { const result = await request(`${AUTH}/session`); csrf = result.data.csrf_token || result.data.csrf || ""; await refreshIdentity(); if (result.data.admin_authenticated) await unlock(); else if (!path || path === "preferences") renderPublic(); else lock(false); }
     catch (failure) { if (failure.status !== 401) renderWall(failure.message || "暂时无法连接认证服务，请重试。"); }
   })();
 
@@ -543,7 +607,7 @@ export function mountSettings(root, { onReturn = () => { location.href = "/reade
       path = nextPath.replace(new RegExp(`^${BASE}`), "").replace(/^\/+|\/+$/g, "");
       renderWall();
       void (async () => {
-        try { const result = await request(`${AUTH}/session`); csrf = result.data.csrf_token || result.data.csrf || ""; await unlock(); }
+        try { const result = await request(`${AUTH}/session`); csrf = result.data.csrf_token || result.data.csrf || ""; await refreshIdentity(); if (result.data.admin_authenticated) await unlock(); else if (!path || path === "preferences") renderPublic(); else lock(false); }
         catch (failure) { lock(failure.status === 401); if (failure.status !== 401) renderWall(failure.message); }
       })();
     },
@@ -557,5 +621,6 @@ export function mountSettings(root, { onReturn = () => { location.href = "/reade
 const standalone = document.querySelector('#settings-root[data-standalone="true"]');
 if (standalone) {
   const settings = mountSettings(standalone);
+  if (location.pathname === "/reader/settings/access") void showAccount(location.pathname);
   window.addEventListener("popstate", () => settings.navigate(location.pathname));
 }

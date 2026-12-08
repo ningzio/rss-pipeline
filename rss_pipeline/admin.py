@@ -17,7 +17,7 @@ from .actions import registry
 from .ai import AIClients, ResolvedAI
 from .ai_catalog import NON_CHAT_MODEL_PATTERN, catalog_data, supports_chat
 from .ai_models import ModelCatalogError, fetch_models
-from .auth import require_admin
+from .auth import require_admin, require_recent
 from .config import AIProvider, AIReference, Config, FullTextMode, SourceConfig, SourceView
 from .config_file import (
     ConfigDocument,
@@ -119,6 +119,8 @@ def config_response(
             "workflows": data.get("workflows", []),
             "subscriptions": data.get("subscriptions", []),
         }
+        if "auth" in data:
+            payload["auth"] = data["auth"]
     payload.update(
         restart_required=pending_restart(request, snapshot),
         issues=redact_config(snapshot.issues, snapshot.known_keys),
@@ -153,6 +155,8 @@ def prepare_draft(
     text: str, previous: Snapshot, *, as_yaml: bool, saved_workflow_id: str | None = None
 ) -> ConfigDocument:
     draft = read_yaml(text) if as_yaml else request_json(text)
+    if "auth" in previous.data and isinstance(draft, dict) and "auth" not in draft:
+        raise InvalidConfig(["auth_config_missing · 请重新读取配置后保存"])
     try:
         restored = restore_config(draft, previous.data, previous.known_keys)
     except ValueError as exc:
@@ -250,6 +254,8 @@ async def save_config(request: Request) -> JSONResponse:
                 prepare_draft, draft, snapshot, as_yaml=as_yaml,
                 saved_workflow_id=request.headers.get("x-saved-aggregation"),
             )
+            if read_yaml(document.text).get("auth") != snapshot.data.get("auth"):
+                require_recent(require_admin(request))
             guard_deleted_aggregations(
                 snapshot.data, read_yaml(document.text),
                 set(filter(None, request.headers.get("x-confirm-subscriptions", "").split(","))),

@@ -1,0 +1,86 @@
+.account-surface {
+  --ac-page:#fff;--ac-ink:#262626;--ac-muted:#666;--ac-line:#d7d7d7;--ac-hover:#f4f4f4;--ac-danger:#a12d26;--ac-focus:#4a4a4a;
+  color:var(--ac-ink);background:var(--ac-page);font:14px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif;color-scheme:light;
+  box-sizing:border-box;scrollbar-color:var(--ac-line) var(--ac-page);scrollbar-width:thin;
+}
+.account-surface *, .account-surface *::before, .account-surface *::after {box-sizing:border-box}
+.account-surface [hidden] {display:none!important}
+.account-surface ::selection {background:var(--ac-ink);color:var(--ac-page)}
+.account-surface :focus-visible {outline:2px solid var(--ac-focus);outline-offset:3px}
+.account-surface h1 {font-size:26px;font-weight:600;line-height:1.4;margin:20px 0 12px}
+.account-surface h2 {font-size:17px;font-weight:600;margin:0 0 8px}
+.account-surface p {margin:8px 0 20px;overflow-wrap:anywhere}
+.account-surface a {color:inherit;text-underline-offset:4px}
+.account-surface button,.account-surface a.ac-button {font:inherit;min-height:44px;padding:10px 16px;border:1px solid var(--ac-line);border-radius:3px;color:inherit;background:var(--ac-page);cursor:pointer;text-align:center;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:10px}
+.account-surface button:hover,.account-surface a.ac-button:hover {background:var(--ac-hover)}
+.account-surface button:disabled {color:var(--ac-muted);cursor:default;opacity:.65}
+.account-surface .ac-primary {background:var(--ac-ink);color:var(--ac-page);border-color:var(--ac-ink)}
+.account-surface .ac-primary:hover {background:var(--ac-focus);color:var(--ac-page)}
+.account-surface .ac-quiet {border-color:transparent;background:transparent}
+.account-surface .ac-danger {color:var(--ac-danger)}
+.account-surface .ac-muted {color:var(--ac-muted);font-size:13px}
+.account-surface .ac-error {color:var(--ac-danger);padding:12px;border:1px solid var(--ac-danger);margin:16px 0;overflow-wrap:anywhere}
+.account-surface .ac-notice {padding:12px;border:1px solid var(--ac-line);margin:16px 0}
+.account-dialog {border:1px solid #999;border-radius:4px;width:460px;max-width:calc(100vw - 32px);max-height:calc(100dvh - 48px);padding:32px;overflow:auto}
+.account-dialog::backdrop {background:rgba(30,30,25,.38)}
+.ac-dialog-head {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ac-dialog-head .ac-brand {display:flex;align-items:center;gap:10px;font-size:20px}
+.ac-dialog-head .ac-close {padding:10px;min-width:44px;font-size:24px;line-height:1}
+.ac-providers {display:grid;gap:12px;margin:28px 0 12px}
+.account-surface .ac-provider {position:relative;width:100%;min-height:48px;font-weight:500;border-color:#808080}
+.ac-provider img {position:absolute;left:16px;width:20px;height:20px}
+.ac-login-note {text-align:center;color:var(--ac-muted);font-size:12px}
+.ac-privacy {border-top:1px solid var(--ac-line);padding-top:24px;margin-top:24px;color:var(--ac-muted);font-size:12px}
+.account-surface .ac-continue {width:100%;margin-top:8px}
+.account-page {position:fixed;inset:0;z-index:110;overflow:auto;overscroll-behavior:contain}
+.ac-top {display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 32px;border-bottom:1px solid var(--ac-line)}
+.ac-top strong {font-size:18px}
+.ac-layout {display:grid;grid-template-columns:200px minmax(0,700px);max-width:1000px;margin:32px auto;gap:40px;padding:0 24px 72px}
+.ac-nav {display:grid;align-content:start;gap:4px}
+.ac-nav button {justify-content:flex-start;border:0;text-align:left}
+.ac-nav button[aria-current=page] {background:var(--ac-hover)}
+.ac-main {min-width:0}
+.ac-section {border-top:1px solid var(--ac-line);padding-top:24px;margin-top:32px}
+.ac-row {display:flex;align-items:center;justify-content:space-between;gap:20px;padding:20px 0;border-bottom:1px solid var(--ac-line);min-width:0}
+.ac-row > div {min-width:0;overflow-wrap:anywhere}
+.ac-row strong {display:block;font-weight:600}
+.ac-row small {display:block;color:var(--ac-muted);margin-top:4px}
+.ac-row .ac-tools {display:flex;gap:8px;flex-shrink:0}
+.ac-actions {display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end;margin-top:20px}
+.ac-avatar {display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border:1px solid var(--ac-line);border-radius:50%;background:var(--ac-hover);font-size:16px}
+.ac-profile {display:flex;align-items:center;gap:12px}
+.account-surface label {display:block;font-weight:500;margin:16px 0 6px}
+.account-surface input {font:inherit;color:inherit;background:var(--ac-page);border:1px solid var(--ac-line);border-radius:3px;min-height:44px;width:100%;padding:10px;caret-color:var(--ac-ink)}
+.ac-allow-add {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end}
+.account-surface .ac-form-hint {margin:6px 0;color:var(--ac-muted);font-size:12px}
+.ac-menu {position:fixed;inset:auto auto 20px 85px;margin:0;width:300px;max-width:calc(100vw - 32px)}
+.ac-menu .ac-menu-items {display:grid;gap:4px;margin-top:16px}
+.ac-menu .ac-menu-items button {justify-content:flex-start;border:0}
+.rail-account {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:64px;width:100%;flex-shrink:0;border:0;background:transparent;color:var(--muted);cursor:pointer;font:11px var(--ui)}
+.rail-account:hover {background:var(--hover)}
+.rail-account svg {width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.5}
+.source-note .source-login {display:block;border:0;color:inherit;background:transparent;cursor:pointer;min-height:44px;padding:0;font:inherit;text-align:left}
+.ac-expired {position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:45;padding:12px 16px;max-width:calc(100vw - 32px);width:600px;border:1px solid var(--ac-line);display:flex;gap:12px;align-items:center;justify-content:space-between}
+@media(prefers-color-scheme:dark) {
+ .account-surface {--ac-page:#202020;--ac-ink:#ececec;--ac-muted:#b0b0b0;--ac-line:#505050;--ac-hover:#2b2b2b;--ac-danger:#ffaaa0;--ac-focus:#bbb;color-scheme:dark}
+ .account-surface .ac-primary:hover {color:#202020}
+}
+@media(max-width:767px) {
+ .account-dialog {width:100%;max-width:100%;height:100dvh;max-height:100dvh;margin:0;padding:max(20px,env(safe-area-inset-top)) 24px max(24px,env(safe-area-inset-bottom));border:0;border-radius:0}
+ .account-dialog:not(.ac-confirm):not(.ac-menu) h1 {margin-top:48px}
+ .ac-confirm {height:auto;max-height:85dvh;margin:auto 16px;width:calc(100% - 32px);max-width:calc(100% - 32px);border:1px solid var(--ac-line);padding:24px}
+ .ac-menu {inset:0;margin:0;width:100%;height:auto;max-height:100dvh;max-width:100%;padding:24px}
+ .ac-top {padding:12px 16px;padding-top:max(12px,env(safe-area-inset-top));position:sticky;top:0;background:var(--ac-page);z-index:1}
+ .ac-layout {display:block;margin:24px auto;padding:0 24px 60px}
+ .ac-nav {grid-template-columns:repeat(2,minmax(0,1fr));padding-bottom:20px;border-bottom:1px solid var(--ac-line)}
+ .ac-nav button {padding:10px}
+ .ac-row {gap:12px;align-items:flex-start;flex-wrap:wrap}
+ .ac-row .ac-tools {margin-left:auto}
+ .ac-row small {max-width:100%}
+ .rail-account {display:none}
+ .ac-expired {bottom:80px;align-items:flex-start;flex-wrap:wrap}
+ .ac-allow-add {grid-template-columns:1fr}
+ .account-surface .ac-actions button {flex:1}
+}
+
+@media(min-width:768px) {.rail {overflow-y:auto;padding-bottom:8px}.rail-settings {position:static;margin-top:auto;min-height:64px}.rail-account {width:64px;margin:0 auto}.rail .view-links {flex-shrink:0}}
