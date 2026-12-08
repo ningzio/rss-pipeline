@@ -955,6 +955,12 @@ time,.count {
 .prose hr { height: 1px; margin: 1.75em 0; border: 0; background: var(--line); }
 .prose video, .prose iframe { max-width: 100%; }
 .prose iframe { display: none; }
+.prose figure.video-embed { margin: 0 0 1.8em; }
+.video-embed-stage { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: var(--side); }
+.prose .video-embed-cover { width: 100%; height: 100%; margin: 0; object-fit: contain; }
+.prose .video-embed iframe { display: block; position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.video-embed-controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--muted); font: .75rem/1.6 var(--ui); letter-spacing: 0; }
+.video-embed-controls button { flex-shrink: 0; }
 .site-footer { display: none; }
 
 /* The published artifact sequence remains authoritative; only its paper treatment changes. */
