@@ -58,13 +58,16 @@ class Poller:
                             self.store.full_text_status, source.key
                         ))
                         due = uses_full_text and needs_check(source, status, time.time())
+                        audio_refresh = await asyncio.to_thread(
+                            self.store.needs_audio_refresh, source.key,
+                        )
                         if uses_full_text:
                             result["full_text_status"] = status
                         reply = await self.fetcher.get(
                             str(source.url),
                             # A 304 has no article samples. Refresh the feed when a
                             # periodic check is due, even if the feed is unchanged.
-                            headers={} if due else await asyncio.to_thread(
+                            headers={} if due or audio_refresh else await asyncio.to_thread(
                                 self.store.validators, source.key
                             ),
                             max_bytes=4 << 20,
@@ -214,7 +217,8 @@ class Poller:
                         for artifact in result.artifacts
                     ]
                     updated = result.item.model_copy(update={
-                        "artifacts": [*item.artifacts, *produced]
+                        "artifacts": [*item.artifacts, *produced],
+                        "audio": item.audio, "podcast": item.podcast,
                     })
                 except sqlite3.Error:
                     raise

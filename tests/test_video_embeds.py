@@ -12,9 +12,9 @@ from test_ai_translate import step as translate_step
 from test_artifacts import fixture_ai, queue, rendered_item, summary_step
 from test_pipeline import TECH, config
 
-from rss_pipeline.app import CONTENT_NS, MEDIA_NS, _read_feed, create_app
+from rss_pipeline.app import CONTENT_NS, MEDIA_NS, _read_feed, _render_feed, create_app
 from rss_pipeline.items import Item, clean_html, parse_feed
-from rss_pipeline.store import Database, Store
+from rss_pipeline.store import Database, FeedEntry, Store
 from rss_pipeline.video_embeds import (
     VideoDescriptor,
     extract_player_url,
@@ -54,6 +54,16 @@ def rss(markup=MARKUP, *, content=None, player=None, link="https://example.org/p
 
 def parse(body):
     return parse_feed(body, config(TECH).workflows[0].sources[0], TECH)[0]
+
+
+def rendered_media_item(item, *, media_public):
+    workflow = config(TECH).workflows[0]
+    source = workflow.sources[0]
+    source.media_public = media_public
+    return ET.fromstring(_render_feed(
+        workflow, "https://fixtures.example.net/feeds/tech.xml",
+        [FeedEntry(item, source.key, None)],
+    )).find("channel/item")
 
 
 @pytest.mark.parametrize("url", [
@@ -181,14 +191,20 @@ def test_mixed_audio_and_video_enclosures_roundtrip_without_changing_body():
     assert [(entry.mime_type, entry.byte_length) for entry in item.enclosures] == [
         ("audio/mpeg", 1200), ("video/mp4", 4500),
     ]
-    output = rendered_item(item)
+    output = rendered_media_item(item, media_public=True)
     assert len(output.findall("enclosure")) == 2
     assert output.find(f"{{{MEDIA_NS}}}content").get("url") == FILE
     root = ET.Element("rss", version="2.0")
     ET.SubElement(root, "channel").append(output)
     reparsed = parse(ET.tostring(root))
     assert reparsed.video == item.video
-    assert reparsed.enclosures == item.enclosures
+    assert sorted((entry.url, entry.mime_type, entry.byte_length) for entry in reparsed.enclosures) == sorted(
+        (entry.url, entry.mime_type, entry.byte_length) for entry in item.enclosures
+    )
+    private_output = rendered_media_item(item, media_public=False)
+    assert [entry.get("url") for entry in private_output.findall("enclosure")] == [FILE]
+    assert private_output.find(f"{{{MEDIA_NS}}}content").get("url") == FILE
+    assert item.audio[0].url.encode() not in ET.tostring(private_output)
 
 
 def test_audio_enclosure_alone_is_preserved_without_becoming_video():
@@ -197,7 +213,8 @@ def test_audio_enclosure_alone_is_preserved_without_becoming_video():
     ]))
     assert item.video is None
     assert item.enclosures[0].byte_length == 0
-    assert rendered_item(item).find("enclosure").get("type") == "audio/mpeg"
+    assert rendered_media_item(item, media_public=True).find("enclosure").get("type") == "audio/mpeg"
+    assert rendered_media_item(item, media_public=False).find("enclosure") is None
 
 
 def test_atom_relative_enclosures_and_mrss_namespace_variation():

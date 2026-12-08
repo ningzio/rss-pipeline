@@ -1,4 +1,4 @@
-import { icon } from "/admin/assets/visual.js?v=20261208.4";
+import { icon } from "/admin/assets/visual.js?v=20261208.5";
 
 const ICON_PATHS = {
   article: ["M3 4h6a3 3 0 0 1 3 2v15a4 4 0 0 0-4-2H3V4Z", "M12 6a3 3 0 0 1 3-2h6v15h-5a4 4 0 0 0-4 2"],
@@ -6,6 +6,7 @@ const ICON_PATHS = {
   picture: ["M3 4h18v16H3z", "m3 16 5-5 4 4 3-3 6 6", "M16 8h.01"],
   video: ["M3 5h14v14H3z", "m17 10 5-3v10l-5-3", "m8 9 4 3-4 3z"],
   notification: ["M18 8a6 6 0 0 0-12 0c0 7-3 7-3 10h18c0-3-3-3-3-10", "M10 21h4"],
+  podcast: ["M4 14v-3a8 8 0 0 1 16 0v3", "M4 12H2v8h5v-8ZM20 12h2v8h-5v-8Z"],
   settings: ["M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1 1-3Z", "M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0"],
   back: ["M20 12H4m7-7-7 7 7 7"],
   more: ["M5 12h.01M12 12h.01M19 12h.01"],

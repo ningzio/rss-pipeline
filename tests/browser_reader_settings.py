@@ -32,9 +32,9 @@ def navigate(page, path):
 
 
 def compact_reader(page, base, output, prefix, width, result):
-    """Keep T-71's compact header while the new gear joins all five views."""
+    """Keep T-71's compact header across all six reader views."""
     nav = "#view-rail" if width == 1440 else "#view-bottom"
-    for view in ("article", "social", "picture", "video", "notification"):
+    for view in ("article", "social", "picture", "video", "notification", "podcast"):
         page.locator(f'{nav} [data-view="{view}"]').click()
         header_checks(page, width == 390)
         if width == 390:
@@ -76,7 +76,7 @@ def compact_reader(page, base, output, prefix, width, result):
     expect(page.locator("#refresh")).to_be_enabled()
     expect(page.locator(".entry.unread")).to_have_count(0)
     result["checks"].append(
-        prefix + ": T-71 five-view header, gear targets/no overlap, long status, "
+        prefix + ": T-71 six-view header, gear targets/no overlap, long status, "
         "refresh, source filter, both undo controls and expiry persistence",
     )
     page.evaluate("localStorage.clear()")

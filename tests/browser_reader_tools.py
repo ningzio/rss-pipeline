@@ -60,7 +60,7 @@ def check_tools(page, context, base, out, width, theme):
     top_button = page.locator("#back-to-top")
     expect(page.locator("#reader-dock, #dock-hotspot, #wake-tools, #previous-article, #next-article")).to_have_count(0)
     assert tools.evaluate("e => Array.from(e.children).map(n => n.id)") == [
-        "reader-ai-slot", "share-article", "original-link", "back-to-top",
+        "listen-article", "reader-ai-slot", "share-article", "original-link", "back-to-top",
     ]
     expect(page.locator("#reader-ai-slot")).to_be_hidden()
     assert page.locator("#reader-ai-slot").evaluate("e => e.childElementCount") == 0

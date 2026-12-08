@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS config_sources (
     id TEXT,
     url TEXT NOT NULL,
     label TEXT,
-    view TEXT NOT NULL CHECK (view IN ('article','social','picture','video','notification')),
+    view TEXT NOT NULL CHECK (view IN ('article','social','picture','video','notification','podcast')),
     full_text TEXT NOT NULL CHECK (full_text IN ('off','on','auto')),
     pubdate_offset_hours REAL NOT NULL CHECK (pubdate_offset_hours BETWEEN -24 AND 24),
     enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
@@ -105,6 +105,33 @@ class ConfigDB:
                 Database._backup(db, database.path, ".pre-config-db.bak")
                 db.executescript(_SCHEMA)
             self._upgrade_reader(db)
+            self._upgrade_podcast(db)
+
+    def _upgrade_podcast(self, db: sqlite3.Connection) -> None:
+        tables = ("config_sources", "config_subscriptions")
+        old = [name for name in tables if "'podcast'" not in db.execute(
+            "SELECT sql FROM sqlite_master WHERE name=?", (name,),
+        ).fetchone()[0]]
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(config_sources)")}
+        if not old and "media_public" in columns:
+            return
+        Database._backup(db, self.database.path, ".pre-podcast-config.bak")
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            for name in old:
+                sql = db.execute("SELECT sql FROM sqlite_master WHERE name=?", (name,)).fetchone()[0]
+                if "'podcast'" in sql:
+                    continue
+                sql = sql.replace(name, name + "_podcast", 1).replace(
+                    "'video','notification'", "'video','notification','podcast'",
+                )
+                db.execute(sql)
+                db.execute(f"INSERT INTO {name}_podcast SELECT * FROM {name}")
+                db.execute(f"DROP TABLE {name}")
+                db.execute(f"ALTER TABLE {name}_podcast RENAME TO {name}")
+            if "media_public" not in columns:
+                db.execute("ALTER TABLE config_sources ADD COLUMN media_public INTEGER "
+                           "NOT NULL DEFAULT 0 CHECK (media_public IN (0,1))")
 
     def _upgrade_reader(self, db: sqlite3.Connection) -> None:
         columns = {row["name"] for row in db.execute("PRAGMA table_info(config_state)")}
@@ -125,6 +152,8 @@ class ConfigDB:
             db.execute("ALTER TABLE config_workflows ADD COLUMN kind TEXT NOT NULL DEFAULT 'aggregation'")
             db.execute("ALTER TABLE config_sources ADD COLUMN full_text_mode TEXT")
             db.execute("ALTER TABLE config_sources ADD COLUMN full_text_evidence_json TEXT")
+            db.execute("ALTER TABLE config_sources ADD COLUMN media_public INTEGER NOT NULL "
+                       "DEFAULT 0 CHECK (media_public IN (0,1))")
             # No workflow foreign key: deleting an aggregation leaves an invalid
             # subscription visible until the owner explicitly removes it.
             db.execute("""CREATE TABLE config_subscriptions (
@@ -233,6 +262,8 @@ class ConfigDB:
                     if reader_schema and source["full_text_evidence_json"] else None,
                     "pubdate_offset_hours": source["pubdate_offset_hours"],
                     "enabled": bool(source["enabled"]),
+                    "media_public": bool(source["media_public"])
+                    if "media_public" in source.keys() else False,
                 }, SourceConfig))
             workflows.append(_projection(row, {
                 "id": row["id"], "title": row["title"], "sources": sources,
@@ -334,12 +365,13 @@ class ConfigDB:
                     "INSERT INTO config_sources "
                     "(workflow_id, source_key, position, id, url, label, view, full_text, "
                     "pubdate_offset_hours, enabled, version, fields_json, full_text_mode, "
-                    "full_text_evidence_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "full_text_evidence_json, media_public) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (workflow.id, source.key, source_position, source.id,
                      raw_source.get("url", str(source.url)), source.label, source.view,
                      source.full_text.value, source.pubdate_offset_hours,
                      int(source.enabled), revision, _json(list(raw_source)), source.full_text_mode,
-                     _json(source.full_text_evidence) if source.full_text_evidence is not None else None),
+                     _json(source.full_text_evidence) if source.full_text_evidence is not None else None,
+                     int(source.media_public)),
                 )
         for position, subscription in enumerate(settings.subscriptions):
             raw = data.get("subscriptions", [])[position]

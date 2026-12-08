@@ -282,8 +282,9 @@ def test_source_modes_views_enabled_and_secret_references_are_sql_fields(source,
     raw["workflows"][0]["enabled"] = False
     raw["workflows"][0]["sources"] = [
         {"id": f"s{i}", "url": f"https://feeds.example.test/{i}", "view": view,
-         "full_text": bool(i % 2), "pubdate_offset_hours": -8 + i, "enabled": i != 2}
-        for i, view in enumerate(("article", "social", "picture", "video", "notification"))
+         "full_text": bool(i % 2), "pubdate_offset_hours": -8 + i, "enabled": i != 2,
+         "media_public": view == "podcast"}
+        for i, view in enumerate(("article", "social", "picture", "video", "notification", "podcast"))
     ]
     config_file.seed.write_text(dump_yaml(raw), encoding="utf-8")
     secret_value = "fixture-value-never-in-SQLite"
@@ -301,10 +302,11 @@ def test_source_modes_views_enabled_and_secret_references_are_sql_fields(source,
     assert read_yaml(document.text)["workflows"][0]["token_env"] == ""
     assert read_yaml(document.text)["ai"]["providers"][0]["api_base"] == "https://ai.example.test/v1"
     with closing(repo.database.connect()) as db, db:
-        sources = db.execute("SELECT view, full_text, enabled FROM config_sources ORDER BY position").fetchall()
-        assert [(row["view"], row["full_text"], row["enabled"]) for row in sources] == [
-            (view, "auto" if i % 2 else "off", int(i != 2))
-            for i, view in enumerate(("article", "social", "picture", "video", "notification"))
+        sources = db.execute("SELECT view, full_text, enabled, media_public FROM config_sources ORDER BY position").fetchall()
+        assert [(row["view"], row["full_text"], row["enabled"], row["media_public"])
+                for row in sources] == [
+            (view, "auto" if i % 2 else "off", int(i != 2), int(view == "podcast"))
+            for i, view in enumerate(("article", "social", "picture", "video", "notification", "podcast"))
         ]
         assert db.execute("SELECT enabled FROM config_workflows").fetchone()[0] == 0
         provider = db.execute("SELECT secret_name, legacy_api_key_env FROM config_ai_providers").fetchone()
