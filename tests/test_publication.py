@@ -181,11 +181,24 @@ def test_undated_legacy_feed_uses_existing_sort_date_when_fetch_time_is_missing(
         assert before[0]["fetched_at"] is None
 
 
-def test_dated_feed_output_is_byte_identical_with_fetch_time_metadata(tmp_path):
+@pytest.mark.parametrize("date_field", ["pubDate", "dc:date", "atom:updated"])
+def test_dated_feed_output_is_byte_identical_with_fetch_time_metadata(tmp_path, date_field):
     workflow = settings().workflows[0]
     store = Store(Database(tmp_path / "dates.sqlite3"), workflow.id)
     published = NOW - timedelta(days=2)
-    (item,) = parse_feed(rss_date(published), workflow.sources[0], URL)
+    raw = rss_date(published)
+    if date_field == "dc:date":
+        root = ET.fromstring(raw)
+        date = root.find("channel/item/pubDate")
+        date.tag = "{http://purl.org/dc/elements/1.1/}date"
+        date.text = published.isoformat()
+        raw = ET.tostring(root)
+    elif date_field == "atom:updated":
+        raw = f"""<feed xmlns="http://www.w3.org/2005/Atom"><title>Fixture</title>
+          <entry><id>one</id><title>One</title><updated>{published.isoformat()}</updated></entry>
+        </feed>""".encode()
+    (item,) = parse_feed(raw, workflow.sources[0], URL)
+    assert item.published == published
     store.ingest("mistagged", [item], {}, [], fetched_at=NOW)
     # FeedEntry without fetch metadata exercises the existing rendering path.
     expected = _render_feed(workflow, URL, [FeedEntry(item, "mistagged", None)])

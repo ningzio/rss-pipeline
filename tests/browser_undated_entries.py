@@ -163,10 +163,15 @@ def check_browser(base, state, artifacts):
             screenshot = f"weekly-video-{width}.png"
             page.screenshot(path=str(artifacts / screenshot), full_page=True)
             page.locator(".entry").first.click()
-            expect(page.locator("#article-date")).to_have_attribute("title", "2026年12月5日 10:15:30")
-            assert page.locator("#article-date").inner_text() != "时间未知"
+            expect(page.locator("#article-date")).to_have_attribute(
+                "datetime", "2026-12-05T10:15:30.000Z"
+            )
+            expect(page.locator("#article-date")).to_have_text("2026年12月5日 10:15:30")
             page.reload()
-            expect(page.locator("#article-date")).to_have_attribute("title", "2026年12月5日 10:15:30")
+            expect(page.locator("#article-date")).to_have_attribute(
+                "datetime", "2026-12-05T10:15:30.000Z"
+            )
+            expect(page.locator("#article-date")).to_have_text("2026年12月5日 10:15:30")
             assert not errors, errors
             results.append({"viewport": [width, height], "rows": rows, "errors": errors,
                             "screenshot": screenshot})
