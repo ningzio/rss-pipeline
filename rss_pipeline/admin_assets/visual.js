@@ -1,6 +1,6 @@
-import { runRecords } from "./runs.js?v=20261208.2";
-import { actionCanvas } from "./canvas.js?v=20261208.2";
-import { fullTextModes, fullTextStatus } from "./full_text.js?v=20261208.2";
+import { runRecords } from "./runs.js?v=20261208.109";
+import { actionCanvas } from "./canvas.js?v=20261208.109";
+import { fullTextModes, fullTextStatus } from "./full_text.js?v=20261208.109";
 
 const svgNamespace = "http://www.w3.org/2000/svg";
 const paths = {

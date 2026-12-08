@@ -53,6 +53,7 @@ class Database:
             source_columns = {row["name"] for row in db.execute("PRAGMA table_info(source_state)")}
             add_source_key = bool(entry_columns) and "source_key" not in entry_columns
             add_feed_title = bool(source_columns) and "feed_title" not in source_columns
+            add_feed_image = bool(source_columns) and "feed_image_url" not in source_columns
             add_full_text_status = bool(source_columns) and "full_text_status" not in source_columns
             add_publication = set(PUBLICATION_COLUMNS) - entry_columns if entry_columns else set()
             if migrate:
@@ -65,6 +66,8 @@ class Database:
                 self._backup(db, path, ".pre-publication-times.bak")
             if add_full_text_status:
                 self._backup(db, path, ".pre-full-text-status.bak")
+            if add_feed_image:
+                self._backup(db, path, ".pre-source-images.bak")
             db.executescript(
                 """
                 PRAGMA journal_mode=WAL;
@@ -75,6 +78,7 @@ class Database:
                     etag TEXT,
                     last_modified TEXT,
                     feed_title TEXT,
+                    feed_image_url TEXT,
                     full_text_status TEXT,
                     PRIMARY KEY (workflow_id, source_key)
                 );
@@ -158,12 +162,15 @@ class Database:
             elif add_artifacts:
                 db.execute("ALTER TABLE action_runs ADD COLUMN artifacts TEXT NOT NULL DEFAULT '[]'")
             db.execute("CREATE INDEX IF NOT EXISTS action_runs_run ON action_runs(run_id, id)")
-            if add_source_key or add_feed_title or add_publication or add_full_text_status:
+            if (add_source_key or add_feed_title or add_feed_image
+                    or add_publication or add_full_text_status):
                 db.execute("BEGIN IMMEDIATE")
                 if add_source_key:
                     db.execute("ALTER TABLE entries ADD COLUMN source_key TEXT")
                 if add_feed_title:
                     db.execute("ALTER TABLE source_state ADD COLUMN feed_title TEXT")
+                if add_feed_image:
+                    db.execute("ALTER TABLE source_state ADD COLUMN feed_image_url TEXT")
                 if add_full_text_status:
                     db.execute("ALTER TABLE source_state ADD COLUMN full_text_status TEXT")
                 for column, definition in PUBLICATION_COLUMNS.items():
@@ -359,6 +366,7 @@ class Store:
         full_text: bool = False,
         run_id: str | None = None,
         feed_title: str | None = None,
+        feed_image_url: str | None = None,
         fetched_at: datetime | None = None,
         pubdate_offset_hours: float = 0,
     ) -> int:
@@ -417,15 +425,17 @@ class Store:
                 )
             db.execute(
                 """
-                INSERT INTO source_state (workflow_id, source_key, etag, last_modified, feed_title)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO source_state
+                    (workflow_id, source_key, etag, last_modified, feed_title, feed_image_url)
+                VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT(workflow_id, source_key) DO UPDATE SET
                     etag = excluded.etag, last_modified = excluded.last_modified,
-                    feed_title = COALESCE(excluded.feed_title, source_state.feed_title)
+                    feed_title = COALESCE(excluded.feed_title, source_state.feed_title),
+                    feed_image_url = excluded.feed_image_url
                 """,
                 (
                     self.workflow_id, source_key, headers.get("etag"),
-                    headers.get("last-modified"), feed_title,
+                    headers.get("last-modified"), feed_title, feed_image_url,
                 ),
             )
 
@@ -531,6 +541,14 @@ class Store:
                 (self.workflow_id,),
             ).fetchall()
         return {row["source_key"]: row["feed_title"] for row in rows if row["feed_title"]}
+
+    def source_images(self) -> dict[str, str]:
+        with closing(self.database.connect()) as db:
+            rows = db.execute(
+                "SELECT source_key, feed_image_url FROM source_state WHERE workflow_id=?",
+                (self.workflow_id,),
+            ).fetchall()
+        return {row["source_key"]: row["feed_image_url"] for row in rows if row["feed_image_url"]}
 
     def initialized(self) -> bool:
         with closing(self.database.connect()) as db:
