@@ -1,6 +1,6 @@
-import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261208.1";
-import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261208.1";
-import { createSocialRenderer } from "./reader-social.js?v=20261208.1";
+import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261208.2";
+import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261208.2";
+import { createSocialRenderer } from "./reader-social.js?v=20261208.2";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
@@ -103,9 +103,9 @@ async function openSettings(path = "/reader/settings", fromHistory = false) {
     if (!settingsUI) {
       const style = document.createElement("link");
       style.rel = "stylesheet";
-      style.href = "/reader/assets/settings.css?v=20261208.1";
+      style.href = "/reader/assets/settings.css?v=20261208.2";
       document.head.append(style);
-      const { mountSettings } = await import("./settings.js?v=20261208.1");
+      const { mountSettings } = await import("./settings.js?v=20261208.2");
       settingsUI = await mountSettings($("settings-root"), {
         onReturn: () => {
           settingsReturnAuthorized = true;
@@ -781,6 +781,10 @@ function reconcileSubscriptions() {
   if (removedSource || removedArticle) {
     state.activeSource = "*";
     if (state.baseSnapshot) state.baseSnapshot.source = "*";
+    // Repair the current list entry as soon as the directory confirms removal.
+    // The later source reconciliation already sees the all-sources selection.
+    const list = { ...(history.state?.list || snapshotList()), source: "*" };
+    history.replaceState({ ...history.state, list }, "");
     if (removedArticle) {
       // Keep the original reading view and finish at its directory. A removed
       // subscription cannot leave a stale hash or send Back into settings.
@@ -1771,7 +1775,7 @@ new ResizeObserver(() => {
 }).observe($("read-undo-toast"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261208.1", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261208.2", { scope: "/reader" }).catch(() => {}));
 }
 
 initializeShell();

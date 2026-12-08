@@ -7,7 +7,7 @@ and outages; no server configuration, production data or secrets are changed.
 
 import argparse
 import json
-import xml.etree.ElementTree as ET
+import traceback
 from pathlib import Path
 
 from browser_reader_views import load, no_overflow, source, view
@@ -19,6 +19,21 @@ ROOT = Path(__file__).resolve().parents[1]
 def capture(page, output, label):
     no_overflow(page)
     page.screenshot(path=str(output / f"{label}.png"))
+    state = page.evaluate("""() => ({
+      url: location.href, history: history.state,
+      title: document.getElementById('list-title').textContent,
+      selected: Array.from(document.querySelectorAll('.source-row[aria-pressed="true"]'),
+        row => row.dataset.source),
+      count: document.querySelectorAll('.entry').length,
+    })""")
+    (output / f"{label}-state.json").write_text(json.dumps(state, ensure_ascii=False, indent=2))
+
+
+def all_articles(page, count=7):
+    expect(page.locator(".entry")).to_have_count(count)
+    expect(page.locator(".source-row.all")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#list-title")).to_have_text("全部文章")
+    assert page.evaluate("history.state.list.source") == "*"
 
 
 def empty_source_history(page, base, output, label):
@@ -51,55 +66,61 @@ def removed_source(page, base, output, label):
     source(page, "小众软件")
     selected = page.evaluate("history.state.list.source")
     pending = []
+    hold = True
+    feed_requests = []
+    page.on("request", lambda request: feed_requests.append(request.url))
 
     def directory(route):
         response = route.fetch()
-        feeds = response.json()
-        for feed in feeds:
-            if feed["id"] == "articles-zh":
-                feed["sources"] = [s for s in feed["sources"] if s["title"] != "小众软件"]
-        route.fulfill(response=response, json=feeds)
+        data = response.json()
+        data["subscriptions"] = [s for s in data["subscriptions"] if s["workflow_id"] != "articles-zh"]
+        if hold:
+            pending.append((route, response, data))
+        else:
+            route.fulfill(response=response, json=data)
 
-    def feed(route):
-        response = route.fetch()
-        root = ET.fromstring(response.body())
-        channel = root.find("channel")
-        for item in list(channel.findall("item")):
-            node = item.find("source")
-            if node is not None and node.text == "小众软件":
-                channel.remove(item)
-        body = ET.tostring(root, encoding="unicode")
-        pending.append((route, response, body))
-
-    page.route("**/reader/api/feeds", directory)
-    page.route("**/feeds/articles-zh.xml", feed)
+    page.route("**/reader/api/subscriptions", directory)
     page.locator("#refresh").click()
     for _ in range(100):
         if pending:
             break
         page.wait_for_timeout(20)
-    assert pending, "Expected the staged feed request"
-    # A directory can arrive before its feed. Do not clear a valid selection
-    # while loading or discard readable cached entries on a failed fetch.
+    assert pending, "Expected the staged subscription directory request"
+    # The current directory owns selection validity. Keep the cached selection
+    # until it arrives; removal then falls back without fetching the old feed.
     expect(page.locator("#refresh")).to_be_disabled()
     expect(page.locator(".entry")).to_have_count(18)
     assert page.evaluate("history.state.list.source") == selected
-    route, response, body = pending.pop()
-    route.fulfill(response=response, body=body)
+    hold = False
+    route, response, data = pending.pop()
+    route.fulfill(response=response, json=data)
     expect(page.locator("#refresh")).to_be_enabled()
+    assert not any(url.endswith("/feeds/articles-zh.xml") for url in feed_requests)
+    all_articles(page)
     capture(page, output, label + "-R02-fallback")
-    expect(page.locator(".entry")).to_have_count(7)
-    expect(page.locator(".source-row.all")).to_have_attribute("aria-pressed", "true")
-    expect(page.locator("#list-title")).to_have_text("全部文章")
-    assert page.evaluate("history.state.list.source") == "*"
-    # Keep serving the changed feed when the page is reloaded.
-    page.unroute("**/feeds/articles-zh.xml", feed)
-    page.route("**/feeds/articles-zh.xml", lambda route: route.fulfill(
-        content_type="application/rss+xml", body=body,
-    ))
+    # Keep serving the changed subscription directory on reload.
     page.reload()
     expect(page.locator("#refresh")).to_be_enabled()
-    expect(page.locator(".entry")).to_have_count(7)
+    all_articles(page)
+    page.locator(".entry").first.click()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    all_articles(page)
+    page.reload()
+    expect(page.locator("#refresh")).to_be_enabled()
+    expect(page.locator("#reader-loading")).to_be_hidden()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    all_articles(page)
+    page.keyboard.press("Escape")
+    expect(page.locator("#reader-layer")).not_to_be_visible()
+    all_articles(page)
+    page.go_forward()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    all_articles(page)
+    page.go_back()
+    expect(page.locator("#reader-layer")).not_to_be_visible()
+    all_articles(page)
+    assert not any(url.endswith("/feeds/articles-zh.xml") for url in feed_requests)
+    capture(page, output, label + "-R02-history-return")
     # Refreshing an open article after its source disappears also repairs the
     # saved return list, so the missing-article recovery cannot revive that filter.
     page.unroute_all(behavior="wait")
@@ -107,19 +128,55 @@ def removed_source(page, base, output, label):
     source(page, "小众软件")
     page.locator(".entry").first.click()
     expect(page.locator("#reader-layer")).to_be_visible()
-    page.route("**/reader/api/feeds", directory)
-    page.route("**/feeds/articles-zh.xml", lambda route: route.fulfill(
-        content_type="application/rss+xml", body=body,
-    ))
+    feed_requests.clear()
+    page.route("**/reader/api/subscriptions", directory)
     page.reload()
     expect(page.locator("#refresh")).to_be_enabled()
     expect(page.locator("#reader-layer")).not_to_be_visible()
     expect(page.locator("#reader-notice")).to_be_visible()
-    expect(page.locator(".entry")).to_have_count(7)
-    assert page.evaluate("history.state.list.source") == "*"
+    all_articles(page)
+    page.go_forward()
+    expect(page).to_have_url(base + "/reader")
+    expect(page.locator("#reader-layer")).not_to_be_visible()
+    all_articles(page)
+    assert not any(url.endswith("/feeds/articles-zh.xml") for url in feed_requests)
     capture(page, output, label + "-R02-reader-return")
-    return {"pending_selection_preserved": True, "fallback_count": 7,
-            "reload_keeps_all": True, "removed_article_return_keeps_all": True}
+    return {"pending_directory_selection_preserved": True, "fallback_count": 7,
+            "removed_subscription_not_fetched": True,
+            "reload_keeps_all": True, "reader_reload_and_close_keep_all": True,
+            "back_forward_keep_all": True, "removed_article_return_keeps_all": True,
+            "removed_article_forward_keeps_all": True}
+
+
+def pending_feed_preserves_source(page, base, output, label):
+    load(page, base)
+    source(page, "小众软件")
+    selected = page.evaluate("history.state.list.source")
+    pending = []
+
+    def feed(route):
+        pending.append((route, route.fetch()))
+
+    page.route("**/feeds/articles-zh.xml", feed)
+    page.locator("#refresh").click()
+    for _ in range(100):
+        if pending:
+            break
+        page.wait_for_timeout(20)
+    assert pending, "Expected the staged feed request"
+    expect(page.locator("#refresh")).to_be_disabled()
+    expect(page.locator(".entry")).to_have_count(18)
+    expect(page.locator("#list-title")).to_have_text("小众软件")
+    expect(page.locator('.source-row[aria-pressed="true"] .filter-name')).to_have_text("小众软件")
+    assert page.evaluate("history.state.list.source") == selected
+    capture(page, output, label + "-R02-pending-feed")
+    route, response = pending.pop()
+    route.fulfill(response=response)
+    expect(page.locator("#refresh")).to_be_enabled()
+    expect(page.locator(".entry")).to_have_count(18)
+    assert page.evaluate("history.state.list.source") == selected
+    return {"pending_feed_keeps_source_and_cached_entries": True,
+            "successful_feed_keeps_source": True}
 
 
 def failed_refresh_preserves_source(page, base, output, label):
@@ -132,7 +189,7 @@ def failed_refresh_preserves_source(page, base, output, label):
     expect(page.locator(".entry")).to_have_count(18)
     expect(page.locator("#feed-status")).to_be_visible()
     assert page.evaluate("history.state.list.source") == selected
-    page.route("**/reader/api/feeds", lambda route: route.fulfill(status=503))
+    page.route("**/reader/api/subscriptions", lambda route: route.fulfill(status=503))
     page.locator("#refresh").click()
     expect(page.locator("#refresh")).to_be_enabled()
     expect(page.locator(".entry")).to_have_count(18)
@@ -145,7 +202,8 @@ def scoped_errors(page, base, output, label):
     page.route("**/feeds/articles-en.xml", lambda route: route.fulfill(status=503))
     page.goto(base + "/reader")
     expect(page.locator("#refresh")).to_be_enabled()
-    expect(page.locator(".entry")).to_have_count(22)
+    # articles-en is now the two-item Anthropic subscription; OpenAI is separate.
+    expect(page.locator(".entry")).to_have_count(23)
     expect(page.locator("#feed-status")).to_be_visible()
     view(page, "video")
     capture(page, output, label + "-R03-unrelated-error")
@@ -165,7 +223,7 @@ def scoped_errors(page, base, output, label):
     expect(page.locator("#empty-action")).to_be_hidden()
     capture(page, output, label + "-R03-relevant-error")
     # Directory failures affect every view, including a currently empty view.
-    page.route("**/reader/api/feeds", lambda route: route.fulfill(status=503))
+    page.route("**/reader/api/subscriptions", lambda route: route.fulfill(status=503))
     page.locator("#refresh").click()
     expect(page.locator("#refresh")).to_be_enabled()
     view(page, "video")
@@ -199,7 +257,7 @@ def main():
                     is_mobile=width == 390, has_touch=width == 390, service_workers="block",
                 )
                 matrix = result["matrix"][label] = {}
-                for check in (empty_source_history, removed_source,
+                for check in (empty_source_history, removed_source, pending_feed_preserves_source,
                               failed_refresh_preserves_source, scoped_errors):
                     page = context.new_page()
                     page.on("pageerror", lambda error: result["javascript_errors"].append(str(error)))
@@ -208,9 +266,9 @@ def main():
                             page, args.base_url.rstrip("/"), output, label,
                         )
                     except Exception as error:
-                        message = f"{label} {check.__name__}: {error}"
+                        message = f"{label} {check.__name__}: {error!r}"
                         failures.append(message)
-                        matrix[check.__name__] = {"failure": str(error)}
+                        matrix[check.__name__] = {"failure": repr(error), "traceback": traceback.format_exc()}
                         page.screenshot(path=str(output / f"{label}-{check.__name__}-failed.png"))
                     finally:
                         page.close()
