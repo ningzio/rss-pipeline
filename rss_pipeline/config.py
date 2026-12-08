@@ -33,12 +33,13 @@ class SourceView(StrEnum):
     PICTURE = "picture"
     VIDEO = "video"
     NOTIFICATION = "notification"
+    PODCAST = "podcast"
 
     @property
     def label(self) -> str:
         return {
             "article": "文章", "social": "社媒", "picture": "图片",
-            "video": "视频", "notification": "通知",
+            "video": "视频", "notification": "通知", "podcast": "播客",
         }[self.value]
 
 
@@ -66,6 +67,7 @@ class SourceConfig(StrictModel):
     view: SourceView = SourceView.ARTICLE
     full_text: FullTextMode = FullTextMode.AUTO
     enabled: bool = True
+    media_public: bool = False
     full_text_mode: Literal["auto", "on", "off"] | None = None
     full_text_evidence: dict[str, Any] | None = None
     pubdate_offset_hours: float = Field(default=0, ge=-24, le=24, allow_inf_nan=False)

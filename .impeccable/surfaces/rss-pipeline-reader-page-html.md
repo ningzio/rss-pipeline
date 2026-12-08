@@ -27,4 +27,30 @@ Target: `rss_pipeline/reader_page.html`, `/reader`, reader assets. **Read**, wit
 
 ## Verification
 
+## Podcast extension (T-88 approved v2)
+
+**THESIS:** Prepare a continuous listening queue from original podcast episodes
+and on-demand article narration. This extends the existing Read surface with
+Operate controls; source classification remains single-select across six views.
+
+**OWN-WORLD:** Inherit the reader's bundled Song/Literata, paper surfaces, ink,
+flat rules and complete system dark theme. No independent visual identity.
+
+**STORY:** Browse original/AI audio, play without marking the article read,
+prepare a mixed queue, resume progress, and subscribe to a private listening feed.
+Keep the same audio element alive across view switches and reading-layer closes.
+
+**FIRST VIEWPORT:** Preserve the six-entry rail and source column on desktop;
+show cover, title, origin, duration and playback state in flat rows. Phone has six
+equal navigation targets, a mini player above navigation, and full-screen queue.
+Reading-layer controls stay reachable inside the mobile modal top layer.
+
+**FORM:** seed: none (pinned). AgentTodo T-88 design approval, 2026-12-08, v2.
+The later approval override temporarily gates generation with T-68 management
+sessions; playback remains public. Do not introduce a new reader identity.
+
+**FINISH:** unreviewed and undocumented is unfinished; this build ends with the
+finish review, the verdict, DESIGN.md, and every shipping raster carrying its
+provenance. This extension preserves DESIGN.md and ships no new raster assets.
+
 Before/after 1440×1000 and 390×844, both system themes; existing browser regressions; focused contrast, keyboard focus, 44px targets, text/viewport scaling, touch-scroll and no-external-resource checks. All evidence belongs in task attachments or scratch, never git.

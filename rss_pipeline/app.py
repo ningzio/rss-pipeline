@@ -23,6 +23,10 @@ from fastapi.staticfiles import StaticFiles
 from .admin import ASSETS
 from .admin import router as admin_router
 from .ai import AIClients
+from .audio import AudioService
+from .audio_media import PublicMedia
+from .audio_routes import ITUNES_NS
+from .audio_routes import router as audio_router
 from .auth import router as auth_router
 from .config import AIProvider, Config, SourceView, WorkflowConfig, public_source_id
 from .config_db import ConfigDB
@@ -157,11 +161,17 @@ def _render_feed(workflow: WorkflowConfig, url: str, entries: list[FeedEntry]) -
         publication = item.published or entry.fetched_at or entry.sort_date
         if publication:
             ET.SubElement(element, "pubDate").text = format_datetime(publication, usegmt=True)
+        emitted_enclosures = set()
         for enclosure in item.enclosures:
+            if enclosure.mime_type.lower().startswith("audio/") and not (
+                source and source.media_public
+            ):
+                continue
             attributes = {"url": xml_text(enclosure.url), "type": xml_text(enclosure.mime_type)}
             if enclosure.byte_length is not None:
                 attributes["length"] = str(enclosure.byte_length)
             ET.SubElement(element, "enclosure", attributes)
+            emitted_enclosures.add(enclosure.url)
         if item.video:
             video = item.video
             if video.kind == "embed":
@@ -185,6 +195,25 @@ def _render_feed(workflow: WorkflowConfig, url: str, entries: list[FeedEntry]) -
             content = normalize_rsshub_quotes(item.content)
         ET.SubElement(element, "description").text = xml_text(description)
         ET.SubElement(element, f"{{{CONTENT_NS}}}encoded").text = xml_text(content)
+        if source and source.media_public and item.audio:
+            enclosure = item.audio[0]
+            attributes = {"url": xml_text(enclosure.url), "type": enclosure.mime_type}
+            if enclosure.byte_length is not None:
+                attributes["length"] = str(enclosure.byte_length)
+            if enclosure.url not in emitted_enclosures:
+                ET.SubElement(element, "enclosure", attributes)
+            if item.podcast:
+                for field, tag in (("duration_seconds", "duration"), ("season", "season"),
+                                   ("episode", "episode"), ("episode_type", "episodeType"),
+                                   ("explicit", "explicit"), ("author", "author")):
+                    value = getattr(item.podcast, field)
+                    if value is not None:
+                        ET.SubElement(element, f"{{{ITUNES_NS}}}{tag}").text = (
+                            str(round(value)) if field == "duration_seconds"
+                            else str(value).lower() if field == "explicit" else xml_text(str(value))
+                        )
+                if item.podcast.image_url:
+                    ET.SubElement(element, f"{{{ITUNES_NS}}}image", href=item.podcast.image_url)
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
@@ -261,6 +290,17 @@ def create_app(
             public_fetcher = LimitedFetcher(fetcher or PublicFetcher(public_http))
             application.state.public_fetcher = public_fetcher
             models = ai or AIClients(credentials)
+            application.state.audio_ai = models
+            application.state.audio_providers = providers
+            application.state.audio = None
+            try:
+                if database is None:
+                    database = await asyncio.to_thread(Database, directory / "_pipeline.sqlite3")
+                application.state.audio = AudioService(application, directory, database,
+                                                       PublicMedia(public_http))
+                application.state.audio.start()
+            except (OSError, sqlite3.Error):
+                logger.error("Audio state is unavailable")
 
             async def build_poller(
                 workflow: WorkflowConfig,
@@ -407,6 +447,8 @@ def create_app(
                     application.state.active_stored_secrets = updated_secrets
                     application.state.active_config_etag = document.etag
                     application.state.active_config_revision = document.revision
+                    application.state.audio_ai = models
+                    application.state.audio_providers = providers
 
             application.state.apply_config = apply_config
 
@@ -440,11 +482,14 @@ def create_app(
                     watcher.cancel()
                     await asyncio.gather(watcher, return_exceptions=True)
                 await scheduler.close()
+                if application.state.audio is not None:
+                    await application.state.audio.close()
 
     application = FastAPI(title="RSS Pipeline", lifespan=lifespan)
     application.include_router(admin_router)
     application.include_router(auth_router)
     application.include_router(subscriptions_router)
+    application.include_router(audio_router)
     application.mount("/admin/assets", _AdminAssets(directory=ASSETS), name="admin-assets")
     application.mount("/reader/assets", _ReaderAssets(directory=READER_ASSETS), name="reader-assets")
 

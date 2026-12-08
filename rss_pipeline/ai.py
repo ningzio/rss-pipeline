@@ -13,6 +13,13 @@ class ResolvedAI:
     model: str
 
 
+@dataclass(frozen=True)
+class SpeechChunk:
+    data: bytes
+    usage: dict
+    format: str = "pcm16"
+
+
 def _value(value: Any, key: str, default=None):
     return value.get(key, default) if isinstance(value, dict) else getattr(value, key, default)
 
@@ -70,6 +77,32 @@ class AIClients:
         if not 0 <= probability <= 1:
             raise ValueError("decision probability outside 0–1")
         return float(probability)
+
+    async def synthesize(self, config: ResolvedAI, text: str, voice: str = "Kore") -> SpeechChunk:
+        """Use the registered CPA/Gemini connection through in-process LiteLLM.
+
+        No SDK URL, arbitrary client text endpoint, or credential is exposed by
+        the reader. Segment retries belong to the persisted audio worker.
+        """
+        if config.provider.effective_protocol not in {"openai-chat", "openai-responses"}:
+            raise ValueError("TTS requires a speech-compatible CPA provider")
+        arguments = self._arguments(config)
+        arguments.pop("num_retries", None)
+        arguments.update(timeout=120, max_retries=0)
+        response = await import_module("litellm").aspeech(
+            **arguments, input=text, voice=voice, response_format="wav", speed=1,
+            instructions="Read verbatim in a calm, natural voice. Preserve the original languages.",
+        )
+        data = _value(response, "content")
+        if not isinstance(data, bytes) or not data or len(data) > 18 << 20:
+            raise ValueError("empty or oversized speech output")
+        usage = _value(response, "usage", {})
+        if hasattr(usage, "model_dump"):
+            usage = usage.model_dump(mode="json")
+        def numbers(value):
+            return {k: numbers(v) if isinstance(v, dict) else v
+                    for k, v in value.items() if isinstance(v, (dict, int, float))}
+        return SpeechChunk(data, numbers(usage) if isinstance(usage, dict) else {}, "wav")
 
     async def summarize(self, config: ResolvedAI, article: str, lang: str) -> str:
         instructions = (

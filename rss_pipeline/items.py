@@ -12,6 +12,7 @@ from xml.etree import ElementTree as ET
 import feedparser
 import nh3
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from yarl import URL
 
 from .config import SourceConfig
 from .github_images import github_image_url
@@ -22,6 +23,7 @@ from .image_sources import (
     clean_image_srcset,
     safe_image_url,
 )
+from .network import _public_url
 from .publication import shift_publication
 from .rsshub_html import STRUCTURAL_CLASSES, normalize_rsshub_quotes
 from .video_embeds import Enclosure, VideoDescriptor, extract_enclosures, extract_video
@@ -126,6 +128,23 @@ class Artifact(ArtifactOutput):
     action_index: int = Field(ge=0)
 
 
+class AudioEnclosure(BaseModel):
+    url: str
+    mime_type: str
+    byte_length: int | None = Field(default=None, ge=0, le=2**63 - 1)
+
+
+class PodcastMetadata(BaseModel):
+    duration_seconds: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    image_url: str | None = None
+    show_title: str | None = None
+    author: str | None = None
+    season: int | None = Field(default=None, gt=0)
+    episode: int | None = Field(default=None, gt=0)
+    episode_type: Literal["full", "bonus", "trailer"] | None = None
+    explicit: bool | None = None
+
+
 class Item(BaseModel):
     guid: str
     title: str
@@ -137,6 +156,8 @@ class Item(BaseModel):
     artifacts: list[Artifact] = Field(default_factory=list)
     video: VideoDescriptor | None = None
     enclosures: list[Enclosure] = Field(default_factory=list)
+    audio: list[AudioEnclosure] = Field(default_factory=list)
+    podcast: PodcastMetadata | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -339,9 +360,74 @@ def parse_source_feed(body: bytes, source: SourceConfig, url: str) -> ParsedFeed
                 source=source_name or "RSS",
                 video=video,
                 enclosures=enclosures,
+                audio=_audio_enclosures(entry, url),
+                podcast=_podcast_metadata(entry, parsed.feed, url),
             )
         )
     return ParsedFeed(items, source_title)
+
+
+def audio_duration(value: object) -> float | None:
+    """iTunes accepts seconds, MM:SS and HH:MM:SS, never negative/NaN."""
+    try:
+        parts = str(value).strip().split(":")
+        if not 1 <= len(parts) <= 3 or any(not re.fullmatch(r"[0-9]+", p) for p in parts):
+            return None
+        if len(parts) > 1 and any(int(p) >= 60 for p in parts[1:]):
+            return None
+        return float(sum(int(part) * 60**index for index, part in enumerate(reversed(parts))))
+    except (ValueError, OverflowError):
+        return None
+
+
+def _media_url(value: str | None, base: str) -> str | None:
+    if not value:
+        return None
+    try:
+        parsed = urlsplit(urljoin(base, value))
+        if parsed.scheme in {"https", "http"} and parsed.hostname and parsed.username is None:
+            _public_url(URL(parsed.geturl()))
+            return parsed._replace(fragment="").geturl()
+    except ValueError:
+        pass
+    return None
+
+
+def _audio_enclosures(entry: dict, base: str) -> list[AudioEnclosure]:
+    result = []
+    seen = set()
+    for enclosure in entry.get("enclosures", []):
+        mime = enclosure.get("type", "").lower().partition(";")[0].strip()
+        url = _media_url(enclosure.get("href"), base)
+        if not url or not mime.startswith("audio/") or url in seen:
+            continue
+        length = str(enclosure.get("length", ""))
+        size = int(length) if re.fullmatch(r"[0-9]{1,19}", length) else None
+        result.append(AudioEnclosure(
+            url=url, mime_type=mime, byte_length=size if size is not None and size < 2**63 else None,
+        ))
+        seen.add(url)
+    return result
+
+
+def _podcast_metadata(entry: dict, feed: dict, base: str) -> PodcastMetadata | None:
+    if not _audio_enclosures(entry, base) and not any(k.startswith("itunes_") for k in entry):
+        return None
+    def positive(value):
+        return int(value) if re.fullmatch(r"[0-9]{1,9}", str(value)) and int(value) > 0 else None
+    image = entry.get("image", {}).get("href") or feed.get("image", {}).get("href")
+    explicit = entry.get("itunes_explicit", feed.get("itunes_explicit"))
+    explicit = {"yes": True, "true": True, "explicit": True,
+                "no": False, "false": False, "clean": False}.get(str(explicit).lower())
+    episode_type = entry.get("itunes_episodetype")
+    return PodcastMetadata(
+        duration_seconds=audio_duration(entry.get("itunes_duration")),
+        image_url=_media_url(image, base), show_title=plain_text(feed.get("title", "")) or None,
+        author=plain_text(entry.get("author", feed.get("author", ""))) or None,
+        season=positive(entry.get("itunes_season")), episode=positive(entry.get("itunes_episode")),
+        episode_type=episode_type if episode_type in {"full", "bonus", "trailer"} else None,
+        explicit=explicit,
+    )
 
 
 def parse_feed(body: bytes, source: SourceConfig, url: str) -> list[Item]:

@@ -23,6 +23,7 @@ def geometry(page):
         return {x, y, width, height, bottom};
       };
       return {header: box('.list-header'), list: box('#timeline-scroll'),
+        podcastFilters: document.querySelector('#podcast-filters') ? box('#podcast-filters') : null,
         brand: box('.mobile-brand-label'), sync: box('#sync-status'),
         refresh: box('#refresh'), meta: box('.header-bottom'),
         markRead: box('#mark-workflow-read')};
@@ -39,10 +40,13 @@ def header_checks(page, mobile):
     bounds = geometry(page)
     no_overflow(page)
     check_targets(page, ["#refresh", "#mark-workflow-read"])
+    filter_height = bounds["podcastFilters"]["height"] if bounds["podcastFilters"] else 0
+    if filter_height:
+        check_targets(page, ["#podcast-filters button"])
     if mobile:
         check_targets(page, ["#toggle-workflows"])
-        assert bounds["list"]["y"] <= page.viewport_size["height"] * .15, bounds
-        assert bounds["header"]["height"] == 105, bounds
+        assert bounds["list"]["y"] - filter_height <= page.viewport_size["height"] * .15, bounds
+        assert bounds["header"]["height"] - filter_height == 105, bounds
         assert bounds["brand"]["bottom"] <= bounds["refresh"]["bottom"], bounds
         assert bounds["sync"]["y"] >= bounds["refresh"]["y"], bounds
         assert bounds["sync"]["bottom"] <= bounds["refresh"]["bottom"], bounds

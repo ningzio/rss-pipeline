@@ -60,6 +60,7 @@ class Database:
             add_source_key = bool(entry_columns) and "source_key" not in entry_columns
             add_feed_title = bool(source_columns) and "feed_title" not in source_columns
             add_full_text_status = bool(source_columns) and "full_text_status" not in source_columns
+            add_audio_version = bool(source_columns) and "audio_version" not in source_columns
             add_publication = set(PUBLICATION_COLUMNS) - entry_columns if entry_columns else set()
             if migrate:
                 self._backup(db, path, ".pre-runs.bak")
@@ -71,6 +72,8 @@ class Database:
                 self._backup(db, path, ".pre-publication-times.bak")
             if add_full_text_status:
                 self._backup(db, path, ".pre-full-text-status.bak")
+            if add_audio_version:
+                self._backup(db, path, ".pre-audio-metadata.bak")
             db.executescript(
                 """
                 PRAGMA journal_mode=WAL;
@@ -82,6 +85,7 @@ class Database:
                     last_modified TEXT,
                     feed_title TEXT,
                     full_text_status TEXT,
+                    audio_version INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY (workflow_id, source_key)
                 );
                 CREATE TABLE IF NOT EXISTS entries (
@@ -139,6 +143,9 @@ class Database:
                 );
                 """
             )
+            if add_audio_version:
+                db.execute("ALTER TABLE source_state ADD COLUMN audio_version INTEGER NOT NULL "
+                           "DEFAULT 0")
             if migrate:
                 db.executescript("""
                     BEGIN IMMEDIATE;
@@ -341,7 +348,8 @@ class Store:
     def validators(self, source_key: str) -> dict[str, str]:
         with closing(self.database.connect()) as db:
             row = db.execute(
-                "SELECT etag, last_modified FROM source_state WHERE workflow_id=? AND source_key=?",
+                "SELECT etag, last_modified, audio_version FROM source_state "
+                "WHERE workflow_id=? AND source_key=?",
                 (self.workflow_id, source_key),
             ).fetchone()
         if row is None:
@@ -354,6 +362,13 @@ class Store:
             )
             if row[column]
         }
+
+    def needs_audio_refresh(self, source_key: str) -> bool:
+        with closing(self.database.connect()) as db:
+            row = db.execute("SELECT audio_version FROM source_state "
+                             "WHERE workflow_id=? AND source_key=?",
+                             (self.workflow_id, source_key)).fetchone()
+        return row is not None and not row["audio_version"]
 
     def ingest(
         self,
@@ -410,6 +425,14 @@ class Store:
                     if run_id:
                         self._record_entry(db, run_id, result.lastrowid, item, state)
                 else:
+                    if item.audio or item.podcast:
+                        db.execute(
+                            "UPDATE entries SET item=json_set(item, '$.audio', json(?), "
+                            "'$.podcast', json(?)) WHERE workflow_id=? AND guid=?",
+                            (json.dumps([a.model_dump() for a in item.audio]),
+                             item.podcast.model_dump_json() if item.podcast else 'null',
+                             self.workflow_id, item.guid),
+                        )
                     # An ordinary refetch can safely attribute a legacy entry by
                     # its existing, source-scoped GUID, without reprocessing it.
                     db.execute(
@@ -433,11 +456,13 @@ class Store:
                 )
             db.execute(
                 """
-                INSERT INTO source_state (workflow_id, source_key, etag, last_modified, feed_title)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO source_state
+                    (workflow_id, source_key, etag, last_modified, feed_title, audio_version)
+                VALUES (?, ?, ?, ?, ?, 1)
                 ON CONFLICT(workflow_id, source_key) DO UPDATE SET
                     etag = excluded.etag, last_modified = excluded.last_modified,
-                    feed_title = COALESCE(excluded.feed_title, source_state.feed_title)
+                    feed_title = COALESCE(excluded.feed_title, source_state.feed_title),
+                    audio_version = 1
                 """,
                 (
                     self.workflow_id, source_key, headers.get("etag"),
@@ -539,6 +564,14 @@ class Store:
 
     def latest(self, limit: int) -> list[Item]:
         return [entry.item for entry in self.latest_entries(limit)]
+
+    def published_item(self, guid: str) -> Item | None:
+        with closing(self.database.connect()) as db:
+            row = db.execute(
+                "SELECT item FROM entries WHERE workflow_id=? AND guid=? AND state='published'",
+                (self.workflow_id, guid),
+            ).fetchone()
+        return Item.model_validate_json(row["item"]) if row else None
 
     def source_titles(self) -> dict[str, str]:
         with closing(self.database.connect()) as db:

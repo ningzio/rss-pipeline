@@ -23,7 +23,7 @@ from reader_views_fixture import fixture_guid
 
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "rss-reader:read:v1:"
-COUNTS = {"article": 25, "social": 4, "picture": 2, "video": 0, "notification": 2}
+COUNTS = {"article": 25, "social": 4, "picture": 2, "video": 0, "notification": 2, "podcast": 0}
 
 
 def load(page, base):
@@ -698,13 +698,13 @@ def supplemental(context, base, out):
     page.evaluate("navigator.serviceWorker.ready")
     page.wait_for_function("() => navigator.serviceWorker.controller !== null")
     cached = page.evaluate("""async () => {
-      const cache = await caches.open('rss-reader-shell-20261208.4');
+      const cache = await caches.open('rss-reader-shell-20261208.5');
       return (await cache.keys()).map(r => r.url);
     }""")
-    assert any("reader-chrome.js?v=20261208.4" in url for url in cached)
+    assert any("reader-chrome.js?v=20261208.5" in url for url in cached)
     context.set_offline(True)
     page.reload()
-    expect(page.locator("#view-rail [data-view]")).to_have_count(5)
+    expect(page.locator("#view-rail [data-view]")).to_have_count(6)
     expect(page.locator("#feed-status")).to_contain_text("读取失败")
     capture(page, out, "1440", "offline-shell")
     context.set_offline(False)
@@ -728,7 +728,7 @@ def subscription_settings(context, base, out):
     row.get_by_role("button", name="编辑", exact=True).click()
     dialog = page.get_by_role("dialog", name="编辑订阅", exact=True)
     expect(dialog).to_be_visible()
-    assert dialog.locator(".settings-view-choice").all_text_contents() == ["文章", "社媒", "图片", "视频", "通知"]
+    assert dialog.locator(".settings-view-choice").all_text_contents() == ["文章", "社媒", "图片", "视频", "通知", "播客"]
     assert dialog.get_by_role("radio").evaluate_all("nodes => nodes.map(node => node.value)") == list(COUNTS)
     for width in (1440, 390):
         page.set_viewport_size({"width":width,"height":1000 if width == 1440 else 844})
