@@ -132,6 +132,7 @@ class Poller:
             full_text=self._full_text_enabled.get(source.key, False),
             run_id=self._run_id,
             feed_title=parsed.title,
+            feed_image_url=parsed.image_url,
             fetched_at=fetched_at,
             pubdate_offset_hours=source.pubdate_offset_hours,
         )

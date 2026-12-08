@@ -81,12 +81,19 @@ def subscription_data(request: Request, subscriptions, workflows, pollers, *, pr
     result = []
     for subscription in subscriptions:
         workflow = workflows.get(subscription.workflow_id)
+        poller = pollers.get(subscription.workflow_id)
+        images = poller.store.source_images() if poller else {}
         value = subscription.model_dump(mode="json")
         value.update(
             url=str(request.url_for("feed", workflow_id=subscription.workflow_id)),
             status=subscription_status(subscription, workflows, pollers),
             source_ids=[public_source_id(workflow.id, source.key) for source in workflow.sources]
             if workflow else [],
+            source_images={
+                public_source_id(workflow.id, source.key): images[source.key]
+                for source in workflow.sources
+                if source.key in images
+            } if workflow else {},
         )
         if private:
             value["source_url"] = str(workflow.sources[0].url) if (

@@ -787,14 +787,14 @@ def check_browser(base, artifacts):
                 # Actual PWA activation and shell resources use the new version.
                 pwa = page.evaluate("""async () => {
                     const registration = await navigator.serviceWorker.ready;
-                    const cache = await caches.open('rss-reader-shell-20261208.5');
+                    const cache = await caches.open('rss-reader-shell-20261208.6');
                     return {worker: registration.active.scriptURL,
                             keys: await caches.keys(),
                             urls: (await cache.keys()).map(request => request.url)};
                 }""")
-                assert pwa["worker"].endswith("/reader/sw.js?v=20261208.5"), pwa
-                assert pwa["keys"] == ["rss-reader-shell-20261208.5"], pwa
-                assert any("manifest.webmanifest?v=20261208.5" in url for url in pwa["urls"])
+                assert pwa["worker"].endswith("/reader/sw.js?v=20261208.6"), pwa
+                assert pwa["keys"] == ["rss-reader-shell-20261208.6"], pwa
+                assert any("manifest.webmanifest?v=20261208.6" in url for url in pwa["urls"])
                 results.append({"viewport": [width, height], "color_scheme": color_scheme,
                                 "console_errors": errors, "pwa": pwa, **result})
                 context.close()
