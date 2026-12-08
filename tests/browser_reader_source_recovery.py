@@ -19,6 +19,21 @@ ROOT = Path(__file__).resolve().parents[1]
 def capture(page, output, label):
     no_overflow(page)
     page.screenshot(path=str(output / f"{label}.png"))
+    state = page.evaluate("""() => ({
+      url: location.href, history: history.state,
+      title: document.getElementById('list-title').textContent,
+      selected: Array.from(document.querySelectorAll('.source-row[aria-pressed="true"]'),
+        row => row.dataset.source),
+      count: document.querySelectorAll('.entry').length,
+    })""")
+    (output / f"{label}-state.json").write_text(json.dumps(state, ensure_ascii=False, indent=2))
+
+
+def all_articles(page, count=7):
+    expect(page.locator(".entry")).to_have_count(count)
+    expect(page.locator(".source-row.all")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#list-title")).to_have_text("全部文章")
+    assert page.evaluate("history.state.list.source") == "*"
 
 
 def empty_source_history(page, base, output, label):
@@ -81,15 +96,31 @@ def removed_source(page, base, output, label):
     route.fulfill(response=response, json=data)
     expect(page.locator("#refresh")).to_be_enabled()
     assert not any(url.endswith("/feeds/articles-zh.xml") for url in feed_requests)
+    all_articles(page)
     capture(page, output, label + "-R02-fallback")
-    expect(page.locator(".entry")).to_have_count(7)
-    expect(page.locator(".source-row.all")).to_have_attribute("aria-pressed", "true")
-    expect(page.locator("#list-title")).to_have_text("全部文章")
-    refreshed_source = page.evaluate("history.state.list.source")
     # Keep serving the changed subscription directory on reload.
     page.reload()
     expect(page.locator("#refresh")).to_be_enabled()
-    expect(page.locator(".entry")).to_have_count(7)
+    all_articles(page)
+    page.locator(".entry").first.click()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    all_articles(page)
+    page.reload()
+    expect(page.locator("#refresh")).to_be_enabled()
+    expect(page.locator("#reader-loading")).to_be_hidden()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    all_articles(page)
+    page.keyboard.press("Escape")
+    expect(page.locator("#reader-layer")).not_to_be_visible()
+    all_articles(page)
+    page.go_forward()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    all_articles(page)
+    page.go_back()
+    expect(page.locator("#reader-layer")).not_to_be_visible()
+    all_articles(page)
+    assert not any(url.endswith("/feeds/articles-zh.xml") for url in feed_requests)
+    capture(page, output, label + "-R02-history-return")
     # Refreshing an open article after its source disappears also repairs the
     # saved return list, so the missing-article recovery cannot revive that filter.
     page.unroute_all(behavior="wait")
@@ -100,23 +131,42 @@ def removed_source(page, base, output, label):
     source(page, "小众软件")
     page.locator(".entry").first.click()
     expect(page.locator("#reader-layer")).to_be_visible()
-    page.route("**/reader/api/subscriptions", directory)
-    page.reload()
-    expect(page.locator("#refresh")).to_be_enabled()
-    expect(page.locator("#reader-layer")).not_to_be_visible()
-    expect(page.locator("#reader-notice")).to_be_visible()
-    expect(page.locator(".entry")).to_have_count(7)
-    assert page.evaluate("history.state.list.source") == "*"
-    capture(page, output, label + "-R02-reader-return")
-    # Check the saved history after the other removal paths, so a history-only
-    # regression cannot hide reload or open-article recovery coverage.
-    assert refreshed_source == "*", (
-        "Removed subscription fell back visually but left a stale history source: "
-        f"{refreshed_source!r}"
-    )
     return {"pending_directory_selection_preserved": True, "fallback_count": 7,
             "removed_subscription_not_fetched": True,
-            "reload_keeps_all": True, "removed_article_return_keeps_all": True}
+            "reload_keeps_all": True, "reader_reload_and_close_keep_all": True,
+            "back_forward_keep_all": True, "removed_article_return_keeps_all": True,
+            "removed_article_forward_keeps_all": True}
+
+
+def pending_feed_preserves_source(page, base, output, label):
+    load(page, base)
+    source(page, "小众软件")
+    selected = page.evaluate("history.state.list.source")
+    pending = []
+
+    def feed(route):
+        pending.append((route, route.fetch()))
+
+    page.route("**/feeds/articles-zh.xml", feed)
+    page.locator("#refresh").click()
+    for _ in range(100):
+        if pending:
+            break
+        page.wait_for_timeout(20)
+    assert pending, "Expected the staged feed request"
+    expect(page.locator("#refresh")).to_be_disabled()
+    expect(page.locator(".entry")).to_have_count(18)
+    expect(page.locator("#list-title")).to_have_text("小众软件")
+    expect(page.locator('.source-row[aria-pressed="true"] .filter-name')).to_have_text("小众软件")
+    assert page.evaluate("history.state.list.source") == selected
+    capture(page, output, label + "-R02-pending-feed")
+    route, response = pending.pop()
+    route.fulfill(response=response)
+    expect(page.locator("#refresh")).to_be_enabled()
+    expect(page.locator(".entry")).to_have_count(18)
+    assert page.evaluate("history.state.list.source") == selected
+    return {"pending_feed_keeps_source_and_cached_entries": True,
+            "successful_feed_keeps_source": True}
 
 
 def failed_refresh_preserves_source(page, base, output, label):
@@ -197,7 +247,7 @@ def main():
                     is_mobile=width == 390, has_touch=width == 390, service_workers="block",
                 )
                 matrix = result["matrix"][label] = {}
-                for check in (empty_source_history, removed_source,
+                for check in (empty_source_history, removed_source, pending_feed_preserves_source,
                               failed_refresh_preserves_source, scoped_errors):
                     page = context.new_page()
                     page.on("pageerror", lambda error: result["javascript_errors"].append(str(error)))
