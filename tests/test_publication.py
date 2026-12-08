@@ -11,12 +11,12 @@ import pytest
 from pydantic import ValidationError
 from test_pipeline import SourceResponses, UnusedAI
 
-from rss_pipeline.app import _read_feed
+from rss_pipeline.app import _read_feed, _render_feed
 from rss_pipeline.backfill_dates import backfill_dates
 from rss_pipeline.config import Config, SourceConfig, WorkflowConfig
 from rss_pipeline.items import Item, parse_feed
 from rss_pipeline.poller import Poller
-from rss_pipeline.store import Database, Store
+from rss_pipeline.store import Database, FeedEntry, Store
 
 URL = "https://fixture.example/feed"
 NOW = datetime(2026, 12, 7, 5, 0, tzinfo=UTC)
@@ -118,6 +118,85 @@ def test_undated_entries_keep_missing_date_and_fetch_order(tmp_path):
             NOW.timestamp(),
             None,
         )
+
+
+@pytest.mark.parametrize("offset", [0, -8])
+@pytest.mark.parametrize("initialized", [False, True])
+@pytest.mark.parametrize("invalid_date", [False, True])
+def test_undated_feed_renders_first_fetch_only_without_rewriting_items(
+    tmp_path, offset, initialized, invalid_date
+):
+    workflow = settings(offset).workflows[0]
+    store = Store(Database(tmp_path / "dates.sqlite3"), workflow.id)
+    raw = rss_date(None)
+    if invalid_date:
+        root = ET.fromstring(raw)
+        ET.SubElement(root.find("channel/item"), "pubDate").text = "not-a-date"
+        raw = ET.tostring(root)
+    items = parse_feed(raw, workflow.sources[0], URL)
+    assert items[0].published is None
+    if initialized:
+        store.ingest("mistagged", [], {}, [], fetched_at=NOW - timedelta(days=1))
+    store.ingest("mistagged", items, {}, [], fetched_at=NOW)
+    for pending in store.pending():
+        store.publish(pending.row_id)
+    with closing(store.database.connect()) as db:
+        before = snapshot(db)
+
+    # Read existing rows before any refetch. Source offsets must not shift the
+    # fetch-time fallback, and the source's missing date stays missing in storage.
+    body, etag = _read_feed(workflow, store, URL)
+    assert ET.fromstring(body).findtext("channel/item/pubDate") == format_datetime(NOW, usegmt=True)
+    assert store.latest(1)[0].published is None
+    assert _read_feed(workflow, Store(store.database, workflow.id), URL) == (body, etag)
+    with closing(store.database.connect()) as db:
+        assert snapshot(db) == before
+        assert before[0]["fetched_at"] == before[0]["sort_date"] == NOW.timestamp()
+        assert before[0]["original_published"] is None
+
+    # A later successful poll must not make the same entry appear newly dated.
+    assert store.ingest(
+        "mistagged", items, {}, [], fetched_at=NOW + timedelta(days=1)
+    ) == 0
+    assert _read_feed(workflow, store, URL) == (body, etag)
+    with closing(store.database.connect()) as db:
+        assert snapshot(db) == before
+
+
+@pytest.mark.parametrize("timestamp", [0, NOW.timestamp()])
+def test_undated_legacy_feed_uses_existing_sort_date_when_fetch_time_is_missing(tmp_path, timestamp):
+    workflow = settings().workflows[0]
+    store = Store(Database(tmp_path / "dates.sqlite3"), workflow.id)
+    with closing(store.database.connect()) as db, db:
+        legacy_entry(db, 1, published=None)
+        db.execute("UPDATE entries SET sort_date=?", (timestamp,))
+    with closing(store.database.connect()) as db:
+        before = snapshot(db)
+    body, _ = _read_feed(workflow, store, URL)
+    assert ET.fromstring(body).findtext("channel/item/pubDate") == format_datetime(
+        datetime.fromtimestamp(timestamp, UTC), usegmt=True
+    )
+    with closing(store.database.connect()) as db:
+        assert snapshot(db) == before
+        assert before[0]["fetched_at"] is None
+
+
+def test_dated_feed_output_is_byte_identical_with_fetch_time_metadata(tmp_path):
+    workflow = settings().workflows[0]
+    store = Store(Database(tmp_path / "dates.sqlite3"), workflow.id)
+    published = NOW - timedelta(days=2)
+    (item,) = parse_feed(rss_date(published), workflow.sources[0], URL)
+    store.ingest("mistagged", [item], {}, [], fetched_at=NOW)
+    # FeedEntry without fetch metadata exercises the existing rendering path.
+    expected = _render_feed(workflow, URL, [FeedEntry(item, "mistagged", None)])
+    body, etag = _read_feed(workflow, store, URL)
+    assert body == expected
+    assert ET.fromstring(body).findtext("channel/item/pubDate") == format_datetime(
+        published, usegmt=True
+    )
+    with closing(store.database.connect()) as db, db:
+        db.execute("UPDATE entries SET fetched_at=?", ((NOW + timedelta(days=10)).timestamp(),))
+    assert _read_feed(workflow, store, URL) == (expected, etag)
 
 
 @pytest.mark.parametrize("offset,expected", [(0, NOW), (-8, MISLABELED - timedelta(hours=8))])
