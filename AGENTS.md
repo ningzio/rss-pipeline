@@ -74,3 +74,27 @@ gradients, glassmorphism or decorative AI styling.
   tested — do not fix it.
 - Stored-config migrations are automatic and idempotent, and write a backup
   of the original file (mode 0600) before rewriting it.
+
+## Deployment & verification lessons (learned the hard way)
+
+- The reader asset version string lives in many files at once (sw.js
+  CACHE_NAME, reader_page.html, manifest.webmanifest, CSS ,
+  admin assets, several tests). Bump by grepping the whole tree for the old
+  string and replacing everywhere. Task branches often already carry their
+  own bump — check the current string before running sed. Note:
+  tests/test_pipeline.py contains *intentional* negative assertions about
+  old versions; do not 'fix' those.
+- Feed XML renders as a single-line document. Count items with
+  `grep -o '<item>' | wc -l`; `grep -c` counts lines and will report 1.
+- Production deploy (maintainer): syncing the production directory with
+  rsync --delete from a clean clone MUST exclude `.env` and
+  `compose.override.yaml` — neither is in git. Losing .env stops the
+  container from starting; losing the override silently drops the
+  cpa_default network, so AI actions fail while every page still looks
+  healthy.
+- Merge conflicts in the browser test files: prefer the side with the more
+  complete behavioral assertions, then actually re-run that browser suite
+  before calling the merge done (T-97).
+- Browser regression fixtures must seed data in the subscription/view
+  model (post-T-68) and stub `/reader/api/subscriptions`, not the retired
+  `/reader/api/feeds` endpoint (T-95).
