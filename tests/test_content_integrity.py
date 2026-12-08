@@ -184,7 +184,10 @@ def test_no_image_enclosure_keeps_body_and_identity_unchanged():
     (before,) = parse_feed(ET.tostring(root), source, TECH)
     ET.SubElement(root.find("channel/item"), "enclosure", url="/audio.mp3", type="audio/mpeg")
     (after,) = parse_feed(ET.tostring(root), source, TECH)
-    assert before == after
+    assert before.model_dump(exclude={"enclosures"}) == after.model_dump(exclude={"enclosures"})
+    assert len(after.enclosures) == 1
+    assert after.enclosures[0].url == "https://example.org/audio.mp3"
+    assert after.enclosures[0].mime_type == "audio/mpeg"
 
 
 @pytest.mark.parametrize("response,reason", [

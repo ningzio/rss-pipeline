@@ -417,6 +417,16 @@ class Store:
                         "WHERE workflow_id=? AND guid=? AND source_key IS NULL",
                         (source_key, self.workflow_id, item.guid),
                     )
+                    for field, metadata in (("video", item.video), ("enclosures", item.enclosures)):
+                        if metadata:
+                            payload = item.model_dump(mode="json")[field]
+                            db.execute(
+                                "UPDATE entries SET item=json_set(item, ?, json(?)) "
+                                "WHERE workflow_id=? AND guid=? AND source_key=? "
+                                "AND (json_extract(item, ?) IS NULL OR json_extract(item, ?)='[]')",
+                                (f"$.{field}", json.dumps(payload), self.workflow_id, item.guid,
+                                 source_key, f"$.{field}", f"$.{field}"),
+                            )
             if run_id:
                 db.execute(
                     "UPDATE runs SET new_count=new_count+? WHERE run_id=?", (inserted, run_id)

@@ -1,6 +1,7 @@
-import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261208.3";
-import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261208.3";
-import { createSocialRenderer } from "./reader-social.js?v=20261208.3";
+import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261208.4";
+import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261208.4";
+import { createSocialRenderer } from "./reader-social.js?v=20261208.4";
+import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261208.4";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
@@ -103,9 +104,9 @@ async function openSettings(path = "/reader/settings", fromHistory = false) {
     if (!settingsUI) {
       const style = document.createElement("link");
       style.rel = "stylesheet";
-      style.href = "/reader/assets/settings.css?v=20261208.3";
+      style.href = "/reader/assets/settings.css?v=20261208.4";
       document.head.append(style);
-      const { mountSettings } = await import("./settings.js?v=20261208.3");
+      const { mountSettings } = await import("./settings.js?v=20261208.4");
       settingsUI = await mountSettings($("settings-root"), {
         onReturn: () => {
           settingsReturnAuthorized = true;
@@ -474,12 +475,13 @@ function parseFeed(xmlText, feed) {
       const link = safeWebURL(childText(item, "link"), sourceURL);
       const published = childText(item, "pubDate");
       const content = firstChildText(item, ["encoded", "description"]);
+      const video = readVideoDescriptor(item, link || sourceURL);
       const entry = {
         workflowId: feed.id,
         workflowTitle: feed.title,
         sourceTitle: sourceNode?.textContent?.trim() || "",
         sourceId: subscriptionIdentity(feed),
-        view: normalizeView(feed.view),
+        view: feed.view === "video" && !video ? "article" : normalizeView(feed.view),
         title: childText(item, "title") || "未命名文章",
         author: firstChildText(item, ["creator", "author"]),
         link,
@@ -489,7 +491,8 @@ function parseFeed(xmlText, feed) {
         timestamp: Date.parse(published) || 0,
         html: content,
         excerpt: getExcerpt(content),
-        thumbnail: getThumbnail(content, link || sourceURL),
+        thumbnail: video?.poster || getThumbnail(content, link || sourceURL),
+        video,
       };
       entry.key = JSON.stringify([feed.id, guid || link || entry.title + ":" + published]);
       entry.readKey = readKey(entry);
@@ -611,6 +614,7 @@ function safeArticleFragment(markup, base) {
 
 function prepareArticleImages() {
   for (const image of $("article-content").querySelectorAll("img")) {
+    if (image.closest(".reader-video")) continue;
     const anchor = image.closest("a[href]");
     // An image that links to a web page remains an ordinary external link.
     if (anchor && !imageFileURL(anchor.href)) continue;
@@ -796,8 +800,12 @@ function reconcileSubscriptions() {
     $("reader-notice").hidden = false;
   }
   const target = articleFeed || selected;
-  if (target && normalizeView(target.view) !== state.activeView) {
-    state.activeView = normalizeView(target.view);
+  const currentArticle = state.entries.find((entry) => entry.key === state.activeArticle?.key);
+  const targetView = currentArticle && articleFeed ? currentArticle.view
+    : target?.view === "video" && state.activeView === "article"
+      && viewEntries("article").some((entry) => entry.sourceId === state.activeSource) ? "article" : target?.view;
+  if (target && normalizeView(targetView) !== state.activeView) {
+    state.activeView = normalizeView(targetView);
     if (state.baseSnapshot) state.baseSnapshot.view = state.activeView;
     const list = { ...(history.state?.list || snapshotList()), view: state.activeView, source: state.activeSource };
     history.replaceState({ ...history.state, list }, "");
@@ -809,7 +817,7 @@ function reconcileSubscriptions() {
 }
 
 function viewEntries(view = state.activeView) {
-  return state.entries.filter((entry) => entry.view === view);
+  return state.entries.filter((entry) => entry.view === view && (view !== "video" || entry.video));
 }
 
 function filteredEntries() {
@@ -1189,10 +1197,13 @@ function moveUndoToast() {
   document.body.classList.toggle("has-read-undo", !$("read-undo-toast").hidden);
 }
 
+let videoPlayer = null;
+
 function showArticle(entry) {
   const changed = state.activeArticle?.key !== entry.key;
-  const contentChanged = changed || state.activeArticle?.html !== entry.html || state.activeArticle?.view !== entry.view;
-  if (contentChanged) disposeLightbox();
+  const contentChanged = changed || state.activeArticle?.html !== entry.html || state.activeArticle?.view !== entry.view
+    || JSON.stringify(state.activeArticle?.video) !== JSON.stringify(entry.video);
+  if (contentChanged) { disposeLightbox(); videoPlayer?.dispose(); videoPlayer = null; }
   const restoreTop = changed ? Number(history.state?.readTop) || 0 : $("article-view").scrollTop;
   state.activeArticle = entry;
   lockShell();
@@ -1212,15 +1223,20 @@ function showArticle(entry) {
   $("reader-loading").hidden = true;
   if (contentChanged) {
     $("article-content").replaceChildren(safeArticleFragment(entry.html, entry.baseURL));
-    prepareArticleImages();
+    prepareVideoContent($("article-content"), entry.video, entry.link, entry.baseURL);
     if (isSocial) social.prepareReader(entry, $("article-content"));
+    if (entry.video) {
+      videoPlayer = createVideoPlayer(entry.video, { title: displayTitle(entry), original: entry.link });
+      if (videoPlayer) $("article-content").prepend(videoPlayer.element);
+    }
+    prepareArticleImages();
     for (const paragraph of $("article-content").querySelectorAll(":scope > p")) {
       if (paragraph.children.length === 1 && paragraph.firstElementChild.tagName === "STRONG"
           && ["AI 摘要", "AI 翻译", "原文"].includes(paragraph.textContent.trim())) paragraph.classList.add("content-label");
     }
   }
   const content = $("article-content");
-  const empty = !content.textContent.trim() && !content.querySelector("img[src], video[src], video source[src]");
+  const empty = !content.textContent.trim() && !content.querySelector("img[src], .reader-video");
   $("article-body-empty").hidden = !empty;
   $("article-body-empty").textContent = entry.link
     ? "这篇文章没有正文。订阅只提供了标题。可以前往原文继续阅读。"
@@ -1273,6 +1289,8 @@ function showTimeline() {
   const selection = state.pendingSelection;
   state.pendingSelection = null;
   disposeLightbox();
+  videoPlayer?.dispose();
+  videoPlayer = null;
   state.activeArticle = null;
   state.readerOpen = false;
   state.exitPending = false;
@@ -1513,7 +1531,8 @@ async function refreshFeeds() {
     state.pendingFeeds = new Set(available.map((feed) => feed.id));
     state.entries = state.entries.map((entry) => {
       const feed = state.feeds.find((candidate) => candidate.id === entry.workflowId);
-      return feed ? { ...entry, sourceId: subscriptionIdentity(feed), view: normalizeView(feed.view), workflowTitle: feed.title } : entry;
+      return feed ? { ...entry, sourceId: subscriptionIdentity(feed),
+        view: feed.view === "video" && !entry.video ? "article" : normalizeView(feed.view), workflowTitle: feed.title } : entry;
     });
     reconcileSubscriptions();
     renderTimeline();
@@ -1775,7 +1794,7 @@ new ResizeObserver(() => {
 }).observe($("read-undo-toast"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261208.3", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261208.4", { scope: "/reader" }).catch(() => {}));
 }
 
 initializeShell();

@@ -56,6 +56,8 @@ class _ReaderAssets(StaticFiles):
 
 CONTENT_NS = "http://purl.org/rss/1.0/modules/content/"
 ET.register_namespace("content", CONTENT_NS)
+MEDIA_NS = "http://search.yahoo.com/mrss/"
+ET.register_namespace("media", MEDIA_NS)
 ARTIFACT_LABELS = {
     "summary": "AI 摘要",
     "translation": "AI 翻译",
@@ -155,6 +157,23 @@ def _render_feed(workflow: WorkflowConfig, url: str, entries: list[FeedEntry]) -
         publication = item.published or entry.fetched_at or entry.sort_date
         if publication:
             ET.SubElement(element, "pubDate").text = format_datetime(publication, usegmt=True)
+        for enclosure in item.enclosures:
+            attributes = {"url": xml_text(enclosure.url), "type": xml_text(enclosure.mime_type)}
+            if enclosure.byte_length is not None:
+                attributes["length"] = str(enclosure.byte_length)
+            ET.SubElement(element, "enclosure", attributes)
+        if item.video:
+            video = item.video
+            if video.kind == "embed":
+                ET.SubElement(element, f"{{{MEDIA_NS}}}player", url=video.src)
+            else:
+                ET.SubElement(
+                    element, f"{{{MEDIA_NS}}}content", url=xml_text(video.src), medium="video",
+                    type="video/webm" if urlsplit(video.src).path.lower().endswith(".webm")
+                    else "video/mp4",
+                )
+            if video.poster:
+                ET.SubElement(element, f"{{{MEDIA_NS}}}thumbnail", url=xml_text(video.poster))
         if item.artifacts:
             # Both RSS reader paths get the same final presentation; downstream
             # actions never see this merged string in either body field.
@@ -440,7 +459,8 @@ def create_app(
                 "Content-Security-Policy": (
                     "default-src 'none'; script-src 'self'; style-src 'self'; "
                     "connect-src 'self'; img-src 'self' https: http:; media-src https: http:; "
-                    "font-src 'self'; "
+                    "font-src 'self'; frame-src https://player.bilibili.com/player.html "
+                    "https://www.youtube.com/embed/; "
                     "manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
                 ),
                 "Referrer-Policy": "no-referrer",

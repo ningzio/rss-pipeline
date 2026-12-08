@@ -363,7 +363,7 @@ def settings_view_changes(page, base):
         expect(page.locator("#refresh")).to_be_enabled()
         expect(page.locator("#reader-layer")).to_be_visible()
         expect(page.locator("#article-content .social-reader-quote")).to_have_count(2 if view == "social" else 0)
-        expect(page.locator("#article-content video")).to_have_count(0 if view == "social" else 2)
+        expect(page.locator("#article-content video")).to_have_count(0)
         if view == "social":
             expect(page.locator("#social-reading-meta")).to_be_visible()
         else:
