@@ -226,7 +226,7 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
       const dot = element("span", "dot");
       slot.setAttribute("aria-hidden", "true");
       slot.append(dot);
-      line.append(slot);
+      line.append(slot, element("span", "read-label social-read-state"));
     }
     return line;
   }

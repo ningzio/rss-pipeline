@@ -1,9 +1,11 @@
-import { configureAccount, initAccount, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261208.153";
-import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261208.153";
-import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261208.153";
-import { createSocialRenderer } from "./reader-social.js?v=20261208.153";
-import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261208.153";
-import { createAudioController } from "./reader-audio.js?v=20261208.153";
+import { configureAccount, initAccount, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261208.160";
+import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261208.160";
+import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261208.160";
+import { createSocialRenderer } from "./reader-social.js?v=20261208.160";
+import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261208.160";
+import { createAudioController } from "./reader-audio.js?v=20261208.160";
+import { createMediaRenderer } from "./reader-media.js?v=20261208.160";
+import { createImageChrome } from "./reader-continuity.js?v=20261208.160";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
@@ -72,6 +74,8 @@ const state = {
 };
 const lightbox = { images: [], index: 0, trigger: null, fallback: false };
 const social = createSocialRenderer({ safeFragment: safeArticleFragment, displayTitle, relativeTime, exactTime });
+const media = createMediaRenderer({ safeFragment: safeArticleFragment, title: displayTitle, source: sourceLabel, relativeTime, exactTime });
+const imageChrome = createImageChrome($("image-lightbox"));
 const audio = createAudioController({
   entries: () => state.entries, activeEntry: () => state.activeArticle,
   podcastActive: () => state.activeView === "podcast", isRead, title: displayTitle,
@@ -109,6 +113,7 @@ let refreshAfterSettings = false, settingsReturnAuthorized = false, settingsDirt
 async function openSettings(path = "/reader/settings", fromHistory = false) {
   if (path === "/reader/settings/access") { await showAccount(path); return; }
   if (!settingsActive) {
+    media.stop();
     clearTimeout(preparationTimer);
     settingsReturnAuthorized = false;
     saveReadingPosition();
@@ -129,11 +134,17 @@ async function openSettings(path = "/reader/settings", fromHistory = false) {
     if (!settingsUI) {
       const style = document.createElement("link");
       style.rel = "stylesheet";
-      style.href = "/reader/assets/settings.css?v=20261208.153";
+      style.href = "/reader/assets/settings.css?v=20261208.160";
       document.head.append(style);
-      const { mountSettings } = await import("./settings.js?v=20261208.153");
+      const { mountSettings } = await import("./settings.js?v=20261208.160");
       settingsUI = await mountSettings($("settings-root"), {
-        onReturn: () => {
+        onReturn: (view) => {
+          if (view && settingsBookmark) {
+            settingsBookmark.readerOpen = false;
+            settingsBookmark.list = { ...settingsBookmark.list, view, source:"*", sourceIndex:false, listTop:0 };
+            state.readerOpen = false;
+            state.activeArticle = null;
+          }
           settingsReturnAuthorized = true;
           history.go(-Math.max(1, history.state?.settingsDepth || settingsDepth));
         },
@@ -166,6 +177,7 @@ function returnFromSettings() {
   $("shell-root").inert = false;
   const bookmark = settingsBookmark;
   if (bookmark) {
+    if (!bookmark.readerOpen && state.readerOpen === false && location.pathname.startsWith("/reader/feeds/")) history.replaceState(history.state, "", baseURL());
     restoreList(bookmark.list);
     if (bookmark.readerOpen) {
       $("reader-layer").showModal();
@@ -186,7 +198,8 @@ function persistSidebar() {
 }
 
 function syncShell() {
-  const continuity = ["article", "social", "notification"].includes(state.activeView);
+  const continuity = true;
+  document.body.dataset.view = state.activeView;
   document.body.classList.toggle("continuity", continuity);
   document.body.classList.toggle("source-index-open", continuity && state.sourceIndex);
   for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
@@ -693,6 +706,7 @@ function prepareArticleImages() {
 }
 
 function showLightboxImage(index) {
+  imageChrome.show();
   lightbox.index = (index + lightbox.images.length) % lightbox.images.length;
   lightbox.fallback = false;
   const item = lightbox.images[lightbox.index];
@@ -726,6 +740,7 @@ function restoreLightbox(index) {
   showLightboxImage(index);
   document.documentElement.classList.add("image-lightbox-open");
   $("image-lightbox").showModal();
+  imageChrome.reset();
   moveUndoToast();
 }
 
@@ -740,19 +755,20 @@ function openLightbox(image) {
 function restoreSocialLightbox(entry, index, trigger) {
   if ($("image-lightbox").open) return;
   const row = entryRow(entry.key);
-  lightbox.images = social.model(entry).images.map((item) => {
+  lightbox.images = entry.view === "picture" ? media.images(entry) : social.model(entry).images.map((item) => {
     const image = row?.querySelector('[data-social-image="' + item.index + '"] img') || document.createElement("img");
     image.alt = item.alt;
     image.dataset.readerFullSrc = item.src;
     return { image, src: item.src, caption: item.alt || "帖子图片，第 " + (item.index + 1) + " 张" };
   });
   if (!lightbox.images.length) return;
-  lightbox.trigger = trigger || row?.querySelector('[data-social-image="' + index + '"]') || row;
+  lightbox.trigger = trigger || row?.querySelector('[data-picture-image], [data-social-image="' + index + '"]') || row;
   markRead(entry);
   updateReadState();
   showLightboxImage(index);
   document.documentElement.classList.add("image-lightbox-open");
   $("image-lightbox").showModal();
+  imageChrome.reset();
   moveUndoToast();
 }
 
@@ -766,6 +782,7 @@ function openSocialLightbox(entry, index, trigger) {
 function disposeLightbox() {
   if (!$("image-lightbox").open) return;
   $("image-lightbox").close();
+  imageChrome.reset();
   document.documentElement.classList.remove("image-lightbox-open");
   $("lightbox-image").removeAttribute("src");
   if (lightbox.trigger?.isConnected) lightbox.trigger.focus({ preventScroll: true });
@@ -1052,6 +1069,7 @@ function renderTimeline() {
   renderSourceIndex();
   audio.renderFilters();
   const entries = filteredEntries();
+  media.reconcile(entries, state.activeView);
   const view = VIEWS.find((view) => view.id === state.activeView);
   const sources = sourcesForView();
   const source = sources.find((source) => source.id === state.activeSource);
@@ -1070,7 +1088,7 @@ function renderTimeline() {
   $("toggle-workflows").setAttribute("aria-expanded", String(state.sourceIndex || state.filtersOpen));
   $("toggle-workflows").setAttribute("aria-controls", document.body.classList.contains("continuity") ? "continuity-source-index" : "workflow-navigation");
   for (const button of document.querySelectorAll("[data-read-filter]")) button.setAttribute("aria-pressed", String((button.dataset.readFilter === "unread") === state.unreadOnly));
-  document.querySelector(".entry-filters").hidden = state.sourceIndex;
+  document.querySelector(".entry-filters").hidden = state.sourceIndex || state.activeView === "podcast";
   $("mark-workflow-read").hidden ||= state.sourceIndex;
   document.querySelector(".date-label").hidden = state.sourceIndex;
   const list = $("article-list");
@@ -1081,6 +1099,8 @@ function renderTimeline() {
   list.classList.toggle("legacy-list", !["article", "social", "podcast"].includes(state.activeView));
   list.classList.toggle("podcast-list", state.activeView === "podcast");
   list.classList.toggle("social-list", state.activeView === "social");
+  for (const view of ["picture", "video", "notification"]) list.classList.toggle(view + "-list", state.activeView === view);
+  $("continuity-source-back").lastChild.textContent = "返回" + view.title;
   scheduleSocialClamps();
   if (focusedKey) entryRow(focusedKey)?.focus({ preventScroll: true });
   $("timeline-scroll").scrollTop = scrollTop;
@@ -1164,6 +1184,11 @@ function updateReadState() {
 }
 
 function renderEntry(entry) {
+  if (entry.view === "picture" || entry.view === "video") {
+    const row = media[entry.view](entry);
+    updateEntryState(row, entry);
+    return row;
+  }
   if (entry.view === "social") {
     const row = social.render(entry);
     if (social.model(entry).fallback) row.dataset.socialFallback = "true";
@@ -1371,6 +1396,7 @@ function moveUndoToast() {
 let videoPlayer = null;
 
 function showArticle(entry) {
+  media.stop();
   const changed = state.activeArticle?.key !== entry.key;
   const contentChanged = changed || state.activeArticle?.html !== entry.html || state.activeArticle?.view !== entry.view
     || JSON.stringify(state.activeArticle?.video) !== JSON.stringify(entry.video);
@@ -1899,6 +1925,10 @@ $("article-list").addEventListener("click", (event) => {
   if (!row) return;
   const entry = state.entries.find((candidate) => candidate.key === row.dataset.entry);
   if (!entry) return;
+  if (entry.view === "video" && event.target.closest("a, .video-inline")) return;
+  if (entry.view === "picture" && event.target.closest("[data-picture-image]") && media.images(entry).length) {
+    return openSocialLightbox(entry, 0, event.target.closest("[data-picture-image]"));
+  }
   if (entry.view === "social") {
     if (event.target.closest("a[href]")) return;
     if (event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -1975,11 +2005,12 @@ $("image-lightbox").addEventListener("cancel", (event) => {
   closeLightbox();
 });
 $("image-lightbox").addEventListener("click", (event) => {
-  if (!event.target.closest("button, #lightbox-image, #lightbox-caption")) closeLightbox();
+  if (!event.target.closest("button, #lightbox-caption")) imageChrome.show();
 });
 $("lightbox-previous").addEventListener("click", () => showLightboxImage(lightbox.index - 1));
 $("lightbox-next").addEventListener("click", () => showLightboxImage(lightbox.index + 1));
 $("image-lightbox").addEventListener("keydown", (event) => {
+  imageChrome.show();
   if (event.key === "Tab") {
     const buttons = Array.from($("image-lightbox").querySelectorAll("button"))
       .filter((button) => !button.disabled && button.getClientRects().length);
@@ -2075,7 +2106,7 @@ new ResizeObserver(() => {
 }).observe($("read-undo-toast"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261208.153", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261208.160", { scope: "/reader" }).catch(() => {}));
 }
 
 initializeShell();
