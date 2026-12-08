@@ -6,6 +6,7 @@ Never point this harness at an existing installation's state directory.
 """
 
 import argparse
+import hashlib
 import os
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -74,7 +75,7 @@ def fixture_items(identifier, title, view, count, base, now):
             content += (f'<figure><img src="{base}/fixtures/mountain.jpg" alt="山脊摄影夹具">'
                         '<figcaption>本地摄影测试图。</figcaption></figure>')
         result.append(Item(
-            guid=f"{identifier}-fixture-{index}", title=item_title,
+            guid="urn:rss-pipeline:" + hashlib.sha256(f"{identifier}-fixture-{index}".encode()).hexdigest(), title=item_title,
             link=f"https://fixtures.example/{identifier}/article/{index}",
             published=now - timedelta(minutes=index * 30),
             content=content, summary=paragraph, source=title,
@@ -175,7 +176,7 @@ def build_fixture(state, port):
     # One new post follows an initialized source, so the real runner records all
     # three action outcomes and the summary artifact using the local AI stub.
     entries["articles-zh"][1].insert(0, Item(
-        guid="articles-zh-action-outcome-fixture", title="隔离运行记录：动作链合成验证",
+        guid="urn:rss-pipeline:" + hashlib.sha256(b"articles-zh-action-outcome-fixture").hexdigest(), title="隔离运行记录：动作链合成验证",
         link="https://fixtures.example/articles-zh/article/action-outcomes",
         published=now, content="<p>这是用于全文提取和动作记录的合成摘要…</p>",
         summary="合成摘要…", source="中文文章",

@@ -142,6 +142,7 @@ def walk(page, context, base, out, width, theme):
     popup.value.close()
     expect(page.locator("#reader-layer")).not_to_be_visible()
     expect(short).to_have_class(re.compile("unread"))
+    page.screenshot(path=str(out / f"short-{width}-{theme}.png"))
     short.focus()
     page.keyboard.press("Space")
     expect(page.locator("#reader-layer")).to_be_visible()
@@ -150,6 +151,7 @@ def walk(page, context, base, out, width, theme):
     expect(page.locator("#social-reading-meta .social-identity")).to_have_text("测试作者")
     expect(page.locator("#article-content")).to_contain_text("短帖正文，只出现一次。")
     expect(short).to_have_class(re.compile("read"))
+    page.screenshot(path=str(out / f"reader-short-{width}-{theme}.png"))
     close_reader(page)
     expect(short).to_be_focused()
     interleaved = row(page, "interleaved")
@@ -205,6 +207,11 @@ def walk(page, context, base, out, width, theme):
 
     gallery = row(page, "gallery")
     expect(gallery.locator(".social-media .social-image")).to_have_count(3)
+    for identity in ("two", "gallery"):
+        target = row(page, identity)
+        target.evaluate("e=>e.scrollIntoView({block:'start'})")
+        target.locator("img").evaluate_all("es=>Promise.all(es.map(e=>e.decode()))")
+        page.screenshot(path=str(out / f"grid-{identity}-{width}-{theme}.png"))
     thirteen = row(page, "thirteen", "community")
     expect(thirteen.locator(".social-media .social-image")).to_have_count(4)
     expect(thirteen.locator(".social-more-images")).to_have_text("+9")
@@ -286,6 +293,7 @@ def walk(page, context, base, out, width, theme):
     expect(page.locator(".social-entry.unread")).to_have_count(0)
     expect(page.locator(".social-entry")).to_have_count(TOTAL)
     expect(page.locator("#unread-summary")).to_have_text("0 篇未读")
+    page.screenshot(path=str(out / f"all-read-{width}-{theme}.png"))
     page.locator("#undo-read").click()
     assert page.locator(".social-entry.unread").count() > 0
     page.locator("#timeline-scroll").evaluate("e=>e.scrollTop=0")
@@ -301,6 +309,15 @@ def walk(page, context, base, out, width, theme):
     expect(page.locator("#refresh")).to_be_enabled()
     expect(page.locator(".social-entry")).to_have_count(TOTAL)
     expect(page.locator("#feed-status")).to_contain_text("已保留")
+    source(page, "空来源")
+    expect(page.locator("#empty-title")).to_have_text("这里还没有帖子")
+    expect(page.locator("#feed-status")).to_be_hidden()
+    source(page, "X 订阅")
+    expect(page.locator("#feed-status")).to_be_hidden()
+    source(page, "社区")
+    expect(page.locator(".social-entry")).to_have_count(6)
+    expect(page.locator("#feed-status")).to_contain_text("已保留")
+    source(page, "全部")
     context.unroute("**/feeds/community.xml", failed_feed)
     page.locator("#refresh").click()
     expect(page.locator("#refresh")).to_be_enabled()
@@ -319,8 +336,43 @@ def walk(page, context, base, out, width, theme):
     return {"shape_checks": True, "links_do_not_open_reader": True, "original_section_and_published_order": True,
             "clamps_6_3_2": True, "gallery_4_plus9_full13": True, "history_focus_scroll": True,
             "read_and_undo": True, "safe_html": True, "contrast_min": min(v["ratio"] for v in colors), "text_200_percent": True,
-            "partial_failure_retains_posts": True, "distinct_empty_states": True, "nested_quotes": True,
+            "partial_failure_retains_posts": True, "errors_scoped_to_subscription": True, "distinct_empty_states": True, "nested_quotes": True,
             "interleaved_sequence_and_total_media_budget": True}
+
+
+def settings_view_changes(page, base):
+    """A settings return can reclassify the same published body while it is open."""
+    mode = {"view": "social"}
+    page.route("**/reader/api/subscriptions", lambda route: route.fulfill(json={
+        "subscriptions": [{**s, "view": mode["view"]} if s["id"] == "x-subscriptions" else s
+                          for s in SUBSCRIPTIONS],
+    }))
+    page.goto(base + "/reader?view=social")
+    expect(page.locator("#refresh")).to_be_enabled()
+    choose_social(page)
+    row(page, "quote").locator(".social-byline").click()
+    expect(page.locator("#article-content .social-reader-quote")).to_have_count(2)
+    expect(page.locator("#article-content video")).to_have_count(0)
+    for view in ("article", "social"):
+        # Exercise T-68's bookmark restoration without writing configuration.
+        page.evaluate("document.querySelector('.rail-settings').click()")
+        expect(page.locator("#settings-root")).to_be_visible()
+        mode["view"] = view
+        page.get_by_role("link", name="返回阅读", exact=True).click()
+        expect(page.locator("#settings-root")).to_be_hidden()
+        expect(page.locator("#refresh")).to_be_enabled()
+        expect(page.locator("#reader-layer")).to_be_visible()
+        expect(page.locator("#article-content .social-reader-quote")).to_have_count(2 if view == "social" else 0)
+        expect(page.locator("#article-content video")).to_have_count(0 if view == "social" else 2)
+        if view == "social":
+            expect(page.locator("#social-reading-meta")).to_be_visible()
+        else:
+            expect(page.locator("#social-reading-meta")).to_be_hidden()
+        assert page.locator("#article-content .content-label").all_text_contents() == ["AI 摘要", "AI 翻译", "原文"]
+        expect(page.locator("#reader-dock, #previous-article, #next-article, #wake-tools")).to_have_count(0)
+    close_reader(page)
+    return {"same_body_reclassified_both_directions": True, "published_artifacts_preserved": True,
+            "corner_tools_preserved": True}
 
 
 def main():
@@ -354,6 +406,7 @@ def main():
                 page.on("pageerror", lambda e: errors.append(str(e)))
                 print(f"Testing {width}-{theme}", flush=True)
                 result[f"{width}-{theme}"] = walk(page, context, args.base_url, out, width, theme)
+                result[f"{width}-{theme}"]["settings_view_changes"] = settings_view_changes(page, args.base_url)
                 context.close()
         browser.close()
     assert not errors, errors

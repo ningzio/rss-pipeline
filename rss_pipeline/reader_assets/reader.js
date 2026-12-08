@@ -1187,7 +1187,7 @@ function moveUndoToast() {
 
 function showArticle(entry) {
   const changed = state.activeArticle?.key !== entry.key;
-  const contentChanged = changed || state.activeArticle?.html !== entry.html;
+  const contentChanged = changed || state.activeArticle?.html !== entry.html || state.activeArticle?.view !== entry.view;
   if (contentChanged) disposeLightbox();
   const restoreTop = changed ? Number(history.state?.readTop) || 0 : $("article-view").scrollTop;
   state.activeArticle = entry;
