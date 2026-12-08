@@ -10,6 +10,10 @@ from aiohttp.abc import AbstractResolver, ResolveResult
 from multidict import CIMultiDict
 from yarl import URL
 
+# Feed XML can include years of podcast show notes. Bound the decompressed
+# body while leaving room for large feeds; article fetches keep smaller limits.
+MAX_FEED_BYTES = 16 << 20
+
 
 @dataclass(frozen=True)
 class FetchResponse:

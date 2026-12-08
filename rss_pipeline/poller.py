@@ -10,7 +10,7 @@ from .ai import AIClients, ResolvedAI
 from .config import AIProvider, AIReference, FullTextMode, SourceConfig, WorkflowConfig
 from .full_text_detection import current_status, needs_check, sample_source
 from .items import Artifact, parse_source_feed
-from .network import Fetcher, FetchResponse
+from .network import MAX_FEED_BYTES, Fetcher, FetchResponse
 from .store import Pending, Store
 
 logger = logging.getLogger(__name__)
@@ -70,7 +70,7 @@ class Poller:
                             headers={} if due or audio_refresh else await asyncio.to_thread(
                                 self.store.validators, source.key
                             ),
-                            max_bytes=4 << 20,
+                            max_bytes=MAX_FEED_BYTES,
                         )
                         result["http_status"] = reply.status
                         if reply.status == 304:

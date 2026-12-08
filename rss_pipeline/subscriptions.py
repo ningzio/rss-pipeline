@@ -16,6 +16,7 @@ from .config_file import ConfigDocument, InvalidConfig, StaleConfig, dump_yaml
 from .config_secrets import redact_config
 from .items import parse_source_feed, plain_text
 from .migration import migrate_reader_subscriptions
+from .network import MAX_FEED_BYTES
 
 NO_STORE = {"Cache-Control": "no-store"}
 router = APIRouter()
@@ -290,7 +291,9 @@ async def inspect_feed(request: Request):
         values = InspectFeed.model_validate(request_json(await request_text(request)))
         source = SourceConfig(url=values.url)
         async with asyncio.timeout(35):
-            reply = await request.app.state.public_fetcher.get(str(source.url), max_bytes=4 << 20)
+            reply = await request.app.state.public_fetcher.get(
+                str(source.url), max_bytes=MAX_FEED_BYTES,
+            )
             if reply.status != 200:
                 raise ValueError("feed unavailable")
             parsed = await asyncio.to_thread(parse_source_feed, reply.body, source, reply.url)
