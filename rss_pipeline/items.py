@@ -11,7 +11,7 @@ from xml.etree import ElementTree as ET
 
 import feedparser
 import nh3
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .config import SourceConfig
 from .github_images import github_image_url
@@ -24,7 +24,7 @@ from .image_sources import (
 )
 from .publication import shift_publication
 from .rsshub_html import STRUCTURAL_CLASSES, normalize_rsshub_quotes
-from .video_embeds import extract_player_url, trusted_player_url
+from .video_embeds import Enclosure, VideoDescriptor, extract_enclosures, extract_video
 
 TAGS = {
     "a",
@@ -135,12 +135,26 @@ class Item(BaseModel):
     summary: str
     source: str
     artifacts: list[Artifact] = Field(default_factory=list)
-    embed_url: str | None = None
+    video: VideoDescriptor | None = None
+    enclosures: list[Enclosure] = Field(default_factory=list)
 
-    @field_validator("embed_url")
+    @model_validator(mode="before")
     @classmethod
-    def validate_embed_url(cls, value: str | None) -> str | None:
-        return trusted_player_url(value)
+    def recover_video(cls, value):
+        if isinstance(value, dict) and not value.get("video"):
+            enclosures = [Enclosure.model_validate(entry) for entry in value.get("enclosures", [])]
+            video = extract_video(
+                value.get("content", "") + value.get("summary", ""),
+                base=value.get("link", ""), link=value.get("link", ""),
+                player=value.get("embed_url"), enclosures=enclosures,
+            )
+            if video:
+                value = {**value, "video": video}
+        return value
+
+    @property
+    def embed_url(self) -> str | None:
+        return self.video.src if self.video and self.video.kind == "embed" else None
 
     @property
     def body(self) -> str:
@@ -299,11 +313,12 @@ def parse_source_feed(body: bytes, source: SourceConfig, url: str) -> ParsedFeed
             ),
             entry_summary,
         )
-        embed_url = extract_player_url(content) or extract_player_url(entry_summary)
-        # Media RSS preserves structured players when our output is subscribed
-        # to again. It receives the same narrow validation as source iframes.
-        if embed_url is None:
-            embed_url = trusted_player_url(entry.get("media_player", {}).get("url"))
+        enclosures = extract_enclosures(entry, link or url)
+        video = extract_video(
+            content + entry_summary, base=link or url, link=link,
+            player=entry.get("media_player", {}).get("url"), enclosures=enclosures,
+            poster=next((image.get("url") for image in entry.get("media_thumbnail", [])), None),
+        )
         # A correction must not create new GUIDs for entries without an ID/link.
         identity = entry.get("id") or link
         if not identity:
@@ -322,7 +337,8 @@ def parse_source_feed(body: bytes, source: SourceConfig, url: str) -> ParsedFeed
                 content=_with_image_enclosures(content, entry, link or url),
                 summary=summary,
                 source=source_name or "RSS",
-                embed_url=embed_url,
+                video=video,
+                enclosures=enclosures,
             )
         )
     return ParsedFeed(items, source_title)

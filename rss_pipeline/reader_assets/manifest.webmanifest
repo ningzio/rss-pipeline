@@ -11,7 +11,7 @@
   "theme_color": "#f5f1e8",
   "lang": "zh-CN",
   "icons": [
-    { "src": "/reader/assets/icon-180.png?v=20261208.3", "sizes": "180x180", "type": "image/png", "purpose": "any" },
-    { "src": "/reader/assets/icon.svg?v=20261208.3", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+    { "src": "/reader/assets/icon-180.png?v=20261208.4", "sizes": "180x180", "type": "image/png", "purpose": "any" },
+    { "src": "/reader/assets/icon.svg?v=20261208.4", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
   ]
 }

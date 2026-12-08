@@ -1,4 +1,18 @@
-@import url("fonts.css?v=20261208.3");
+@import url("fonts.css?v=20261208.4");
+
+.reader-video { margin-block: 24px; }
+.video-stage { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: var(--paper); }
+.prose .video-stage > iframe, .prose .video-stage > video, .video-cover { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; border: 0; }
+.prose .video-stage > iframe { display: block; }
+.video-stage > video { object-fit: contain; }
+.video-cover { display: grid; place-items: center; }
+.prose .reader-video .video-cover img { width: 100%; height: 100%; margin: 0; object-fit: contain; }
+.video-stage:fullscreen { aspect-ratio: auto; background: var(--paper); }
+.prose .video-status { margin: 8px 0 0; color: var(--muted); font: 13px/1.6 var(--ui); }
+.video-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font: 13px/1.6 var(--ui); }
+.video-controls button, .video-controls a { min-height: 44px; padding: 8px; color: var(--accent); }
+.video-controls button { border: 0; background: none; font: inherit; cursor: pointer; }
+.video-controls button:hover, .video-controls a:hover { color: var(--ink); text-decoration: underline; }
 
 :root {
   --page:#f5f1e8;
@@ -955,12 +969,6 @@ time,.count {
 .prose hr { height: 1px; margin: 1.75em 0; border: 0; background: var(--line); }
 .prose video, .prose iframe { max-width: 100%; }
 .prose iframe { display: none; }
-.prose figure.video-embed { margin: 0 0 1.8em; }
-.video-embed-stage { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: var(--side); }
-.prose .video-embed-cover { width: 100%; height: 100%; margin: 0; object-fit: contain; }
-.prose .video-embed iframe { display: block; position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
-.video-embed-controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--muted); font: .75rem/1.6 var(--ui); letter-spacing: 0; }
-.video-embed-controls button { flex-shrink: 0; }
 .site-footer { display: none; }
 
 /* The published artifact sequence remains authoritative; only its paper treatment changes. */

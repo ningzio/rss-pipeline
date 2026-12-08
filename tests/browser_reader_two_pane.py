@@ -661,6 +661,10 @@ def check_article_sharing(browser, base, artifacts):
         route, "javascript:alert(1)",
     ))
     share_page.reload()
+    # Reload returns before asynchronous feeds restore the current article.
+    # The previous-item shortcut needs that restored selection to exist.
+    expect(share_page.locator("#refresh")).to_be_enabled()
+    expect(share_page.locator("#reader-layer")).to_be_visible()
     share_page.keyboard.press("k")
     expect(share_page.locator("#share-article")).to_be_disabled()
     expect(share_page.locator("#original-link")).to_have_attribute("aria-disabled", "true")
@@ -783,14 +787,14 @@ def check_browser(base, artifacts):
                 # Actual PWA activation and shell resources use the new version.
                 pwa = page.evaluate("""async () => {
                     const registration = await navigator.serviceWorker.ready;
-                    const cache = await caches.open('rss-reader-shell-20261208.3');
+                    const cache = await caches.open('rss-reader-shell-20261208.4');
                     return {worker: registration.active.scriptURL,
                             keys: await caches.keys(),
                             urls: (await cache.keys()).map(request => request.url)};
                 }""")
-                assert pwa["worker"].endswith("/reader/sw.js?v=20261208.3"), pwa
-                assert pwa["keys"] == ["rss-reader-shell-20261208.3"], pwa
-                assert any("manifest.webmanifest?v=20261208.3" in url for url in pwa["urls"])
+                assert pwa["worker"].endswith("/reader/sw.js?v=20261208.4"), pwa
+                assert pwa["keys"] == ["rss-reader-shell-20261208.4"], pwa
+                assert any("manifest.webmanifest?v=20261208.4" in url for url in pwa["urls"])
                 results.append({"viewport": [width, height], "color_scheme": color_scheme,
                                 "console_errors": errors, "pwa": pwa, **result})
                 context.close()

@@ -106,7 +106,9 @@ Action 模块放在 `rss_pipeline/actions/`，导出一个声明名称、参数 
 
 GitHub 发布日志中的临时签名截图地址会恢复为对应的 `github.com/user-attachments/assets/<UUID>` 永久链接，避免缓存后因签名过期裂图。存量正文、HTML artifacts 及动作产物审计在启动时自动修复，先写权限 `0600` 的 `*.pre-github-images.bak`，重复启动不重写；代码示例和文本中的 URL 不改写。缺少历史 `source_key` 的 GitHub release / X 条目，只在原文仓库或用户与当前唯一配置的 release feed / RSSHub 用户源精确匹配时恢复输出来源标签，不改存储或执行动作。
 
-RSS/Atom 的图片 enclosure 会补入正文并与已有图片按 URL 去重；视频保留安全的地址、封面与尺寸，阅读站提供手动播放控件，禁用自动播放并使用 `preload=none`。历史已缓存条目若在旧版解析时丢失媒体，需要用上游同 GUID 样本定向补齐，普通重轮询不会覆盖已发布正文。阅读站对超过 80 字符的查询参数缩短 URL 显示文字，点击目标、链接复制地址与 RSS 正文仍保留完整 URL。
+RSS/Atom 的图片 enclosure 会补入正文并与已有图片按 URL 去重；音视频 enclosure 保留 URL、MIME 与字节长度，继续输出标准 enclosure。条目级 `video` 描述符统一为 `{kind: embed|file, provider, src, poster}`：YouTube 的 watch/youtu.be 地址与 B 站官方播放器经 `video_embeds.py` 的解析表归一化，MP4/WebM enclosure、正文视频直链（包括 video.twimg.com）走 file 通道。输出通过 Media RSS 的 player/content/thumbnail 传递，兼容旧 `embed_url`；所有正文 iframe 仍剥离，只有归一化的白名单播放器进入阅读层。
+
+文章、社媒和视频视图共用 `reader-video.js`，支持封面回退、重试、原文链接和全屏；原生视频只预载元数据，点击才播放。m3u8 不播放，保留封面和原文入口。视频订阅的无视频条目归入文章视图，视频列表只展示带描述符的条目。普通重轮询只补齐缺失的媒体元数据，不覆盖处理后正文、不重新发布、不重跑动作；旧正文含视频或旧 `embed_url` 的记录读取时即可恢复描述符。阅读站对超过 80 字符的查询参数缩短 URL 显示文字，点击目标、链接复制地址与 RSS 正文仍保留完整 URL。
 
 翻译动作配置示例（放在工作流的 `actions` 中，提供商及模型须已注册）：
 

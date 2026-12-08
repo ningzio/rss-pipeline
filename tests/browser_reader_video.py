@@ -1,10 +1,8 @@
-"""Video embeds in isolated staging, with optional real RSSHub weekly input.
+"""Unified player checks with isolated staging and optional public source snapshots.
 
-Run with Playwright's Python and --artifacts outside git. --live-feed accepts
-an externally downloaded /bilibili/weekly XML file; live players are never mocked.
-The default matrix uses synthetic HTML so failure/security tests are repeatable.
-Live acceptance checks the official player shell, per T-102's clarification:
-playback must be confirmed later on the user's network, outside datacenter bans.
+Run with --artifacts outside git and --clip pointing at a playable MP4/WebM.
+External player shells are mocked in the deterministic matrix. --live also
+captures real official player shells; upstream restrictions are recorded.
 """
 
 import argparse
@@ -12,20 +10,24 @@ import json
 import os
 import socket
 import subprocess
+import sys
 import tempfile
 import time
-from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
 from xml.etree import ElementTree as ET
 
+from playwright.sync_api import expect, sync_playwright
+
 ROOT = Path(__file__).resolve().parents[1]
-PLAYER = "https://player.bilibili.com/player.html?bvid=BV1xx411c7mD"
 MEDIA_NS = "http://search.yahoo.com/mrss/"
+PLAYER = "https://player.bilibili.com/player.html?bvid=BV1xx411c7mD"
+YOUTUBE = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+X_FILE = "https://video.twimg.com/ext_tw_video/fixture/pu/vid/1280x720/clip.mp4?tag=12"
 
 
-def serve(state, port, live_feed):
+def serve(args):
     import uvicorn
     from fastapi.responses import FileResponse
 
@@ -41,9 +43,10 @@ def serve(state, port, live_feed):
             return FetchResponse(304, {}, b"", url)
 
     catalog = [("video", "视频夹具", "video"), ("article", "文章夹具", "article"),
-               ("social", "社媒夹具", "social")]
-    if live_feed:
-        catalog.append(("weekly", "B站每周必看", "video"))
+               ("social", "X 社媒夹具", "social")]
+    for key, path in (("weekly", args.bilibili_feed), ("youtube", args.youtube_feed)):
+        if path:
+            catalog.append((key, key + " 公开源", "video"))
     settings = Config.model_validate({
         "workflows": [
             {"id": key, "title": title, "interval": "1d", "keep_latest": 100,
@@ -55,304 +58,276 @@ def serve(state, port, live_feed):
             for key, title, view in catalog
         ],
     })
+    state = args.state
+    state.mkdir(parents=True, exist_ok=True)
     config_path = state / "fixture.yaml"
     config_path.write_text(dump_yaml(settings.model_dump(mode="json")))
-    for key in ("RSS_PIPELINE_CONFIG", "RSS_PIPELINE_EDITABLE_CONFIG"):
-        os.environ[key] = str(config_path)
-    os.environ["RSS_PIPELINE_STATE_DIR"] = str(state)
-    os.environ["RSS_PIPELINE_ADMIN_TOKEN"] = "video-fixture-only"
+    os.environ.update({
+        "RSS_PIPELINE_CONFIG": str(config_path), "RSS_PIPELINE_EDITABLE_CONFIG": str(config_path),
+        "RSS_PIPELINE_STATE_DIR": str(state), "RSS_PIPELINE_ADMIN_TOKEN": "video-fixture-only",
+    })
+    base = f"http://127.0.0.1:{args.port}"
+    cover = f'<img src="{base}/fixtures/cover.jpg" alt="视频封面">'
+    cases = [
+        ("bilibili", "Bilibili 内嵌视频", f'<iframe src="{PLAYER}"></iframe>' + cover, "https://example.org/bili", None),
+        ("youtube", "YouTube 内嵌视频", cover + "<p>公开示例视频。</p>", YOUTUBE, None),
+        ("file", "直链 MP4 视频", cover + "<p>原生文件播放器。</p>", "https://example.org/file", base + "/fixtures/clip.mp4"),
+        ("x", "[测试作者] X 视频帖子", f'<p>带有直链视频的 X 帖子。</p><video poster="{base}/fixtures/cover.jpg"><source src="{X_FILE}"></video>', "https://x.com/fixture/status/123", None),
+        ("empty", "无视频公告", cover + "<p>源属于视频，条目没有视频。</p>", "https://example.org/notice", None),
+        ("hls", "不支持 HLS", f'<video poster="{base}/fixtures/cover.jpg" src="https://video.twimg.com/clip.m3u8"></video>', "https://example.org/hls", None),
+        ("unsafe", "第三方 iframe", cover + '<iframe src="https://evil.example.org/player"></iframe><script>window.badFeed=true</script>', "https://example.org/unsafe", None),
+        ("broken", "加载失败视频", cover, "https://example.org/broken", base + "/fixtures/broken.mp4"),
+    ]
     database = Database(state / "_pipeline.sqlite3")
-    base = f"http://127.0.0.1:{port}"
-    cover = f'<img src="{base}/fixtures/cover.jpg" alt="测试封面">'
-    markup = (f'<iframe src="{PLAYER}" onload="window.badFeed=true"></iframe>'
-              '<iframe src="https://evil.example.org/attack"></iframe>'
-              '<script>window.badFeed=true</script>' + cover + '<p>完整的视频介绍。</p>')
-    for workflow, (_, title, _) in zip(settings.workflows, catalog, strict=True):
-        if workflow.id == "weekly":
-            body = live_feed.read_bytes()
+    for workflow in settings.workflows:
+        if workflow.id in {"weekly", "youtube"}:
+            path = args.bilibili_feed if workflow.id == "weekly" else args.youtube_feed
+            body = path.read_bytes()
         else:
             root = ET.Element("rss", version="2.0")
             channel = ET.SubElement(root, "channel")
-            ET.SubElement(channel, "title").text = title
-            for key, name, html in (
-                ("embed", "内嵌视频夹具", markup),
-                ("cover", "无内嵌视频夹具", cover + "<p>仅封面和原文。</p>"),
-                ("unsafe", "不可信 iframe 夹具", cover + '<iframe src="https://evil.example.org"></iframe>'),
-                ("only", "仅播放器夹具", f'<iframe src="{PLAYER}"></iframe>'),
-            ):
+            ET.SubElement(channel, "title").text = workflow.title
+            for key, title, markup, link, enclosure in cases:
                 node = ET.SubElement(channel, "item")
-                for tag, value in (("guid", key), ("title", name), ("description", html),
-                                   ("link", f"https://fixtures.example.org/{key}")):
+                for tag, value in (("guid", key), ("title", title), ("description", markup), ("link", link)):
                     ET.SubElement(node, tag).text = value
+                if enclosure:
+                    ET.SubElement(node, "enclosure", url=enclosure, type="video/mp4", length=str(args.clip.stat().st_size))
             body = ET.tostring(root)
-        items = parse_feed(body, workflow.sources[0], str(workflow.sources[0].url))
-        Store(database, workflow.id).ingest(
-            workflow.sources[0].key, items, {}, [], feed_title=title,
-        )
+        source = workflow.sources[0]
+        Store(database, workflow.id).ingest(source.key, parse_feed(body, source, str(source.url)), {}, [], feed_title=workflow.title)
     app = create_app(settings, state, fetcher=FixtureFetcher())
 
     @app.get("/fixtures/cover.jpg")
-    async def image():
+    async def cover_image():
         return FileResponse(ROOT / "tests/fixtures/reader-mountain.jpg")
 
-    uvicorn.run(app, host="127.0.0.1", port=port, proxy_headers=True, log_level="warning")
+    @app.get("/fixtures/clip.mp4")
+    async def video():
+        return FileResponse(args.clip, media_type="video/mp4")
+
+    @app.get("/fixtures/broken.mp4")
+    async def broken_video():
+        return FileResponse(ROOT / "tests/fixtures/reader-mountain.jpg", media_type="video/mp4")
+
+    uvicorn.run(app, host="127.0.0.1", port=args.port, proxy_headers=True, log_level="warning")
 
 
-def nav(page, name):
-    selector = "#view-bottom" if page.viewport_size["width"] < 768 else "#view-rail"
-    page.locator(selector + f' [data-view="{name}"]').click()
+def load(page, base):
+    page.goto(base + "/reader")
+    expect(page.locator("#refresh")).to_be_enabled()
+    expect(page.locator(".entry")).not_to_have_count(0)
 
 
-def open_entry(page, name):
-    from playwright.sync_api import expect
+def select_view(page, name):
+    nav = "#view-rail" if page.viewport_size["width"] >= 768 else "#view-bottom"
+    page.locator(nav + f' [data-view="{name}"]').click()
 
-    row = page.locator(".entry").filter(has=page.get_by_text(name, exact=True))
-    # A social card's central image opens the gallery; use its byline to open
-    # the reading layer and assert its identity instead of inspecting stale DOM.
-    if row.locator(".social-byline").count():
-        row.locator(".social-byline").click()
-    else:
-        row.click()
+
+def open_item(page, base, feed, title):
+    with urlopen(base + f"/feeds/{feed}.xml") as response:
+        root = ET.fromstring(response.read())
+    node = next(item for item in root.findall("channel/item") if title in item.findtext("title"))
+    guid = node.findtext("guid").rsplit(":", 1)[1]
+    page.goto(base + f"/reader/feeds/{feed}/entries/{guid[:12]}", wait_until="domcontentloaded")
     expect(page.locator("#reader-layer")).to_be_visible()
-    expect(page.locator("#image-lightbox")).not_to_be_visible()
-    expect(page.locator("#article-title")).to_have_text(name)
-    expect(page.locator("#reader-loading")).to_be_hidden()
-
-
-def close_entry(page):
-    page.locator("#article-title").focus()
-    page.keyboard.press("Escape")
-    from playwright.sync_api import expect
-    expect(page.locator("#reader-layer")).not_to_be_visible()
-    expect(page.locator("#article-content iframe")).to_have_count(0)
+    expect(page.locator("#refresh")).to_be_enabled()
 
 
 def geometry(page):
-    frame = page.locator(".video-embed iframe")
-    box = frame.bounding_box()
-    assert abs(box["width"] / box["height"] - 16 / 9) < .01, box
+    stage = page.locator(".video-stage")
+    box = stage.bounding_box()
+    assert abs(box["width"] / box["height"] - 16 / 9) < .02, box
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    assert page.locator("#article-content").evaluate("e => e.scrollWidth <= e.clientWidth + 1")
-    assert frame.get_attribute("sandbox") == "allow-scripts allow-same-origin allow-presentation"
-    assert frame.get_attribute("referrerpolicy") == "no-referrer"
-    assert frame.get_attribute("allow") == "fullscreen; picture-in-picture; encrypted-media"
-    assert "autoplay=0" in frame.get_attribute("src")
-    assert frame.get_attribute("srcdoc") is None
-    return box
+    assert page.locator("#article-view").evaluate("node => node.scrollWidth <= node.clientWidth + 1")
+    return {"width": box["width"], "height": box["height"]}
 
 
-def synthetic(browser, base, out, width, height, theme):
-    from browser_reader_views import source
-    from playwright.sync_api import expect
+def playback(page):
+    video = page.locator(".reader-video video")
+    expect(video).to_have_count(1)
+    page.wait_for_function("() => document.querySelector('.reader-video video').readyState >= 2")
+    video.evaluate("node => node.play()")
+    page.wait_for_function("() => document.querySelector('.reader-video video').currentTime > .15")
+    assert video.evaluate("node => node.controls && node.playsInline && !node.paused && !node.error")
+    return video.evaluate("node => ({time: node.currentTime, duration: node.duration, width: node.videoWidth, height: node.videoHeight})")
 
-    context = browser.new_context(viewport={"width": width, "height": height},
-                                  color_scheme=theme, has_touch=width < 768,
-                                  service_workers="block")
-    context.route("https://player.bilibili.com/**", lambda route: route.fulfill(
-        content_type="text/html", body='<body><button>播放夹具视频</button></body>',
-    ))
+
+def security(page, base):
+    return page.evaluate("""async base => {
+      const {readVideoDescriptor} = await import('/reader/assets/reader-video.js?v=20261208.4');
+      const cases = ['https://www.youtube.com.evil.example/embed/aqz-KE-bpKQ',
+        'https://www.youtube.com:443/embed/aqz-KE-bpKQ',
+        'https://www.youtube.com/redirect/aqz-KE-bpKQ',
+        'https://www.youtube.com/embed/aqz-KE-bpKQ?autoplay=1',
+        'https://player.bilibili.com/player.html?aid=1&aid=2',
+        'https://player.bilibili.com/player.html?aid=1&redirect=bad'];
+      for (const url of cases) {
+        const item = new DOMParser().parseFromString(`<item xmlns:m="http://search.yahoo.com/mrss/"><m:player/></item>`, 'application/xml').documentElement;
+        item.firstElementChild.setAttribute('url', url);
+        if (readVideoDescriptor(item, base)) throw Error('unsafe player: ' + url);
+      }
+      return {rejected: cases.length};
+    }""", base)
+
+
+def matrix(browser, base, out, clip, width, theme):
+    errors = []
+    context = browser.new_context(viewport={"width": width, "height": 1000 if width > 500 else 844}, color_scheme=theme, has_touch=width < 500)
+    context.route("https://player.bilibili.com/**", lambda route: route.fulfill(content_type="text/html", body="<html><body style='margin:0;background:#292c25;color:#e2dece;display:grid;place-items:center;height:100vh'>Bilibili · 合成播放器外壳</body></html>"))
+    context.route("https://www.youtube.com/embed/**", lambda route: route.fulfill(content_type="text/html", body="<html><body style='margin:0;background:#292c25;color:#e2dece;display:grid;place-items:center;height:100vh'>YouTube · 合成播放器外壳</body></html>"))
+    context.route("https://video.twimg.com/**", lambda route: route.fulfill(content_type="video/mp4", body=clip.read_bytes()))
     page = context.new_page()
-    errors, unsafe = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.on("request", lambda request: unsafe.append(request.url)
-            if "evil.example.org" in request.url else None)
-    page.goto(base + "/reader")
-    expect(page.locator(".entry")).to_have_count(4)
-    nav(page, "video")
-    source(page, "视频夹具")
-    expect(page.locator("#article-list iframe")).to_have_count(0)
-    expect(page.locator("#article-list .entry-thumbnail")).to_have_count(3)
-    open_entry(page, "内嵌视频夹具")
-    with urlopen(base + "/feeds/video.xml") as response:
-        output = next(node for node in ET.fromstring(response.read()).findall("channel/item")
-                      if node.findtext("link") == "https://fixtures.example.org/embed")
-    assert output.find(f"{{{MEDIA_NS}}}player") is not None
-    publication = parsedate_to_datetime(output.findtext("pubDate"))
-    expect(page.locator("#article-date")).to_have_attribute(
-        "datetime", publication.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
-    )
-    expect(page.frame_locator(".video-embed iframe").get_by_role("button")).to_be_visible()
-    geometry(page)
-    page.screenshot(path=str(out / f"{width}-{theme}-fixture-player.png"))
-    assert not page.evaluate("window.badFeed || false")
-    page.get_by_role("button", name="显示封面", exact=True).click()
-    expect(page.locator(".video-embed iframe")).to_have_count(0)
-    expect(page.locator(".video-embed-cover")).to_be_visible()
-    expect(page.locator("#original-link")).to_have_attribute("href", "https://fixtures.example.org/embed")
-    page.get_by_role("button", name="重新加载播放器").click()
-    expect(page.locator(".video-embed iframe")).to_be_visible()
-    close_entry(page)
-    open_entry(page, "无内嵌视频夹具")
-    expect(page.locator("#article-content iframe")).to_have_count(0)
-    expect(page.locator("#article-content img")).to_be_visible()
-    expect(page.locator("#original-link")).to_have_attribute("href", "https://fixtures.example.org/cover")
-    page.screenshot(path=str(out / f"{width}-{theme}-no-embed.png"))
-    close_entry(page)
-    open_entry(page, "不可信 iframe 夹具")
-    expect(page.locator("#article-content iframe")).to_have_count(0)
-    close_entry(page)
-    open_entry(page, "仅播放器夹具")
-    expect(page.locator(".video-embed iframe")).to_be_visible()
-    expect(page.locator("#article-body-empty")).to_be_hidden()
-    close_entry(page)
-    for view in ("article", "social"):
-        nav(page, view)
-        open_entry(page, "内嵌视频夹具")
-        expect(page.locator("#article-content iframe, #article-content script")).to_have_count(0)
-        expect(page.locator("#article-content")).to_contain_text("完整的视频介绍。")
-        page.screenshot(path=str(out / f"{width}-{theme}-{view}-sanitized.png"))
-        close_entry(page)
-    nav(page, "video")
-    source(page, "视频夹具")
-    # A hung frame has no load event: advance only the timeout after starting it.
-    context.unroute("https://player.bilibili.com/**")
-    pending = []
-    context.route("https://player.bilibili.com/**", lambda route: pending.append(route))
+    label = f"{width}-{theme}"
+    load(page, base)
+    select_view(page, "video")
+    assert page.locator(".entry").evaluate_all("nodes => nodes.filter(node => JSON.parse(node.dataset.entry)[0] === 'video').length") == 5
+    titles = page.locator(".entry").all_text_contents()
+    assert not any(any(text in title for text in ("无视频公告", "不支持 HLS", "第三方 iframe")) for title in titles)
+    assert page.locator(".entry iframe, .entry video").count() == 0
+    result = {"video_view_pure": True, "security": security(page, base)}
+    page.screenshot(path=str(out / f"{label}-video-view.png"))
+    for provider in ("bilibili", "youtube"):
+        open_item(page, base, "video", "Bilibili" if provider == "bilibili" else "YouTube")
+        frame = page.locator(".reader-video iframe")
+        expect(frame).to_have_count(1)
+        expect(frame).to_be_visible()
+        expect(page.locator(".reader-video")).to_have_attribute("data-provider", provider)
+        expect(frame).to_have_attribute("sandbox", "allow-scripts allow-same-origin allow-presentation")
+        expect(frame).to_have_attribute("referrerpolicy", "strict-origin-when-cross-origin")
+        assert "fullscreen" in frame.get_attribute("allow")
+        expect(page.locator(".video-cover")).to_be_hidden()
+        result[provider] = geometry(page)
+        page.screenshot(path=str(out / f"{label}-{provider}.png"))
+        page.get_by_role("button", name="显示封面", exact=True).click()
+        expect(frame).to_have_count(0)
+        expect(page.locator(".video-cover img")).to_be_visible()
+        page.get_by_role("button", name="重新加载播放器").click()
+        expect(frame).to_have_count(1)
+    for feed, title in (("video", "直链 MP4"), ("social", "X 视频帖子"), ("article", "YouTube")):
+        open_item(page, base, feed, title)
+        expect(page.locator(".reader-video")).to_have_count(1)
+        if feed == "article":
+            expect(page.locator(".reader-video iframe")).to_have_count(1)
+            result["article_embed"] = True
+        else:
+            result[feed + "_playback"] = playback(page)
+            result[feed + "_geometry"] = geometry(page)
+            fullscreen = page.get_by_role("button", name="全屏播放")
+            if fullscreen.is_visible():
+                fullscreen.click()
+                page.wait_for_function("() => document.fullscreenElement !== null")
+                page.evaluate("document.exitFullscreen()")
+                page.wait_for_function("() => document.fullscreenElement === null")
+                result[feed + "_fullscreen"] = True
+        page.screenshot(path=str(out / f"{label}-{feed}.png"))
+    open_item(page, base, "video", "加载失败")
+    expect(page.locator(".reader-video video")).to_have_count(0)
+    expect(page.locator(".video-status")).to_contain_text("失败")
+    expect(page.locator(".video-cover img")).to_be_visible()
+    page.screenshot(path=str(out / f"{label}-failed.png"))
     page.clock.install()
-    open_entry(page, "内嵌视频夹具")
-    expect(page.get_by_role("status").filter(has_text="播放器加载中…")).to_be_visible()
+    pending = []
+    context.route("https://www.youtube.com/embed/**", lambda route: pending.append(route))
+    open_item(page, base, "video", "YouTube")
+    expect(page.locator(".video-status")).to_contain_text("正在加载")
     page.clock.fast_forward(15001)
-    expect(page.locator(".video-embed iframe")).to_have_count(0)
-    expect(page.locator(".video-embed-cover")).to_be_visible()
-    expect(page.locator(".video-embed-controls")).to_contain_text("播放器加载超时")
-    page.screenshot(path=str(out / f"{width}-{theme}-timeout-cover.png"))
-    close_entry(page)
+    expect(page.locator(".reader-video iframe")).to_have_count(0)
+    expect(page.locator(".video-status")).to_contain_text("超时")
+    expect(page.locator(".video-cover img")).to_be_visible()
+    page.screenshot(path=str(out / f"{label}-timeout.png"))
     for route in pending:
         route.abort()
-    context.unroute("https://player.bilibili.com/**")
-    # Chromium deliberately fires load for opaque iframe network failures.
-    # The persistent cover control must still recover this case.
-    context.route("https://player.bilibili.com/**", lambda route: route.abort())
-    open_entry(page, "内嵌视频夹具")
-    page.get_by_role("button", name="显示封面", exact=True).click()
-    expect(page.locator(".video-embed-cover")).to_be_visible()
-    expect(page.locator("#article-content iframe")).to_have_count(0)
-    close_entry(page)
-    # Exercise the browser boundary too, bypassing the server's validation.
-    with urlopen(base + "/feeds/video.xml") as response:
-        body = response.read()
-    for url in ("https://player.bilibili.com.evil.example.org/player.html?aid=1",
-                "https://user@player.bilibili.com/player.html?aid=1", "javascript:alert(1)"):
-        root = ET.fromstring(body)
-        for node in root.findall(f".//{{{MEDIA_NS}}}player"):
-            node.set("url", url)
-        # Also assert feed-supplied HTML iframes stay dropped at the client.
-        for node in root.findall(".//{http://purl.org/rss/1.0/modules/content/}encoded"):
-            node.text = (node.text or "") + '<iframe src="https://evil.example.org"></iframe>'
-        context.route("**/feeds/video.xml", lambda route, request, xml=ET.tostring(root): route.fulfill(
-            content_type="application/rss+xml", body=xml,
-        ))
-        page.reload()
-        open_entry(page, "内嵌视频夹具")
-        expect(page.locator("#article-content iframe")).to_have_count(0)
-        close_entry(page)
-        context.unroute("**/feeds/video.xml")
+    context.unroute("https://www.youtube.com/embed/**")
+    page.clock.resume()
+    result["timeout_cover"] = True
+    open_item(page, base, "social", "X 视频帖子")
+    playback(page)
+    page.evaluate("window.detachedVideo = document.querySelector('.reader-video video')")
+    page.locator("#back-to-list" if width < 768 else "#close-reader").click()
+    expect(page.locator("#reader-layer")).not_to_be_visible()
+    assert page.evaluate("window.detachedVideo.paused && !window.detachedVideo.hasAttribute('src')")
+    expect(page.locator(".reader-video iframe, .reader-video video")).to_have_count(0)
+    result["close_stops_playback"] = True
+    for title in ("无视频公告", "不支持 HLS", "第三方 iframe"):
+        open_item(page, base, "video", title)
+        expect(page.locator(".reader-video, #article-content iframe, #article-content video")).to_have_count(0)
+        expect(page.locator("#original-link")).to_have_attribute("href", "https://example.org/" + {"无视频公告": "notice", "不支持 HLS": "hls", "第三方 iframe": "unsafe"}[title])
+        assert not page.evaluate("Boolean(window.badFeed)")
+        page.screenshot(path=str(out / f"{label}-fallback-{title}.png"))
+    load(page, base)
+    assert any("无视频公告" in title for title in page.locator(".entry").all_text_contents())
+    result["nonvideo_visible_in_article"] = True
+    if width < 768:
+        page.locator("#toggle-workflows").click()
+    page.locator(".source-row").filter(has=page.get_by_text("视频夹具", exact=True)).click()
+    expect(page.locator(".entry")).to_have_count(3)
+    page.locator("#refresh").click()
+    expect(page.locator("#refresh")).to_be_enabled()
+    expect(page.locator(".entry")).to_have_count(3)
+    expect(page.locator(("#view-bottom" if width < 768 else "#view-rail") + " .active")).to_have_attribute("data-view", "article")
+    result["nonvideo_source_stays_in_article_after_refresh"] = True
     assert not errors, errors
-    assert not unsafe, unsafe
+    result["javascript_errors"] = errors
     context.close()
-    return {"javascript_errors": errors, "unsafe_requests": unsafe,
-            "player_and_publication_date": True,
-            "player_geometry_and_sandbox": True, "fallbacks_and_cleanup": True,
-            "article_social_sanitizing": True, "client_allowlist": True}
+    return result
 
 
-def live_shell(browser, base, out, width, height, theme):
-    from playwright.sync_api import expect
-
-    context = browser.new_context(viewport={"width": width, "height": height},
-                                  color_scheme=theme, has_touch=width < 768,
-                                  is_mobile=width < 768, service_workers="block")
+def live(browser, base, out, width, feed):
+    context = browser.new_context(viewport={"width": width, "height": 1000 if width > 500 else 844}, has_touch=width < 500)
     page = context.new_page()
-    page_errors = []
-    provider_statuses = []
-    page.on("pageerror", lambda error: page_errors.append(str(error)))
-    page.on("response", lambda response: provider_statuses.append(response.status)
-            if response.url.startswith("https://api.bilibili.com/x/web-interface/wbi/view/detail?")
-            else None)
-    # Playwright's pageerror includes every child frame and opaque rejections
-    # sometimes have no stack. Record top-window errors directly so failures
-    # in the real third-party player are reported without misattributing them.
-    page.add_init_script("""if (window === window.top) {
-      window.videoTestAppErrors = [];
-      addEventListener('error', e => window.videoTestAppErrors.push(e.message));
-      addEventListener('unhandledrejection', e => window.videoTestAppErrors.push(String(e.reason)));
-    }""")
-    with urlopen(base + "/feeds/weekly.xml") as response:
-        items = ET.fromstring(response.read()).findall("channel/item")
-    assert items and all(item.find(f"{{{MEDIA_NS}}}player") is not None for item in items)
-    item = items[0]
-    guid = item.findtext("guid").rsplit(":", 1)[-1][:12]
-    page.goto(base + "/reader/feeds/weekly/entries/" + guid, wait_until="domcontentloaded")
-    frame_node = page.locator(".video-embed iframe")
-    expect(frame_node).to_be_visible(timeout=30000)
-    geometry(page)
-    frame = frame_node.element_handle().content_frame()
-    frame.wait_for_selector("#shinonome video", state="attached", timeout=30000)
-    frame.wait_for_function("Boolean(window.player)", timeout=30000)
-    # Let metadata settle for the evidence, without requesting playback or
-    # treating decoded frames from Bilibili's error.mp4 as the actual video.
-    frame.locator("video").evaluate("""v => new Promise(resolve => {
-      if (v.readyState >= 1) { resolve(); return; }
-      v.addEventListener('loadedmetadata', () => resolve(), {once: true});
-      v.addEventListener('error', () => resolve(), {once: true});
-      setTimeout(resolve, 5000);
-    })""")
-    metrics = frame.locator("video").evaluate("""v => ({
-      readyState: v.readyState, width: v.videoWidth, height: v.videoHeight,
-      duration: Number.isFinite(v.duration) ? v.duration : null,
-      providerErrorClip: /\\/error\\.mp4(?:[?#]|$)/u.test(v.currentSrc)
-    })""")
-    frame.locator("video").evaluate("v => v.pause()")
-    page.evaluate("document.fonts.ready")
-    page.screenshot(path=str(out / f"{width}-{theme}-live-shell.png"))
-    page.locator(".video-embed-stage").screenshot(path=str(out / f"{width}-{theme}-live-frame.png"))
-    app_errors = page.evaluate("window.videoTestAppErrors")
-    assert not app_errors, app_errors
-    src = frame_node.get_attribute("src")
-    page.get_by_role("button", name="显示封面", exact=True).click()
-    expect(page.locator(".video-embed-cover")).to_be_visible()
-    page.wait_for_function("""() => {
-      const img = document.querySelector('.video-embed-cover');
-      return img.complete && img.naturalWidth > 0;
-    }""")
-    page.screenshot(path=str(out / f"{width}-{theme}-live-cover.png"))
+    responses = []
+    page.on("response", lambda response: responses.append({"url": response.url, "status": response.status}) if response.request.resource_type == "document" else None)
+    load(page, base)
+    select_view(page, "video")
+    rows = page.locator(".entry").all()
+    target = next(node for node in rows if json.loads(node.get_attribute("data-entry"))[0] == feed)
+    target.click()
+    expect(page.locator(".reader-video iframe")).to_have_count(1)
+    expect(page.locator(".reader-video iframe")).to_be_visible()
+    page.wait_for_timeout(6000)
+    result = {"src": page.locator(".reader-video iframe").get_attribute("src"), "documents": responses,
+              "frame_urls": [frame.url for frame in page.frames], "geometry": geometry(page)}
+    frame = page.locator(".reader-video iframe").element_handle().content_frame()
+    result["shell"] = frame.evaluate("({title: document.title, videos: document.querySelectorAll('video').length})")
+    if feed == "youtube":
+        button = frame.locator(".ytp-large-play-button")
+        if button.is_visible():
+            button.click()
+            page.wait_for_timeout(5000)
+        result["playback"] = frame.locator("video").evaluate_all("nodes => nodes.map(node => ({time:node.currentTime, paused:node.paused, readyState:node.readyState, width:node.videoWidth, error:node.error?.code || null}))")
+    page.screenshot(path=str(out / f"{width}-live-{feed}.png"))
     context.close()
-    return {"title": item.findtext("title"), "player_url": src, "video": metrics,
-            "source_items_with_player": len(items), "official_shell_initialized": True,
-            "playback_verified": False,
-            "playback_note": "Deferred to the user's network/device per T-102 clarification; "
-                             "the provider error clip is never counted as successful playback.",
-            "provider_detail_http_statuses": provider_statuses,
-            "app_errors": app_errors, "third_party_player_errors": page_errors}
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifacts", type=Path)
-    parser.add_argument("--live-feed", type=Path)
-    parser.add_argument("--serve-state", type=Path)
+    parser.add_argument("--clip", type=Path, required=True)
+    parser.add_argument("--bilibili-feed", type=Path)
+    parser.add_argument("--youtube-feed", type=Path)
+    parser.add_argument("--live", action="store_true")
+    parser.add_argument("--serve", action="store_true")
+    parser.add_argument("--state", type=Path)
     parser.add_argument("--port", type=int)
     args = parser.parse_args()
-    if args.serve_state:
-        serve(args.serve_state, args.port, args.live_feed)
-        return
-    from playwright.sync_api import sync_playwright
-
+    if args.serve:
+        return serve(args)
     out = args.artifacts.resolve()
-    assert not out.is_relative_to(ROOT), "Evidence must stay outside the repository"
     out.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="reader-video-") as temporary:
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 0))
-            port = probe.getsockname()[1]
-        base = f"http://127.0.0.1:{port}"
-        command = [str(ROOT / ".venv/bin/python"), str(Path(__file__).resolve()),
-                   "--serve-state", temporary, "--port", str(port)]
-        if args.live_feed:
-            command.extend(["--live-feed", str(args.live_feed.resolve())])
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    base = f"http://127.0.0.1:{port}"
+    with tempfile.TemporaryDirectory(prefix="rss-video-") as state:
         with (out / "staging.log").open("w") as log:
-            server = subprocess.Popen(command, cwd=ROOT, env={**os.environ, "PYTHONPATH": str(ROOT)},
-                                      stdout=log, stderr=log)
+            command = [sys.executable, __file__, "--serve", "--state", state, "--port", str(port), "--clip", str(args.clip.resolve())]
+            for flag, value in (("--bilibili-feed", args.bilibili_feed), ("--youtube-feed", args.youtube_feed)):
+                if value:
+                    command.extend([flag, str(value.resolve())])
+            server = subprocess.Popen(command, cwd=ROOT, env={**os.environ, "PYTHONPATH": str(ROOT)}, stdout=log, stderr=log)
             try:
                 for _ in range(100):
                     try:
@@ -361,19 +336,20 @@ def main():
                     except (URLError, TimeoutError):
                         time.sleep(.1)
                 else:
-                    raise RuntimeError("Staging fixture did not start")
-                with sync_playwright() as p:
-                    browser = p.chromium.launch()
-                    result = {"chromium": browser.version, "matrix": {}, "live_shell": {}}
-                    for width, height in ((1440, 1000), (390, 844)):
+                    raise RuntimeError("staging did not start")
+                result = {"fixtures": "isolated config/SQLite; public clip bytes substituted at synthetic X CDN URL; embed shells mocked only in matrix", "matrix": {}, "live": {}}
+                with sync_playwright() as driver:
+                    browser = driver.chromium.launch()
+                    result["chromium"] = browser.version
+                    for width in (1440, 390):
                         for theme in ("light", "dark"):
-                            label = f"{width}-{theme}"
-                            print("Testing " + label, flush=True)
-                            result["matrix"][label] = synthetic(browser, base, out, width, height, theme)
-                            if args.live_feed:
-                                result["live_shell"][label] = live_shell(browser, base, out, width, height, theme)
+                            print(f"Checking {width}-{theme}", flush=True)
+                            result["matrix"][f"{width}-{theme}"] = matrix(browser, base, out, args.clip, width, theme)
+                        if args.live:
+                            for feed in ("weekly" if args.bilibili_feed else "video", "youtube" if args.youtube_feed else "video"):
+                                result["live"][f"{width}-{feed}"] = live(browser, base, out, width, feed)
                     browser.close()
-                (out / "results.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))
+                (out / "video-results.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))
                 print(json.dumps(result, ensure_ascii=False, indent=2))
             finally:
                 server.terminate()
