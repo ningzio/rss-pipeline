@@ -1,7 +1,7 @@
-import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261208.4";
-import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261208.4";
-import { createSocialRenderer } from "./reader-social.js?v=20261208.4";
-import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261208.4";
+import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261208.5";
+import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261208.5";
+import { createSocialRenderer } from "./reader-social.js?v=20261208.5";
+import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261208.5";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
@@ -104,9 +104,9 @@ async function openSettings(path = "/reader/settings", fromHistory = false) {
     if (!settingsUI) {
       const style = document.createElement("link");
       style.rel = "stylesheet";
-      style.href = "/reader/assets/settings.css?v=20261208.4";
+      style.href = "/reader/assets/settings.css?v=20261208.5";
       document.head.append(style);
-      const { mountSettings } = await import("./settings.js?v=20261208.4");
+      const { mountSettings } = await import("./settings.js?v=20261208.5");
       settingsUI = await mountSettings($("settings-root"), {
         onReturn: () => {
           settingsReturnAuthorized = true;
@@ -460,6 +460,11 @@ function firstChildText(element, names) {
   return "";
 }
 
+function sourceImageURL(feed, sourceId) {
+  const value = feed.source_images?.[sourceId];
+  return typeof value === "string" ? safeWebURL(value) : "";
+}
+
 function parseFeed(xmlText, feed) {
   const xml = new DOMParser().parseFromString(xmlText, "application/xml");
   if (xml.querySelector("parsererror")) throw new Error("订阅格式无法解析");
@@ -469,6 +474,7 @@ function parseFeed(xmlText, feed) {
     .filter((node) => node.localName.toLowerCase() === "item")
     .map((item) => {
       const sourceNode = directChild(item, "source");
+      const feedSourceId = sourceNode?.getAttribute("id") || "";
       const sourceURL = safeWebURL(sourceNode?.getAttribute("url"))
         || safeWebURL(childText(channel, "link")) || window.location.href;
       const guid = childText(item, "guid");
@@ -481,6 +487,8 @@ function parseFeed(xmlText, feed) {
         workflowTitle: feed.title,
         sourceTitle: sourceNode?.textContent?.trim() || "",
         sourceId: subscriptionIdentity(feed),
+        feedSourceId,
+        sourceImageURL: sourceImageURL(feed, feedSourceId),
         view: feed.view === "video" && !video ? "article" : normalizeView(feed.view),
         title: childText(item, "title") || "未命名文章",
         author: firstChildText(item, ["creator", "author"]),
@@ -1531,8 +1539,13 @@ async function refreshFeeds() {
     state.pendingFeeds = new Set(available.map((feed) => feed.id));
     state.entries = state.entries.map((entry) => {
       const feed = state.feeds.find((candidate) => candidate.id === entry.workflowId);
-      return feed ? { ...entry, sourceId: subscriptionIdentity(feed),
-        view: feed.view === "video" && !entry.video ? "article" : normalizeView(feed.view), workflowTitle: feed.title } : entry;
+      return feed ? {
+        ...entry,
+        sourceId: subscriptionIdentity(feed),
+        view: feed.view === "video" && !entry.video ? "article" : normalizeView(feed.view),
+        workflowTitle: feed.title,
+        sourceImageURL: sourceImageURL(feed, entry.feedSourceId),
+      } : entry;
     });
     reconcileSubscriptions();
     renderTimeline();
@@ -1794,7 +1807,7 @@ new ResizeObserver(() => {
 }).observe($("read-undo-toast"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261208.4", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261208.5", { scope: "/reader" }).catch(() => {}));
 }
 
 initializeShell();

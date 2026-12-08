@@ -166,6 +166,7 @@ class Item(BaseModel):
 class ParsedFeed:
     items: list[Item]
     title: str | None
+    image_url: str | None = None
 
 
 def _sanitize_html(value: str, base: str, *, keep_classes: bool = True) -> str:
@@ -341,7 +342,17 @@ def parse_source_feed(body: bytes, source: SourceConfig, url: str) -> ParsedFeed
                 enclosures=enclosures,
             )
         )
-    return ParsedFeed(items, source_title)
+    feed_image = parsed.feed.get("image")
+    image = (
+        (feed_image.get("href") or feed_image.get("url") if isinstance(feed_image, dict) else None)
+        or parsed.feed.get("logo")
+        or parsed.feed.get("icon")
+    )
+    return ParsedFeed(
+        items,
+        source_title,
+        safe_image_url(image, url) if isinstance(image, str) and image else None,
+    )
 
 
 def parse_feed(body: bytes, source: SourceConfig, url: str) -> list[Item]:
