@@ -1,11 +1,11 @@
-import { configureAccount, initAccount, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261209.198";
-import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261209.198";
-import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261209.198";
-import { createSocialRenderer } from "./reader-social.js?v=20261209.198";
-import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261209.198";
-import { createAudioController } from "./reader-audio.js?v=20261209.198";
-import { createMediaRenderer } from "./reader-media.js?v=20261209.198";
-import { createImageChrome } from "./reader-continuity.js?v=20261209.198";
+import { configureAccount, initAccount, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261209.199";
+import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261209.199";
+import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261209.199";
+import { createSocialRenderer } from "./reader-social.js?v=20261209.199";
+import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261209.199";
+import { createAudioController } from "./reader-audio.js?v=20261209.199";
+import { createMediaRenderer, setReaderImageSource } from "./reader-media.js?v=20261209.199";
+import { createImageChrome } from "./reader-continuity.js?v=20261209.199";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
@@ -134,9 +134,9 @@ async function openSettings(path = "/reader/settings", fromHistory = false) {
     if (!settingsUI) {
       const style = document.createElement("link");
       style.rel = "stylesheet";
-      style.href = "/reader/assets/settings.css?v=20261209.198";
+      style.href = "/reader/assets/settings.css?v=20261209.199";
       document.head.append(style);
-      const { mountSettings } = await import("./settings.js?v=20261209.198");
+      const { mountSettings } = await import("./settings.js?v=20261209.199");
       settingsUI = await mountSettings($("settings-root"), {
         onReturn: (view) => {
           if (view && settingsBookmark) {
@@ -654,7 +654,9 @@ function copySafeNode(node, outputDocument, base, linkify = true) {
   }
   for (const attr of node.attributes) {
     const value = allowAttribute(attr.name.toLowerCase(), attr.value, base);
-    if (value !== null) safe.setAttribute(attr.name.toLowerCase(), value);
+    if (value === null) continue;
+    if (tag === "img" && attr.name.toLowerCase() === "src") setReaderImageSource(safe, value);
+    else safe.setAttribute(attr.name.toLowerCase(), value);
   }
   if (tag === "a") {
     setExternalLink(safe);
@@ -664,7 +666,7 @@ function copySafeNode(node, outputDocument, base, linkify = true) {
     safe.setAttribute("decoding", "async");
     const fullSource = fullImageSource(node, base);
     if (fullSource) safe.dataset.readerFullSrc = fullSource;
-    if (!safe.hasAttribute("src") && fullSource) safe.src = fullSource;
+    if (!safe.hasAttribute("src") && fullSource) setReaderImageSource(safe, fullSource);
   }
   if (tag === "video") {
     safe.setAttribute("controls", "");
@@ -721,7 +723,7 @@ function showLightboxImage(index) {
   $("lightbox-navigation").hidden = lightbox.images.length < 2;
   $("lightbox-status").hidden = false;
   $("lightbox-status").textContent = "正在载入图片…";
-  image.src = item.src;
+  setReaderImageSource(image, item.src);
 }
 
 function collectLightboxImages() {
@@ -2021,7 +2023,7 @@ $("lightbox-image").addEventListener("error", () => {
   const fallback = safeWebURL(original.currentSrc) || safeWebURL(original.getAttribute("src"));
   if (!lightbox.fallback && fallback && fallback !== $("lightbox-image").src) {
     lightbox.fallback = true;
-    $("lightbox-image").src = fallback;
+    setReaderImageSource($("lightbox-image"), fallback);
     return;
   }
   $("lightbox-image").hidden = true;
@@ -2089,7 +2091,7 @@ new ResizeObserver(() => {
 }).observe($("read-undo-toast"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261209.198", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261209.199", { scope: "/reader" }).catch(() => {}));
 }
 
 initializeShell();
