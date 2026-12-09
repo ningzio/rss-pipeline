@@ -79,16 +79,6 @@ export function createAudioController(hooks) {
   filters.id = "podcast-filters";
   filters.hidden = true;
   $("list-meta").after(filters);
-  const stateLine = node("div", "article-audio-state");
-  stateLine.id = "article-audio-state";
-  stateLine.setAttribute("role", "status");
-  stateLine.hidden = true;
-  $("reading-meta").after(stateLine);
-  const listen = button("听这篇文章", () => requestListen(hooks.activeEntry()), "headphones");
-  listen.id = "listen-article";
-  listen.classList.add("reader-tool", "icon");
-  listen.dataset.tip = "听";
-  $("reader-tools").prepend(listen);
 
   function inform(message) {
     notice.textContent = message;
@@ -121,10 +111,6 @@ export function createAudioController(hooks) {
     if (error.status === 401 || error.status === 403) {
       authenticated = false;
       inform(generating ? "请先登录，再主动点一次“听”开始生成。" : "请登录后继续管理听单与订阅。");
-      if (generating) {
-        stateLine.hidden = false;
-        stateLine.replaceChildren(node("span", "", "生成朗读需要登录。"), button("前往登录", login));
-      }
     } else inform(error.message);
   }
   function parentAsset(entry, preferred = type) {
@@ -183,7 +169,6 @@ export function createAudioController(hooks) {
   }
   function notifyChange() {
     hooks.changed();
-    updateReader();
     updateControls();
   }
   async function refresh() {
@@ -244,7 +229,6 @@ export function createAudioController(hooks) {
     if (asset && ACTIVE.has(asset.state)) { inform(audioState(asset)); return; }
     if (saving) return;
     saving = true;
-    listen.disabled = true;
     try {
       const create = (confirm = false) => api("/jobs", { method: "POST", body: JSON.stringify({ workflow_id: entry.workflowId, guid: entry.guid, confirm_omissions: confirm }) });
       let generated;
@@ -260,7 +244,7 @@ export function createAudioController(hooks) {
       inform("已加入听单。生成完成后，点播放开始收听。");
       notifyChange();
     } catch (error) { onError(error, true); }
-    finally { saving = false; listen.disabled = false; }
+    finally { saving = false; }
   }
   async function setLibrary(asset, present) {
     if (!present && current?.id === asset.id && !media.paused
@@ -423,30 +407,6 @@ export function createAudioController(hooks) {
     remember(scope + ":progress", progress);
     if (authenticated) syncRemoteProgress(asset.id, value);
     notifyChange();
-  }
-  function updateReader() {
-    const entry = hooks.activeEntry();
-    listen.hidden = !entry || (entry.view === "podcast" && !parentAsset(entry));
-    if (!entry) { stateLine.hidden = true; return; }
-    const asset = parentAsset(entry, "all");
-    if (entry.view === "podcast" && !asset) {
-      stateLine.hidden = false;
-      stateLine.replaceChildren(node("span", "", "本条没有音频 · 查看节目说明"));
-      return;
-    }
-    const label = playable(asset) ? (progressValue(asset.id).position ? "继续听" : "播放" + (asset.kind === "native" ? "原声" : "朗读"))
-      : asset && ACTIVE.has(asset.state) ? audioState(asset) : asset ? "重试朗读" : "听这篇文章";
-    listen.setAttribute("aria-label", label);
-    listen.dataset.tip = label;
-    listen.title = label;
-    stateLine.hidden = false;
-    stateLine.replaceChildren(node("span", "", asset ? audioState(asset) + " · " + duration(asset) : "朗读当前正文 · 点“听”按需生成"),
-      button(label, () => requestListen(entry)));
-    if (asset?.metadata.omissions) stateLine.append(node("span", "", "未朗读代码和复杂表格"));
-    if (!authenticated && !asset) stateLine.append(button("登录", login));
-    if (asset && ACTIVE.has(asset.state)) stateLine.append(button("取消生成", async () => {
-      try { await api("/assets/" + asset.id + "/cancel", { method: "POST" }); await refresh(); } catch (error) { onError(error); }
-    }));
   }
   function controls(compact = false) {
     const result = node("div", "audio-controls");
@@ -789,7 +749,7 @@ export function createAudioController(hooks) {
     }
   }
   setInterval(() => { if ([...assets.values()].some((asset) => ACTIVE.has(asset.state) || asset.state === "downloading")) refresh(); }, 2500);
-  return { refresh, renderEntry, viewEntries, parentAsset, updateReader, updateControls, renderFilters, extraEntries, loadEntry,
+  return { refresh, renderEntry, viewEntries, parentAsset, updateControls, renderFilters, extraEntries, loadEntry,
     isPodcast: (entry) => Boolean(parentAsset(entry)) || entry.view === "podcast",
     unfinished: (entry) => Boolean(parentAsset(entry)) && !progressValue(parentAsset(entry).id).completed,
     subscription: () => openPanel("subscription"), requestListen,

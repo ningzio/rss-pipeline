@@ -20,7 +20,7 @@ from xml.sax.saxutils import escape
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "20261208.162"
+VERSION = "20261209.166"
 
 
 def chrome_state(page):
@@ -169,6 +169,8 @@ def capture_motion(page, out, label):
     page.wait_for_function("() => document.querySelector('#reader-bar').getAttribute('aria-hidden')==='true'")
     hidden = chrome_state(page)
     assert hidden["p"] == 1 and hidden["inert"] and hidden["hidden"] == "true", hidden
+    expect(page.locator("#reader-tools")).to_have_css("opacity", "0")
+    expect(page.locator("#reader-tools")).to_have_attribute("inert", "")
     page.screenshot(path=str(out / f"{label}-chrome-03-hidden.png"))
     assert geometry(page) == before, (before, geometry(page))
     # Small alternating tail displacements never satisfy a direction run.
@@ -185,6 +187,8 @@ def capture_motion(page, out, label):
     session.detach()
     page.wait_for_function("() => document.querySelector('#reader-bar').style.transform==='translate3d(0px, 0%, 0px)'")
     assert chrome_state(page)["p"] == 0
+    expect(page.locator("#reader-tools")).to_have_css("opacity", "1")
+    expect(page.locator("#reader-tools")).not_to_have_attribute("inert", "")
     assert geometry(page) == before
     # Every scroll-linked style write belongs to a chrome region and uses only these properties.
     evidence = page.evaluate("""() => {
@@ -203,10 +207,64 @@ def capture_motion(page, out, label):
             "frozen_screenshot_states": {"hiding": hiding_capture, "revealing": revealing_capture}}
 
 
+def reader_entry_points(page, out, label):
+    """Only share/original/top remain; the prose leads straight to adjacent links."""
+    expect(page.locator("#listen-article, #reader-ai-slot, #article-audio-state")).to_have_count(0)
+    tools = page.locator("#reader-tools")
+    assert tools.evaluate("e => [...e.children].map(n => n.id)") == [
+        "share-article", "original-link", "back-to-top",
+    ]
+    mobile = page.viewport_size["width"] < 768
+    if mobile:
+        page.locator("#reader-tools-toggle").click()
+    for name in ("分享文章", "阅读原文", "回到顶部"):
+        expect(tools.get_by_role("link" if name == "阅读原文" else "button", name=name)).to_be_visible()
+    page.screenshot(path=str(out / f"{label}-reader-tools.png"))
+    if mobile:
+        page.locator("#reader-tools-toggle").click()
+    # Keyboard navigation reveals chrome without replacing the real scroll controller.
+    page.keyboard.press("Tab")
+    page.locator("#article-view").evaluate("e => e.scrollTop = e.scrollHeight")
+    tail = page.locator("#article-tail")
+    expect(tail).to_be_in_viewport()
+    expect(tail.get_by_role("link", name="下一篇")).to_be_visible()
+    gap = tail.evaluate("""e => {
+      const body = document.querySelector('#article-content');
+      const siblings = [];
+      for (let n = body.nextElementSibling; n && n !== e; n = n.nextElementSibling)
+        if (getComputedStyle(n).display !== 'none') siblings.push(n.id);
+      return {siblings, pixels:e.getBoundingClientRect().top-body.getBoundingClientRect().bottom,
+        margin:parseFloat(getComputedStyle(e).marginTop)};
+    }""")
+    assert gap["siblings"] == [], gap
+    assert abs(gap["pixels"] - gap["margin"]) < 1, gap
+    expect(page.locator("#reader-layer")).not_to_contain_text("朗读当前正文")
+    expect(page.locator("#reader-layer").get_by_role("button", name="听这篇文章")).to_have_count(0)
+    page.screenshot(path=str(out / f"{label}-article-tail.png"))
+    if mobile:
+        page.locator("#reader-tools-toggle").click()
+    # Share and original retain their existing destinations and behavior.
+    title = page.locator("#article-title").text_content()
+    original = page.locator("#original-link").get_attribute("href")
+    page.evaluate("Object.defineProperty(navigator,'share',{configurable:true,value:async data=>{window.sharedArticle=data}})")
+    page.locator("#share-article").click()
+    expect(page.locator("#share-article")).to_be_enabled()
+    assert page.evaluate("window.sharedArticle") == {"title": title, "url": original}
+    assert page.locator("#original-link").get_attribute("target") == "_blank"
+    assert "noopener" in page.locator("#original-link").get_attribute("rel")
+    if mobile:
+        page.locator("#reader-tools-toggle").click()
+    page.locator("#article-view").evaluate("e => {e.focus({preventScroll:true});e.scrollTop=0}")
+    page.wait_for_timeout(250)
+    return {"removed_listen_ai_and_narration_row": True, "tail_gap": gap, "share_payload": True}
+
+
 def behavior(page, base, out, label):
     width = page.viewport_size["width"]
     read(page, base)
+    entry_points = reader_entry_points(page, out, label)
     states = capture_motion(page, out, label)
+    states["entry_points"] = entry_points
     # Programmatic top, pinning, escape, keyboard and viewport baselines.
     page.keyboard.press("Tab")
     if width < 768:

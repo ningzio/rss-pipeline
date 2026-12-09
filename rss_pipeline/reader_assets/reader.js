@@ -1,11 +1,11 @@
-import { configureAccount, initAccount, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261208.162";
-import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261208.162";
-import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261208.162";
-import { createSocialRenderer } from "./reader-social.js?v=20261208.162";
-import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261208.162";
-import { createAudioController } from "./reader-audio.js?v=20261208.162";
-import { createMediaRenderer } from "./reader-media.js?v=20261208.162";
-import { createImageChrome } from "./reader-continuity.js?v=20261208.162";
+import { configureAccount, initAccount, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261209.166";
+import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261209.166";
+import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261209.166";
+import { createSocialRenderer } from "./reader-social.js?v=20261209.166";
+import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261209.166";
+import { createAudioController } from "./reader-audio.js?v=20261209.166";
+import { createMediaRenderer } from "./reader-media.js?v=20261209.166";
+import { createImageChrome } from "./reader-continuity.js?v=20261209.166";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
@@ -77,7 +77,7 @@ const social = createSocialRenderer({ safeFragment: safeArticleFragment, display
 const media = createMediaRenderer({ safeFragment: safeArticleFragment, title: displayTitle, source: sourceLabel, relativeTime, exactTime });
 const imageChrome = createImageChrome($("image-lightbox"));
 const audio = createAudioController({
-  entries: () => state.entries, activeEntry: () => state.activeArticle,
+  entries: () => state.entries,
   podcastActive: () => state.activeView === "podcast", isRead, title: displayTitle,
   source: sourceLabel, open: openEntry, login: () => openSettings(),
   makeEntry: (asset) => {
@@ -134,9 +134,9 @@ async function openSettings(path = "/reader/settings", fromHistory = false) {
     if (!settingsUI) {
       const style = document.createElement("link");
       style.rel = "stylesheet";
-      style.href = "/reader/assets/settings.css?v=20261208.162";
+      style.href = "/reader/assets/settings.css?v=20261209.166";
       document.head.append(style);
-      const { mountSettings } = await import("./settings.js?v=20261208.162");
+      const { mountSettings } = await import("./settings.js?v=20261209.166");
       settingsUI = await mountSettings($("settings-root"), {
         onReturn: (view) => {
           if (view && settingsBookmark) {
@@ -1414,11 +1414,6 @@ function showArticle(entry) {
   $("article-tail").hidden = false;
   $("article-origin").replaceChildren(sourceMonogram(sourceLabel(entry), entry.sourceImageURL), sourceLabel(entry));
   $("reader-context").textContent = (VIEWS.find(view => view.id === state.activeView)?.title || "文章") + " / " + (sourcesForView().find(source => source.id === state.activeSource)?.title || sourceLabel(entry));
-  $("reader-ai-slot").hidden = !$("reader-layer").classList.contains("continuity-reader");
-  if ($("reader-layer").classList.contains("continuity-reader")) {
-    const listen = $("listen-article");
-    if (listen) $("reader-ai-slot").after(listen);
-  } else if ($("listen-article")) $("reader-tools").prepend($("listen-article"));
   markRead(entry);
   const isSocial = entry.view === "social";
   const info = isSocial ? social.model(entry) : null;
@@ -1474,10 +1469,6 @@ function showArticle(entry) {
   updateAdjacentLinks();
   chrome.ignoreScroll();
   $("article-view").scrollTop = restoreTop;
-  audio.updateReader();
-  const audioState = $("article-audio-state");
-  if ($("reader-layer").classList.contains("continuity-reader")) $("article-content").after(audioState);
-  else $("reading-meta").after(audioState);
   audio.updateControls();
   if (changed) {
     $("article-title").focus({ preventScroll: true });
@@ -1545,7 +1536,6 @@ function showTimeline() {
   moveUndoToast();
   document.title = "阅读 · RSS Pipeline";
   syncShell();
-  audio.updateReader();
   audio.updateControls();
   if (wasOpen) {
     restoreList(state.baseSnapshot);
@@ -2106,7 +2096,7 @@ new ResizeObserver(() => {
 }).observe($("read-undo-toast"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261208.162", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261209.166", { scope: "/reader" }).catch(() => {}));
 }
 
 initializeShell();

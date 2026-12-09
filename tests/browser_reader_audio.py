@@ -7,6 +7,7 @@ shot and stay in AgentTodo scratch/output, never in the repository.
 import argparse
 import json
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -151,10 +152,15 @@ def walk(page, base, output, prefix):
     nav(page, "podcast")
     nav(page, "article")
     page.locator(".entry").filter(has_text="把一段通勤时间").click()
-    if page.viewport_size["width"] < 768:
-        page.locator("#reader-tools-toggle").click()
-    page.locator("#listen-article").click()
-    expect(page.locator("#article-audio-state")).to_contain_text("生成朗读需要登录")
+    expect(page.locator("#listen-article, #reader-ai-slot, #article-audio-state")).to_have_count(0)
+    # TTS remains an authenticated API even after removing the reader entry points.
+    feed = page.request.get(base + "/feeds/essays.xml").text()
+    entry = next(item.findtext("guid") for item in ET.fromstring(feed).findall(".//item")
+                 if "把一段通勤时间" in item.findtext("title", ""))
+    response = page.request.post(base + "/reader/api/audio/jobs", data={
+        "workflow_id": "essays", "guid": entry,
+    })
+    assert response.status == 401
     geometry(page)
     return {"six_views": True, "type_status_filters": True, "mixed_queue_dedup_reorder": True,
             "one_audio_across_views_and_reader": True, "mobile_modal_controls": True,
@@ -169,9 +175,24 @@ def owner_flow(browser, base):
     page.goto(base + "/reader")
     expect(page.locator(".entry").first).to_be_visible()
     page.locator(".entry").filter(has_text="把一段通勤时间").click()
-    page.locator("#listen-article").click()
-    expect(page.locator("#article-audio-state")).to_contain_text("生成", timeout=10000)
-    expect(page.locator("#article-audio-state")).to_contain_text("AI 朗读", timeout=15000)
+    expect(page.locator("#listen-article, #article-audio-state")).to_have_count(0)
+    # Exercise on-demand generation through the retained backend API.
+    feed = context.request.get(base + "/feeds/essays.xml").text()
+    item = next(item for item in ET.fromstring(feed).findall(".//item")
+                if "把一段通勤时间" in item.findtext("title", ""))
+    generated = context.request.post(base + "/reader/api/audio/jobs", data={
+        "workflow_id": "essays", "guid": item.findtext("guid"),
+    })
+    assert generated.status == 202, generated.text()
+    asset_id = generated.json()["id"]
+    for _ in range(150):
+        asset = next(asset for asset in context.request.get(base + "/reader/api/audio").json()["assets"]
+                     if asset["id"] == asset_id)
+        if asset["state"] == "ready":
+            break
+        page.wait_for_timeout(100)
+    else:
+        raise AssertionError(asset)
     page.locator("#back-to-list").click()
     nav(page, "podcast")
     page.locator("#podcast-options > summary").click()
@@ -299,9 +320,7 @@ def owner_edge_flow(browser, base):
     assert page.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('rss-reader:read:')).length") == 0
     page.locator("#audio-bar [data-audio-toggle]").click()
     row(page, "节目公告：本条只有说明，没有音频").get_by_role("button").click()
-    expect(page.locator("#listen-article")).to_be_hidden()
-    expect(page.locator("#article-audio-state")).to_contain_text("本条没有音频")
-    expect(page.locator("#article-audio-state button")).to_have_count(0)
+    expect(page.locator("#listen-article, #article-audio-state")).to_have_count(0)
     context.close()
     return {"coalesced_final_position_and_versions": True, "desktop_docked_queue": True,
             "manual_completion_without_playback": True, "delayed_library_enqueue_preserves_queue": True,
@@ -394,7 +413,7 @@ def main():
                 print(f"Testing {width}-{theme}", flush=True)
                 denied_before = len(expected_http_errors)
                 result[f"{width}-{theme}"] = walk(page, args.base_url, out, f"{width}-{theme}")
-                assert len(expected_http_errors) == denied_before + 1
+                assert len(expected_http_errors) == denied_before
                 context.close()
         result["owner"] = owner_flow(browser, args.base_url)
         result["owner_edges"] = owner_edge_flow(browser, args.base_url)

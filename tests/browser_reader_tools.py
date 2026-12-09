@@ -60,10 +60,9 @@ def check_tools(page, context, base, out, width, theme):
     top_button = page.locator("#back-to-top")
     expect(page.locator("#reader-dock, #dock-hotspot, #wake-tools, #previous-article, #next-article")).to_have_count(0)
     assert tools.evaluate("e => Array.from(e.children).map(n => n.id)") == [
-        "listen-article", "reader-ai-slot", "share-article", "original-link", "back-to-top",
+        "share-article", "original-link", "back-to-top",
     ]
-    expect(page.locator("#reader-ai-slot")).to_be_hidden()
-    assert page.locator("#reader-ai-slot").evaluate("e => e.childElementCount") == 0
+    expect(page.locator("#listen-article, #reader-ai-slot, #article-audio-state")).to_have_count(0)
     expect(top_button).to_be_hidden()
     initial = geometry(page)
     capture(page, out, label, "top")
@@ -165,7 +164,7 @@ def check_tools(page, context, base, out, width, theme):
             "direction_and_idle_restore": True, "keyboard_reveals": True,
             "smooth_scroll_intermediate_positions": len(positions),
             "native_share_payload": True, "real_clipboard_fallbacks": True,
-            "original_new_tab_no_opener": True, "ai_slot_only": True,
+            "original_new_tab_no_opener": True, "reader_audio_ai_entry_points_removed": True,
             "missing_body_links_and_short_body": True}
 
 

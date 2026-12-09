@@ -1,8 +1,8 @@
-import { openLogin, showAccount } from "./account.js?v=20261208.162";
-import { refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261208.162";
-import { icon, element, button, input, select, field, modal } from "/admin/assets/visual.js?v=20261208.162";
-import { settingsIcon } from "./settings-icons.js?v=20261208.162";
-import { SettingsEditor, VIEWS } from "./settings-editor.js?v=20261208.162";
+import { openLogin, showAccount } from "./account.js?v=20261209.166";
+import { refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261209.166";
+import { icon, element, button, input, select, field, modal } from "/admin/assets/visual.js?v=20261209.166";
+import { settingsIcon } from "./settings-icons.js?v=20261209.166";
+import { SettingsEditor, VIEWS } from "./settings-editor.js?v=20261209.166";
 
 const SETTINGS = [["subscriptions", "订阅", "rss", "添加 RSS，安排阅读样式"], ["aggregations", "聚合", "layers", "组合来源与处理动作"], ["keys", "密钥", "key", "管理提供商、模型与密钥"]];
 const BASE = "/reader/settings";
