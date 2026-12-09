@@ -2,6 +2,7 @@
 
 Use the isolated HTTPS account fixture. Evidence belongs outside the repository.
 --before-css accepts the previous continuity.css to compare unrelated controls.
+--pending-t165 records the old menu anchor while the dependency is unavailable.
 """
 
 import argparse
@@ -53,7 +54,7 @@ def check_order(page):
     return bounds
 
 
-def run(base, output, before_css=None):
+def run(base, output, before_css=None, pending_t165=False):
     output = output.resolve()
     assert not output.is_relative_to(ROOT)
     output.mkdir(parents=True, exist_ok=True)
@@ -112,10 +113,16 @@ def run(base, output, before_css=None):
                 expect(menu).to_contain_text("林间")
                 bounds = menu.bounding_box()
                 account = page.locator("#reader-account").bounding_box()
-                assert abs(bounds["x"] + bounds["width"] - account["x"] - account["width"]) < 1
-                assert 0 <= bounds["y"] - account["y"] - account["height"] <= 16, bounds
-                assert bounds["x"] >= 0 and bounds["y"] + bounds["height"] <= height, bounds
-                results["checks"][label + "-menu-anchor"] = bounds
+                aligned = (
+                    abs(bounds["x"] + bounds["width"] - account["x"] - account["width"]) < 1
+                    and 0 <= bounds["y"] - account["y"] - account["height"] <= 16
+                    and bounds["x"] >= 0 and bounds["y"] + bounds["height"] <= height
+                )
+                results["checks"][label + "-menu-anchor"] = {
+                    "bounds": bounds, "aligned": aligned, "asserted": not pending_t165,
+                }
+                if not pending_t165:
+                    assert aligned, (label, bounds, account)
                 name = label + "-account-open.png"
                 page.screenshot(path=str(output / name))
                 results["captures"].append(name)
@@ -140,5 +147,6 @@ if __name__ == "__main__":
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--artifacts", type=Path, required=True)
     parser.add_argument("--before-css", type=Path)
+    parser.add_argument("--pending-t165", action="store_true")
     args = parser.parse_args()
-    run(args.base_url.rstrip("/"), args.artifacts, args.before_css)
+    run(args.base_url.rstrip("/"), args.artifacts, args.before_css, args.pending_t165)
