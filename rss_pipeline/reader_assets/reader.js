@@ -934,11 +934,15 @@ function renderSourceIndex() {
   panel.hidden = !state.sourceIndex;
   if (!state.sourceIndex) return;
   $("continuity-source-summary").textContent = sourcesForView().length + " 个来源，" + unreadCount(viewEntries()) + " 篇未读";
-  const rows = sourcesForView().filter(source => source.title.toLocaleLowerCase().includes(state.sourceQuery.toLocaleLowerCase()));
+  const sources = [{ id: "*", title: "全部来源" }, ...sourcesForView()];
+  const query = state.sourceQuery.toLocaleLowerCase();
+  const rows = sources.filter(source => source.title.toLocaleLowerCase().includes(query));
   $("continuity-source-list").replaceChildren(...rows.map(source => {
-    const entries = viewEntries().filter(entry => entry.sourceId === source.id);
+    const entries = source.id === "*" ? viewEntries() : viewEntries().filter(entry => entry.sourceId === source.id);
     const row = document.createElement("button");
     row.type = "button"; row.className = "continuity-source-row"; row.dataset.source = source.id;
+    row.classList.toggle("current", state.activeSource === source.id);
+    row.setAttribute("aria-pressed", String(state.activeSource === source.id));
     row.append(sourceMonogram(source.title));
     const name = document.createElement("span"); name.className = "source-index-name"; name.textContent = source.title;
     const detail = document.createElement("span"); detail.className = "source-index-detail";
