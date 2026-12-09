@@ -1,4 +1,4 @@
-import { icon } from "/admin/assets/visual.js?v=20261209.196";
+import { icon } from "/admin/assets/visual.js?v=20261209.197";
 
 const ICON_PATHS = {
   article: ["M3 4h6a3 3 0 0 1 3 2v15a4 4 0 0 0-4-2H3V4Z", "M12 6a3 3 0 0 1 3-2h6v15h-5a4 4 0 0 0-4 2"],
