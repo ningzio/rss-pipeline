@@ -83,7 +83,7 @@ export function createMediaRenderer({ safeFragment, title, source, relativeTime,
     button.append(caption);
     const details = node("div", "picture-meta");
     details.append(node("span", "", source(entry)), node("span", "read-label"));
-    row.append(button, details);
+    row.append(button, node("h2", "picture-title", title(entry)), details);
     return row;
   }
 

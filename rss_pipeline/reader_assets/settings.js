@@ -4,7 +4,7 @@ import { icon, element, button, input, select, field, modal } from "/admin/asset
 import { settingsIcon } from "./settings-icons.js?v=20261210.002";
 import { SettingsEditor, VIEWS } from "./settings-editor.js?v=20261210.002";
 import { SETTINGS_TABS, settingsLocation, settingsURL, settingsPath } from "./settings-routing.js?v=20261210.002";
-
+import { renderPreferences } from "./read-preferences.js?v=20261210.002";
 const BASE = "/reader/settings";
 const SUBSCRIPTIONS = "/reader/api/settings/subscriptions";
 const AUTH = "/reader/api/auth";
@@ -130,7 +130,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     expired = expiration;
     csrf = "";
     clearSecrets();
-    renderWall();
+    if (path.startsWith("preferences")) renderPublic(); else renderWall();
   }
 
   async function request(url, options = {}) {
@@ -387,7 +387,10 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     stage.querySelectorAll(":scope > :not(.settings-editor-shell)").forEach((entry) => entry.remove());
     editorShell.hidden = true;
     notice.hidden = true;
-    if (["account", "account/sessions", "access"].includes(path)) {
+    if (path.startsWith("preferences")) {
+      renderPreferences(stage, { details: path.endsWith("/records"), navigate: route, login: () => openLogin({ returnTo: "/reader/settings/preferences" }) });
+      savebar.hidden = true; return;
+    } else if (["account", "account/sessions", "access"].includes(path)) {
       const host = element("div", "settings-account-host"); stage.append(host);
       const accountPath = path === "access" ? "/reader/settings/access" : path.endsWith("sessions") ? "/reader/account/sessions" : "/reader/account";
       void renderSettingsAccount(host, accountPath, { bootstrap: new URLSearchParams(location.search).get("bootstrap") || undefined }).then(() => {
@@ -563,7 +566,9 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     stage.querySelectorAll(":scope > :not(.settings-editor-shell)").forEach(entry => entry.remove());
     stage.querySelector(".settings-editor-shell").hidden = true; savebar.hidden = true;
     const main = element("div", "settings-public-directory"); stage.append(main);
-    if (state.tab === "account") {
+    if (path.startsWith("preferences")) {
+      renderPreferences(main, { details: path.endsWith("/records"), navigate: route, login: () => openLogin({ returnTo: "/reader/settings/preferences" }) });
+    } else if (state.tab === "account") {
       const host = element("div", "settings-account-host"); main.append(host);
       const accountPath = path.endsWith("sessions") ? "/reader/account/sessions" : "/reader/account";
       void renderSettingsAccount(host, accountPath, { bootstrap: new URLSearchParams(location.search).get("bootstrap") || undefined }).then(() => {
@@ -669,6 +674,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     if ((dirty || yamlDirty) && !window.confirm("放弃未保存的更改并退出登录？")) return;
     try { await request(`${AUTH}/logout`, { method: "POST" }); }
     catch (failure) { if (failure.status !== 401) { showNotice(failure.message, "error"); return; } }
+    await identityChanged(true);
     clearSecrets(); discardAccountDraft(); dirty = yamlDirty = false; initialized = false; etag = yamlETag = null; lastSaved = null;
     lock(false);
   }
@@ -692,9 +698,9 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
   buildShell();
   root.querySelector(".settings-editor-shell").hidden = true; savebar.hidden = true;
   void (async () => {
-    root.querySelector("#settings-stage").append(element("p", "field-hint", "正在读取设置…"));
+    if (path.startsWith("preferences")) renderPublic(); else renderWall();
     try { const result = await request(`${AUTH}/session`); csrf = result.data.csrf_token || result.data.csrf || ""; await refreshIdentity(); state = settingsLocation(entryURL, result.data.admin_authenticated); path = settingsPath(state); onNavigate(settingsURL(state), { replace: true }); if (result.data.admin_authenticated) await unlock(); else if (!new URLSearchParams(location.search).has("emergency")) renderPublic(); else lock(false); }
-    catch (failure) { renderWall(failure.status === 401 ? "" : failure.message || "暂时无法连接认证服务，请重试。"); }
+    catch (failure) { if (path.startsWith("preferences")) renderPublic(); else if (failure.status !== 401) renderWall(failure.message || "暂时无法连接认证服务，请重试。"); }
   })();
 
   return {
@@ -703,10 +709,10 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
       configureAccountHooks();
       if (!reopening) { route(nextPath, { external: false }); return; }
       state = settingsLocation(nextPath, IdentityAdapter.current().session?.admin_authenticated); path = settingsPath(state);
-      renderWall();
+      if (path.startsWith("preferences")) renderPublic(); else renderWall();
       void (async () => {
         try { const result = await request(`${AUTH}/session`); csrf = result.data.csrf_token || result.data.csrf || ""; await refreshIdentity(); if (result.data.admin_authenticated) await unlock(); else if (!new URLSearchParams(location.search).has("emergency")) renderPublic(); else lock(false); }
-        catch (failure) { lock(failure.status === 401); if (failure.status !== 401) renderWall(failure.message); }
+        catch (failure) { lock(failure.status === 401); if (failure.status !== 401 && !path.startsWith("preferences")) renderWall(failure.message); }
       })();
     },
     returnReading,

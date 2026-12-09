@@ -1,6 +1,7 @@
 import { SETTINGS_TABS, settingsLocation, settingsURL } from "./settings-routing.js?v=20261210.002";
 import { settingsIcon } from "./settings-icons.js?v=20261210.002";
 import { authRequest, refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261210.002";
+import { readState } from "./read-state.js?v=20261210.002";
 const AUTH = "/reader/api/auth";
 const NAMES = { google: "Google", github: "GitHub", linuxdo: "Linux.do" };
 const KEY = "rss-reader:auth-position:v1";
@@ -104,6 +105,7 @@ async function providerButtons(parent, intent, returnTo) {
   } catch { list.append(element("p", "登录服务暂不可用。请稍后重试，或继续阅读。", "ac-error")); }
 }
 export function openLogin({ intent = "login", returnTo = "/reader", result = "", admin = false } = {}) {
+  if (readState.pending) { void readState.beforeLogin().then(() => openLogin({ intent, returnTo, result, admin })); return; }
   const copy = {
     not_allowlisted: ["此账号尚未获准登录", "漫读目前仅接受受邀账号。你可以换用已受邀的账号，或继续公开阅读。", "此次未建立本站账号，也未登录。"],
     account_disabled: ["此账号已停用", "请联系站点管理员。公开阅读仍可继续。"],
@@ -225,10 +227,12 @@ export function accountAvatar(user, className = "ac-avatar") {
   return fallback();
 }
 export function confirmLogout(all = false) {
-  confirmAction(all ? "退出全部设备？" : "退出漫读？", all ? "包含当前设备，所有本站会话将立即失效。公开阅读仍可继续。" : "仅退出本站，不影响第三方账号。公开阅读仍可继续。", all ? "退出全部设备" : "退出登录", async () => {
+  const pending = readState.status().pending;
+  const note = pending ? " 退出后，这些记录会在下次登录同一账号时继续同步。" : "";
+  confirmAction(all ? "退出全部设备？" : "退出漫读？", (all ? "包含当前设备，所有本站会话将立即失效。公开阅读仍可继续。" : "仅退出本站，不影响第三方账号。公开阅读仍可继续。") + note, all ? "退出全部设备" : "退出登录", async () => {
     if (settingsHost?.beforeExternal && !await settingsHost.beforeExternal()) return;
     await authRequest(all ? "/logout-all" : "/logout", json("POST"));
-    await identityChanged(); closeAccount();
+    await identityChanged(true); closeAccount();
     window.dispatchEvent(new Event("reader:explicitlogout"));
   });
 }

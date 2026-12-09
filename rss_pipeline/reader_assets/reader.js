@@ -7,15 +7,16 @@ import { createAudioController } from "./reader-audio.js?v=20261210.002";
 import { createMediaRenderer, setReaderImageSource } from "./reader-media.js?v=20261210.002";
 import { createImageChrome } from "./reader-continuity.js?v=20261210.002";
 
+import { readState } from "./read-state.js?v=20261210.002";
+import { createReadScroll } from "./read-scroll.js?v=20261210.002";
+import { mountReadChrome } from "./read-preferences.js?v=20261210.002";
+
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
 let pendingReadUndo = null;
 let readUndoTimer;
 let readUndoTicker;
 let readUndoAnimation;
-let readChannel;
-try { readChannel = new BroadcastChannel("rss-reader:opened"); }
-catch { /* Cross-tab read-state storage sync remains available. */ }
 const ALLOWED_TAGS = new Set([
   "a", "abbr", "b", "blockquote", "br", "caption", "code", "dd", "del", "details",
   "div", "dl", "dt", "em", "figcaption", "figure", "h1", "h2", "h3", "h4", "h5",
@@ -235,6 +236,7 @@ function syncShell() {
 }
 
 function selectList(view, source, resetSources = false) {
+  readScroll.reset();
   if (state.readerOpen) {
     if (state.exitPending) return;
     state.pendingSelection = { view, source, resetSources };
@@ -376,21 +378,8 @@ function readKey(entry) {
   return STORAGE_PREFIX + encodeURIComponent(entry.workflowId) + ":" + encodeURIComponent(identity);
 }
 
-function isRead(entry) {
-  try { return localStorage.getItem(entry.readKey) === "1"; }
-  catch { return false; }
-}
-
-function markRead(entry) {
-  try {
-    localStorage.setItem(entry.readKey, "1");
-    // An explicit read during the undo window supersedes the bulk operation.
-    pendingReadUndo?.snapshot.delete(entry.readKey);
-    // Writing an existing "1" emits no storage event, so tell other open tabs.
-    readChannel?.postMessage(entry.readKey);
-  }
-  catch { /* The timeline remains usable when browser storage is unavailable. */ }
-}
+function isRead(entry) { return readState.isRead(entry); }
+function markRead(entry) { void readState.mark(entry); }
 
 function restoreReadUndoFocus() {
   const target = $("image-lightbox").open ? $("lightbox-close") : state.readerOpen ? $("article-title")
@@ -411,55 +400,32 @@ function dismissReadUndo() {
 
 function updateReadUndoCountdown() {
   if (!pendingReadUndo) return;
-  const remaining = pendingReadUndo.expiresAt - Date.now();
-  if (remaining <= 0) return dismissReadUndo();
+  const remaining = readState.remaining(pendingReadUndo);
+  if (remaining <= 0) { void readState.finishBulk(); return; }
   $("read-undo-seconds").textContent = String(Math.ceil(remaining / 1000));
 }
 
-function markWorkflowRead(event) {
-  // Only the latest bulk operation can be undone. Never replace all storage.
-  dismissReadUndo();
-  const snapshot = new Map();
-  for (const entry of filteredEntries()) {
-    try {
-      const previous = localStorage.getItem(entry.readKey);
-      if (previous === "1" || snapshot.has(entry.readKey)) continue;
-      localStorage.setItem(entry.readKey, "1");
-      snapshot.set(entry.readKey, previous);
-    } catch { /* Do not offer undo for a write that failed. */ }
-  }
-  updateReadState();
-  if (!snapshot.size) return;
-  pendingReadUndo = { snapshot, expiresAt: Date.now() + READ_UNDO_MS };
-  listMeta.show();
-  $("read-undo-message").textContent = "已将 " + snapshot.size + " 篇文章标为已读";
-  moveUndoToast();
-  $("read-undo-toast").hidden = false;
+function syncReadUndo() {
+  const batch = readState.pending;
+  if (!batch) { if (pendingReadUndo) { dismissReadUndo(); readScroll.reset(); } return; }
+  if (pendingReadUndo?.id === batch.id) return;
+  dismissReadUndo(); pendingReadUndo = batch; listMeta.show(); readScroll.reset();
+  $("read-undo-message").textContent = "已将 " + batch.keys.length + " 篇文章标为已读";
+  moveUndoToast(); $("read-undo-toast").hidden = false;
   updateReadUndoCountdown();
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const remaining = readState.remaining(batch);
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   readUndoAnimation = $("read-undo-progress").animate(
-    [{ strokeDashoffset: 0 }, { strokeDashoffset: 1 }],
-    { duration: READ_UNDO_MS, easing: reduced ? "steps(6, end)" : "linear", fill: "forwards" },
-  );
+    [{ strokeDashoffset: 1 - remaining / READ_UNDO_MS }, { strokeDashoffset: 1 }],
+    { duration: remaining, easing: reduced ? "steps(6, end)" : "linear", fill: "forwards" });
   readUndoTicker = setInterval(updateReadUndoCountdown, 100);
-  readUndoTimer = setTimeout(dismissReadUndo, READ_UNDO_MS);
-  if (event.detail === 0) $("undo-read").focus({ preventScroll: true });
 }
 
-function undoWorkflowRead() {
-  if (!pendingReadUndo) return;
-  // Check the deadline even if a background tab's timer was throttled.
-  if (Date.now() >= pendingReadUndo.expiresAt) return dismissReadUndo();
-  for (const [key, previous] of pendingReadUndo.snapshot) {
-    try {
-      if (localStorage.getItem(key) !== "1") continue;
-      if (previous === null) localStorage.removeItem(key);
-      else localStorage.setItem(key, previous);
-    } catch { /* Storage can become unavailable while the toast is open. */ }
-  }
-  updateReadState();
-  dismissReadUndo();
+async function markWorkflowRead(event) {
+  await readState.bulk(filteredEntries());
+  if (event.detail === 0 && pendingReadUndo) $("undo-read").focus({ preventScroll: true });
 }
+async function undoWorkflowRead() { await readState.undo(); }
 
 function safeWebURL(value, base = window.location.href) {
   if (!value?.trim()) return "";
@@ -1131,6 +1097,7 @@ function renderFilters() {
 }
 
 function renderTimeline() {
+  readScroll?.reset();
   syncShell();
   renderFilters();
   renderSourceIndex();
@@ -1228,7 +1195,7 @@ function updateEntryState(button, entry) {
 function updateReadState() {
   if (state.activeView === "podcast") { renderTimeline(); return; }
   if (!state.readerOpen && document.body.classList.contains("continuity") && (state.unreadOnly || state.sourceIndex)) {
-    renderTimeline(); return;
+    if (state.sourceIndex) { renderTimeline(); return; }
   }
   const scrollTop = $("timeline-scroll").scrollTop;
   const entriesByKey = new Map(state.entries.map((entry) => [entry.key, entry]));
@@ -1241,10 +1208,7 @@ function updateReadState() {
   $("unread-summary").textContent = unread + " 篇未读";
   $("continuity-summary").textContent = $("unread-summary").textContent;
   $("mark-workflow-read").hidden = unread === 0 || state.sourceIndex;
-  if (state.unreadOnly && document.body.classList.contains("continuity")) {
-    const visibleKeys = new Set(filteredEntries().map(entry => entry.key));
-    for (const row of $("article-list").children) row.hidden = !visibleKeys.has(row.dataset.entry);
-  }
+  $("mark-workflow-read").disabled = !!readState.pendingSubject;
   // Read typography can resize rows; preserve position instead of treating
   // the browser's scroll anchoring adjustment as an upward gesture.
   $("timeline-scroll").scrollTop = scrollTop;
@@ -1552,6 +1516,7 @@ function switchArticle(offset, keyboard = false) {
 }
 
 function restoreList(snapshot) {
+  readScroll.reset();
   if (!snapshot) return;
   if (state.activeView !== snapshot.view || state.activeSource !== snapshot.source || state.unreadOnly !== Boolean(snapshot.unreadOnly)
       || state.sourceIndex !== Boolean(snapshot.sourceIndex) || state.sourceQuery !== (snapshot.sourceQuery || "")) {
@@ -1833,6 +1798,7 @@ async function refreshDirectory() {
 }
 
 async function refreshFeeds({ directory = true, force = true } = {}) {
+  await readState.ready;
   if (state.loading || settingsActive) return;
   state.loading = true;
   loadingScope = scopeKey();
@@ -1906,6 +1872,7 @@ async function refreshFeeds({ directory = true, force = true } = {}) {
     }
     renderTimeline();
   } finally {
+    await readState.configure(state.entries, state.feeds.map(feed => feed.id));
     // A resolved article link needs no audio catalog. An unresolved target may
     // be an audio projection outside the RSS window; preserve those deep links.
     const route = currentRoute();
@@ -2174,15 +2141,7 @@ $("article-view").addEventListener("scroll", saveReadingPosition, { passive: tru
 window.addEventListener("pagehide", saveReadingPosition);
 window.addEventListener("popstate", routeFromLocation);
 window.addEventListener("hashchange", routeFromLocation);
-window.addEventListener("storage", (event) => {
-  if (event.storageArea !== localStorage) return;
-  if (event.key === null) pendingReadUndo?.snapshot.clear();
-  else pendingReadUndo?.snapshot.delete(event.key);
-  if (event.key === null || event.key.startsWith(STORAGE_PREFIX)) updateReadState();
-});
-readChannel?.addEventListener("message", (event) => {
-  if (typeof event.data === "string") { pendingReadUndo?.snapshot.delete(event.data); updateReadState(); }
-});
+readState.subscribe(() => { updateReadState(); syncReadUndo(); });
 
 new ResizeObserver(() => {
   document.documentElement.style.setProperty("--read-undo-height", $("read-undo-toast").getBoundingClientRect().height + "px");
@@ -2193,9 +2152,16 @@ if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261210.002", { scope: "/reader" }).catch(() => {}));
 }
 
+const readScroll = createReadScroll({
+  scroller: $("timeline-scroll"), list: $("article-list"), header: document.querySelector(".list-header"),
+  readState, entries: () => state.activeView === "podcast" ? [] : state.entries,
+  blocked: () => state.readerOpen || settingsActive || state.loading || state.sourceIndex || state.filtersOpen
+    || !!document.querySelector("dialog[open],.account-page:not([hidden])") || $("shell-root").inert
+    || document.body.classList.contains("views-open"),
+});
+mountReadChrome({ preferences: () => void openSettings("/reader/settings/preferences") });
 initializeShell();
-routeFromLocation();
-refreshFeeds();
+void readState.ready.then(() => { syncReadUndo(); routeFromLocation(); return refreshFeeds(); });
 
 configureAccount({
   openSettings,

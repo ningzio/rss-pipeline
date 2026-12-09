@@ -1,0 +1,14 @@
+.read-merge-dialog {box-sizing:border-box;width:min(520px,calc(100vw - 40px));max-height:calc(100dvh - 48px);padding:28px;margin:auto;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font:14px/1.7 var(--ui);overflow:auto}
+.read-merge-dialog::backdrop {background:rgb(0 0 0 / 35%)}
+.read-merge-dialog h2 {font-size:22px;line-height:1.5;margin:0 0 16px}
+.read-merge-dialog p {margin:12px 0;overflow-wrap:anywhere}
+.read-merge-dialog .read-sync-actions {display:grid;gap:10px;margin:24px 0 16px}
+.read-merge-dialog button {min-height:44px;padding:10px 16px;border:1px solid var(--line);border-radius:6px;font:inherit;color:var(--ink);background:var(--paper);cursor:pointer}
+.read-merge-dialog .button-primary {color:var(--on-accent);background:var(--accent);border-color:var(--accent)}
+.read-merge-dialog :focus-visible {outline:2px solid var(--ring);outline-offset:3px}
+.read-merge-dialog .field-hint {color:var(--muted);font-size:13px}
+.read-sync-note {display:block;text-align:left;font:12px/1.7 var(--ui);color:var(--muted);background:none;border:0;padding:12px 0;cursor:pointer;min-height:44px}
+.read-sync-attention {position:relative}
+.read-sync-attention::after {content:"";position:absolute;right:5px;top:5px;width:6px;height:6px;background:var(--accent);border-radius:50%}
+@media(max-width:767px) {.read-merge-dialog {padding:24px}}
+.picture-title {margin:10px 0 4px;color:var(--ink);font:500 14px/1.6 var(--ui);overflow-wrap:anywhere}
