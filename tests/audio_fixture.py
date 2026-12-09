@@ -144,7 +144,7 @@ def build_fixture(state: Path):
     @app.get("/fixtures/podcast/{scene}")
     async def scene_page(scene: str):
         text = READER_ASSETS.with_name("reader_page.html").read_text()
-        text = text.replace('/reader/assets/reader.js?v=20261209.174', "/fixtures/audio-boot.js?scene=" + scene)
+        text = text.replace('/reader/assets/reader.js?v=20261209.175', "/fixtures/audio-boot.js?scene=" + scene)
         return HTMLResponse(text, headers={"Cache-Control": "no-store"})
 
     @app.get("/fixtures/audio-boot.js")
@@ -156,7 +156,7 @@ if(['player','queue','reader'].includes(scene)){
  localStorage.setItem('rss-reader:audio:v1:guest:current',JSON.stringify(NATIVE));
  localStorage.setItem('rss-reader:audio:v1:guest:progress',JSON.stringify({[NATIVE]:{position:6,completed:false}}));
 }
-await import('/reader/assets/reader.js?v=20261209.174');
+await import('/reader/assets/reader.js?v=20261209.175');
 const until = async (fn) => { for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,50));} };
 await until(()=>document.querySelectorAll('.podcast-entry').length >= 6);
 await document.fonts.ready;

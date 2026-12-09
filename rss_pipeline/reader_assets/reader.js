@@ -1,11 +1,11 @@
-import { configureAccount, initAccount, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261209.174";
-import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261209.174";
-import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261209.174";
-import { createSocialRenderer } from "./reader-social.js?v=20261209.174";
-import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261209.174";
-import { createAudioController } from "./reader-audio.js?v=20261209.174";
-import { createMediaRenderer } from "./reader-media.js?v=20261209.174";
-import { createImageChrome } from "./reader-continuity.js?v=20261209.174";
+import { configureAccount, initAccount, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261209.175";
+import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261209.175";
+import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261209.175";
+import { createSocialRenderer } from "./reader-social.js?v=20261209.175";
+import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261209.175";
+import { createAudioController } from "./reader-audio.js?v=20261209.175";
+import { createMediaRenderer } from "./reader-media.js?v=20261209.175";
+import { createImageChrome } from "./reader-continuity.js?v=20261209.175";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
@@ -134,9 +134,9 @@ async function openSettings(path = "/reader/settings", fromHistory = false) {
     if (!settingsUI) {
       const style = document.createElement("link");
       style.rel = "stylesheet";
-      style.href = "/reader/assets/settings.css?v=20261209.174";
+      style.href = "/reader/assets/settings.css?v=20261209.175";
       document.head.append(style);
-      const { mountSettings } = await import("./settings.js?v=20261209.174");
+      const { mountSettings } = await import("./settings.js?v=20261209.175");
       settingsUI = await mountSettings($("settings-root"), {
         onReturn: (view) => {
           if (view && settingsBookmark) {
@@ -224,7 +224,9 @@ function syncShell() {
     panel.removeAttribute("aria-modal");
   }
   for (const node of [$("timeline-view"), $("view-bottom"), document.querySelector(".rail"), $("toggle-workflows")]) {
-    node.inert = overlay || (state.readerOpen && node === $("timeline-view"));
+    node.inert = overlay
+      || (document.body.classList.contains("views-open") && node === $("timeline-view"))
+      || (state.readerOpen && node === $("timeline-view"));
   }
   $("reader-layer").inert = overlay;
   $("reader-expand-sources").setAttribute("aria-expanded", String(wide.matches ? !sidebarCollapsed : overlay));
@@ -953,7 +955,7 @@ function renderSourceIndex() {
 function closeViewPicker() {
   document.body.classList.remove("views-open");
   $("continuity-views").setAttribute("aria-expanded", "false");
-  if (document.body.classList.contains("continuity")) $("timeline-view").inert = false;
+  syncShell();
 }
 
 function sourceLabel(entry) {
@@ -1738,6 +1740,9 @@ async function refreshFeeds() {
   state.loading = true;
   $("refresh").disabled = true;
   $("refresh").setAttribute("aria-busy", "true");
+  $("continuity-refresh").disabled = true;
+  $("continuity-refresh").setAttribute("aria-busy", "true");
+  $("continuity-refresh").setAttribute("aria-label", "正在刷新订阅");
   $("sync-status").textContent = "正在刷新";
   renderTimeline();
   try {
@@ -1839,8 +1844,14 @@ async function refreshFeeds() {
     state.loading = false;
     $("refresh").disabled = false;
     $("refresh").setAttribute("aria-busy", "false");
+    $("continuity-refresh").disabled = false;
+    $("continuity-refresh").setAttribute("aria-busy", "false");
+    $("continuity-refresh").setAttribute("aria-label", "刷新订阅");
     $("article-list").setAttribute("aria-busy", "false");
     renderTimeline();
+    if (document.body.classList.contains("views-open")) {
+      $("view-bottom").querySelector(".active")?.focus({ preventScroll: true });
+    }
     if (hasEntryRoute()) routeFromLocation();
     void restoreAuthPosition();
     clearTimeout(preparationTimer);
@@ -1874,16 +1885,24 @@ $("continuity-views").addEventListener("click", () => {
   const open = !document.body.classList.contains("views-open");
   document.body.classList.toggle("views-open", open);
   $("continuity-views").setAttribute("aria-expanded", String(open));
-  $("timeline-view").inert = open;
+  syncShell();
   if (open) $("view-bottom").querySelector(".active")?.focus({ preventScroll: true });
 });
-$("view-bottom").addEventListener("keydown", event => {
-  if (!document.body.classList.contains("views-open")) return;
-  if (event.key === "Escape") { event.preventDefault(); closeViewPicker(); $("continuity-views").focus({ preventScroll: true }); }
+document.addEventListener("keydown", event => {
+  if (!document.body.classList.contains("views-open") || settingsActive || event.defaultPrevented
+      || event.target.closest("dialog[open]")) return;
+  const buttons = Array.from($("view-bottom").querySelectorAll("button"));
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeViewPicker();
+    $("continuity-views").focus({ preventScroll: true });
+    return;
+  }
   if (event.key === "Tab") {
-    const buttons = Array.from($("view-bottom").querySelectorAll("button"));
     const index = buttons.indexOf(document.activeElement);
-    if (event.shiftKey ? index <= 0 : index === buttons.length - 1) { event.preventDefault(); buttons[event.shiftKey ? buttons.length - 1 : 0].focus(); }
+    const destination = event.shiftKey ? (index <= 0 ? buttons.length - 1 : null)
+      : (index < 0 || index === buttons.length - 1 ? 0 : null);
+    if (destination !== null) { event.preventDefault(); buttons[destination].focus(); }
   }
 });
 $("reader-layer").addEventListener("click", event => {
@@ -2096,7 +2115,7 @@ new ResizeObserver(() => {
 }).observe($("read-undo-toast"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261209.174", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261209.175", { scope: "/reader" }).catch(() => {}));
 }
 
 initializeShell();
