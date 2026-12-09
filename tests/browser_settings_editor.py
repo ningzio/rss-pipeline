@@ -115,7 +115,7 @@ def run(base, out, executable=None):
         source(page, "新聚合来源")
         page.get_by_role("radio", name="图片", exact=True).check()
         saved(page, "保存聚合")
-        expect(page).to_have_url(re.compile(r"/aggregations/editor-new-identity$"))
+        expect(page).to_have_url(re.compile(r"/reader/settings\?tab=workflows&workflow=editor-new-identity$"))
         expect(page.get_by_role("textbox", name="聚合 ID")).to_have_value("editor-new-identity")
         expect(page.get_by_role("textbox", name="聚合 ID")).to_have_attribute("readonly", "")
         checks.append("New aggregate custom stable ID and view save preserves detail route")
