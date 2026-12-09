@@ -605,16 +605,30 @@ class Store:
                 "SELECT 1 FROM source_state WHERE workflow_id=? LIMIT 1", (self.workflow_id,),
             ).fetchone() is not None
 
-    def latest_entries(self, limit: int) -> list[FeedEntry]:
+    def latest_entries(
+        self, limit: int, source_keys: set[str] | None = None,
+    ) -> list[FeedEntry]:
+        """Optionally apply current membership before the display limit; keep NULL provenance."""
         with closing(self.database.connect()) as db:
+            source_filter = ""
+            parameters: list = [self.workflow_id]
+            if source_keys is not None:
+                source_filter = " AND (e.source_key IS NULL"
+                if source_keys:
+                    source_filter += " OR e.source_key IN (" + ",".join(
+                        "?" for _ in source_keys
+                    ) + ")"
+                source_filter += ")"
+                parameters.extend(sorted(source_keys))
+            parameters.append(limit)
             rows = db.execute(
                 "SELECT e.item, e.source_key, s.feed_title, e.fetched_at, e.sort_date "
                 "FROM entries e "
                 "LEFT JOIN source_state s "
                 "ON s.workflow_id=e.workflow_id AND s.source_key=e.source_key "
-                "WHERE e.workflow_id=? AND e.state='published' "
+                "WHERE e.workflow_id=? AND e.state='published'" + source_filter + " "
                 "ORDER BY e.sort_date DESC, e.id DESC LIMIT ?",
-                (self.workflow_id, limit),
+                parameters,
             ).fetchall()
         return [
             FeedEntry(

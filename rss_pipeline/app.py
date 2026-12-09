@@ -5,7 +5,7 @@ import os
 import re
 import secrets
 import sqlite3
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from email.utils import format_datetime
 from html import escape
@@ -30,10 +30,18 @@ from .audio_media import PublicMedia
 from .audio_routes import ITUNES_NS
 from .audio_routes import router as audio_router
 from .auth import router as auth_router
-from .config import AIProvider, Config, SourceView, WorkflowConfig, public_source_id
+from .config import (
+    AIProvider,
+    Config,
+    SourceView,
+    SubscriptionConfig,
+    WorkflowConfig,
+    public_source_id,
+)
 from .config_db import ConfigDB
 from .config_file import ConfigFile
 from .config_secrets import SecretStore, resolve_secret
+from .entry_visibility import active_source_keys, entry_is_visible, identify_entry_source
 from .items import Artifact, Item, plain_text, xml_text
 from .network import Fetcher, LimitedFetcher, PublicFetcher, public_connector
 from .oauth import OAuthService
@@ -109,27 +117,16 @@ def _source_display_name(source, entry) -> str:
 
 
 def _entry_source(sources, entry):
-    if entry.source_key is not None:
-        return sources.get(entry.source_key)
-    # Old entries can predate source_key while conditional fetches keep returning
-    # 304. Recover only an exact, unique configured repository or RSSHub X user.
-    match = re.fullmatch(r"https://github\.com/([^/]+/[^/]+)/releases/tag/.+", entry.item.link)
-    if match:
-        feed_url = f"https://github.com/{match[1]}/releases.atom".casefold()
-        candidates = [s for s in sources.values() if str(s.url).split("?", 1)[0].casefold() == feed_url]
-    elif match := re.fullmatch(
-        r"https://(?:x\.com|twitter\.com)/([^/]+)/status/[0-9]+(?:[?#].*)?", entry.item.link,
-    ):
-        feed = re.compile(r"https?://[^/]+/twitter/user/" + re.escape(match[1]), re.I)
-        candidates = [s for s in sources.values() if feed.fullmatch(str(s.url).split("?", 1)[0])]
-    else:
-        return None
-    return candidates[0] if len(candidates) == 1 else None
+    return identify_entry_source(sources, entry)
 
 
-def _render_feed(workflow: WorkflowConfig, url: str, entries: list[FeedEntry]) -> bytes:
+def _render_feed(
+    workflow: WorkflowConfig, url: str, entries: list[FeedEntry],
+    subscriptions: Sequence[SubscriptionConfig] = (),
+) -> bytes:
     title = workflow.title or workflow.id
     sources = {source.key: source for source in workflow.sources}
+    active_keys = active_source_keys(workflow, subscriptions)
     root = ET.Element("rss", version="2.0")
     channel = ET.SubElement(root, "channel")
     ET.SubElement(channel, "title").text = xml_text(title)
@@ -137,6 +134,8 @@ def _render_feed(workflow: WorkflowConfig, url: str, entries: list[FeedEntry]) -
     ET.SubElement(channel, "description").text = xml_text(title)
     ET.SubElement(channel, "ttl").text = str(workflow.ttl_minutes)
     for entry in entries:
+        if not entry_is_visible(workflow, entry, active_keys):
+            continue
         item = entry.item
         source = _entry_source(sources, entry)
         source_name = _source_display_name(source, entry) if source else None
@@ -221,9 +220,13 @@ def _render_feed(workflow: WorkflowConfig, url: str, entries: list[FeedEntry]) -
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
-def _read_feed(workflow: WorkflowConfig, store: Store, url: str) -> tuple[bytes, str]:
-    entries = store.latest_entries(workflow.keep_latest)
-    body = _render_feed(workflow, url, entries)
+def _read_feed(
+    workflow: WorkflowConfig, store: Store, url: str,
+    subscriptions: Sequence[SubscriptionConfig] = (),
+) -> tuple[bytes, str]:
+    active_keys = active_source_keys(workflow, subscriptions)
+    entries = store.latest_entries(workflow.keep_latest, active_keys)
+    body = _render_feed(workflow, url, entries, subscriptions)
     return body, '"' + hashlib.sha256(body).hexdigest() + '"'
 
 
@@ -632,11 +635,14 @@ def create_app(
                 if not secret or not secrets.compare_digest(token.encode(), secret.encode()):
                     raise HTTPException(status_code=404)
             poller = request.app.state.pollers.get(workflow_id)
+            subscriptions = request.app.state.subscriptions
         if poller is None:
             raise HTTPException(status_code=503, detail="Workflow state is unavailable")
         url = str(request.url_for("feed", workflow_id=workflow_id))
         try:
-            body, etag = await asyncio.to_thread(_read_feed, workflow, poller.store, url)
+            body, etag = await asyncio.to_thread(
+                _read_feed, workflow, poller.store, url, subscriptions,
+            )
         except sqlite3.Error:
             logger.error("workflow=%s could not read cached feed", workflow_id)
             raise HTTPException(status_code=503, detail="Workflow state is unavailable") from None

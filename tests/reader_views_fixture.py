@@ -6,6 +6,7 @@ same-name sources and the approved classification; no production data is read.
 
 import hashlib
 import os
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -111,6 +112,10 @@ def build_fixture(state, port):
                 guid=fixture_guid("legacy"), title="旧条目仍然可达", link="", published=now - timedelta(days=2),
                 content="<p>没有来源元信息的旧正文。</p>", summary="", source="fixture",
             )], {}, [])
+            # This case models pre-provenance rows, not a known removed source.
+            with closing(database.connect()) as db, db:
+                db.execute("UPDATE entries SET source_key=NULL WHERE workflow_id=?",
+                           (workflow.id,))
     app = create_app(settings, state, fetcher=FixtureFetcher())
 
     @app.get("/fixtures/mountain.jpg")

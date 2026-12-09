@@ -71,6 +71,17 @@ class AudioStore:
                 "SELECT * FROM audio_assets ORDER BY created_at DESC,id",
             )]
 
+    def source_keys(self, asset_id: str | None = None) -> dict[tuple[str, str], str | None]:
+        """Stored provenance for cached parents, including those outside the RSS window."""
+        with closing(self.database.connect()) as db:
+            rows = db.execute(
+                "SELECT a.workflow_id, a.guid, e.source_key FROM audio_assets a "
+                "JOIN entries e ON e.workflow_id=a.workflow_id AND e.guid=a.guid "
+                "WHERE e.state='published'" + (" AND a.id=?" if asset_id else ""),
+                (asset_id,) if asset_id else (),
+            )
+            return {(row["workflow_id"], row["guid"]): row["source_key"] for row in rows}
+
     def put_asset(self, asset: dict) -> None:
         keys = list(asset)
         with closing(self.database.connect()) as db, db:

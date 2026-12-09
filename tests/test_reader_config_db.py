@@ -175,8 +175,10 @@ def test_subscription_writes_and_modes_roundtrip_in_authoritative_db(tmp_path, m
     assert all(s.workflow_id != "photography" for s in ConfigDB(database).load()[1].subscriptions)
 
 
-def test_software_blog_split_retains_six_urls_history_and_x_account(tmp_path, monkeypatch):
+def test_software_blog_split_keeps_history_and_filters_disabled_source(tmp_path, monkeypatch):
     database, _, _ = legacy_database(tmp_path)
+    with closing(database.connect()) as db:
+        entries = [tuple(row) for row in db.execute("SELECT * FROM entries ORDER BY id")]
     monkeypatch.setenv("RSS_PIPELINE_CONFIG_BACKEND", "db")
     monkeypatch.setenv("RSS_PIPELINE_ADMIN_TOKEN", "fixture-reader-db")
     with TestClient(create_app(state_dir=tmp_path, fetcher=ExistingFeeds(), ai=UnusedAI())) as client:
@@ -185,8 +187,7 @@ def test_software_blog_split_retains_six_urls_history_and_x_account(tmp_path, mo
         before = {w["id"]: client.get(f'/feeds/{w["id"]}.xml').content for w in draft["workflows"]}
         software = next(w for w in draft["workflows"] if w["id"] == "software-updates")
         blog = next(s for s in software["sources"] if s["label"] == "Antigravity")
-        # Keep a disabled provenance record while old published items remain.
-        # Removing its metadata would change their title prefix and <source>.
+        # Keep the stored history/provenance, hiding it in the old producer.
         blog["enabled"] = False
         new = deepcopy(software)
         new_blog = {**blog, "enabled": True}
@@ -205,8 +206,22 @@ def test_software_blog_split_retains_six_urls_history_and_x_account(tmp_path, mo
         assert len(saved.json()["subscriptions"]) == 7
         assert saved.json()["subscriptions"][-1]["view"] == "article"
         for identifier, xml in before.items():
-            assert client.get(f"/feeds/{identifier}.xml").content == xml
+            response = client.get(f"/feeds/{identifier}.xml")
+            assert response.status_code == 200
+            if identifier == "software-updates":
+                original = ET.fromstring(xml).findall("channel/item")
+                visible = ET.fromstring(response.content).findall("channel/item")
+                expected = [item for item in original
+                            if not item.findtext("title").startswith("[Antigravity]")]
+                assert len(visible) == len(original) - 2
+                assert [ET.tostring(item) for item in visible] == [
+                    ET.tostring(item) for item in expected
+                ]
+            else:
+                assert response.content == xml
         assert client.get("/feeds/antigravity-blog.xml").status_code == 200
+    with closing(database.connect()) as db:
+        assert [tuple(row) for row in db.execute("SELECT * FROM entries ORDER BY id")] == entries
 
 
 def test_reader_upgrade_backup_failure_leaves_deployed_schema_and_revision(tmp_path, monkeypatch):
