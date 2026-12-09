@@ -9,6 +9,7 @@ import json
 import re
 from pathlib import Path
 
+from browser_reader_continuity import small_reverse_inputs
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,9 +18,11 @@ ROOT = Path(__file__).resolve().parents[1]
 def state(page):
     return page.evaluate("""() => {
       const h = document.querySelector('.list-header'), s = document.querySelector('#timeline-scroll');
-      return {y:s.scrollTop, max:s.scrollHeight-s.clientHeight, opacity:Number(getComputedStyle(h).opacity),
-        transform:h.style.transform, inert:h.inert, hidden:h.getAttribute('aria-hidden'),
-        top:h.getBoundingClientRect().top, position:getComputedStyle(h).position};
+      const computed = getComputedStyle(h);
+      return {y:s.scrollTop, max:s.scrollHeight-s.clientHeight, opacity:Number(computed.opacity),
+        transform:h.style.transform, computedTransform:computed.transform,
+        computedOpacity:Number(computed.opacity), inert:h.inert, hidden:h.getAttribute('aria-hidden'),
+        top:h.getBoundingClientRect().top, position:computed.position};
     }""")
 
 
@@ -56,6 +59,15 @@ def wheel(page, *deltas):
     page.wait_for_timeout(240)
 
 
+def single_wheel(page, delta):
+    page.mouse.move(page.viewport_size['width']/2, page.viewport_size['height']*.7)
+    page.mouse.wheel(0, delta)
+    page.wait_for_timeout(300)
+    current = state(page)
+    assert current['computedOpacity'] == 1 and not current['inert'], current
+    assert current['computedTransform'] == 'matrix(1, 0, 0, 1, 0, 0)', current
+
+
 def fresh_list(page, base):
     if page.url.startswith(base):
         page.evaluate('history.replaceState(null, "")')
@@ -88,9 +100,12 @@ def touch(page, session, start, end):
 
 def verify(page, base, out, label):
     fresh_list(page, base)
+    reverse_inputs = small_reverse_inputs(page, '#timeline-scroll', '.list-header')
+    fresh_list(page, base)
     mobile = page.viewport_size['width'] < 768
     initial = geometry(page)
     assert state(page)['position'] == 'fixed', state(page)
+    assert state(page)['max'] > 1200, state(page)
     page.screenshot(caret='initial', path=str(out / f'{label}-top.png'))
     page.evaluate("""() => {
       window.chromeWrites=[]; window.chromeShifts=[];
@@ -108,10 +123,11 @@ def verify(page, base, out, label):
     down = state(page)
     page.screenshot(caret='initial', path=str(out / f'{label}-hidden.png'))
     assert geometry(page) == initial, (initial, geometry(page))
-    wheel(page, -16, -16)
+    single_wheel(page, -32)
     shown(page)
     up = state(page)
     assert up['y'] > 500 and 0 < down['y']-up['y'] <= 33, (down, up)
+    assert up['computedOpacity'] == 1 and up['computedTransform'] == 'matrix(1, 0, 0, 1, 0, 0)', up
     assert abs(up['top']-page.locator('#timeline-scroll').bounding_box()['y']) < 1
     assert geometry(page) == initial, (initial, geometry(page))
     page.screenshot(caret='initial', path=str(out / f'{label}-revealed.png'))
@@ -134,7 +150,7 @@ def verify(page, base, out, label):
     page.locator('#timeline-scroll').focus()
     wheel(page, 700, 100)
     hidden(page)
-    wheel(page, -16, -16)
+    single_wheel(page, -32)
     shown(page)
     source_switch_y = state(page)['y']
     assert source_switch_y > 500
@@ -187,8 +203,13 @@ def verify(page, base, out, label):
         session.send('Input.dispatchTouchEvent', {'type':'touchCancel','touchPoints':[]})
         touch(page, session, 650, 400)
         hidden(page)
-        touch(page, session, 400, 460)
+        touch_before = state(page)['y']
+        touch(page, session, 400, 432)
         shown(page)
+        touch_after = state(page)
+        assert 0 < touch_before-touch_after['y'] <= 33, (touch_before, touch_after)
+        assert touch_after['computedOpacity'] == 1
+        assert touch_after['computedTransform'] == 'matrix(1, 0, 0, 1, 0, 0)', touch_after
         page.screenshot(caret='initial', path=str(out / f'{label}-touch-revealed.png'))
         session.detach()
 
@@ -211,6 +232,7 @@ def verify(page, base, out, label):
     shown(page)
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     return {'down':down,'up_after_32px':up,'view_switch_y':view_switch_y,'source_switch_y':source_switch_y,
+            'small_reverse_inputs':reverse_inputs,
             'source_item_count':18,'positions':positions,'focused':focused,'geometry':initial,
             'style_writes':len(evidence['writes']),'cls':sum(evidence['shifts']),
             'native_touch':mobile,'reduced_motion':True,'resize':True}

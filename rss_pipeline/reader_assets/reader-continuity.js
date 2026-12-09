@@ -89,8 +89,11 @@ export class ChromeIntent {
     if (dir > 0 && y < (this.mobile ? 84 : 96)) return this.p;
     let distance = Math.abs(dy);
     if (!this.armed) {
+      // A real wheel notch is commonly reported as a single 32px sample. It
+      // is enough to establish a fresh upward gesture, while an untrusted
+      // one-frame jump still needs the normal two-sample continuity check.
       const confirmed = (this.samples >= 2 && t - this.started >= 16)
-        || (fresh && distance >= (this.mobile ? 64 : 96));
+        || (fresh && (dir < 0 ? distance >= 32 : distance >= (this.mobile ? 64 : 96)));
       if (!confirmed || this.distance < threshold) return this.p;
       this.armed = true;
       distance = Math.max(0, this.distance - threshold);
