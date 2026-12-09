@@ -1,4 +1,5 @@
-import { authRequest, refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261209.197";
+import { authRequest, refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261209.198";
+import { readState } from "./read-state.js?v=20261209.198";
 const AUTH = "/reader/api/auth";
 const NAMES = { google: "Google", github: "GitHub", linuxdo: "Linux.do" };
 const KEY = "rss-reader:auth-position:v1";
@@ -46,7 +47,7 @@ function dialog(title, cls = "") {
   const node = element("dialog", "", `account-surface account-dialog ${cls}`);
   const header = element("div", "", "ac-dialog-head");
   const brand = element("span", "", "ac-brand");
-  const img = element("img"); img.src = "/reader/assets/icon.svg?v=20261209.197"; img.width = img.height = 24; img.alt = "";
+  const img = element("img"); img.src = "/reader/assets/icon.svg?v=20261209.198"; img.width = img.height = 24; img.alt = "";
   brand.append(img, document.createTextNode("漫读"));
   const close = button("×", () => node.close(), "ac-close ac-quiet"); close.setAttribute("aria-label", "关闭");
   header.append(brand, close);
@@ -84,12 +85,13 @@ async function providerButtons(parent, intent, returnTo) {
     if (!providers.length) { list.append(element("p", "暂未启用登录方式。你可以继续公开阅读。", "ac-muted")); return; }
     for (const provider of providers) {
       const control = button(`${intent === "link" ? "绑定" : "使用"} ${provider.name}${intent === "link" ? "" : " 登录"}${provider.available ? "" : "（暂不可用）"}`, () => void begin(provider.id, intent, returnTo, parent, control), "ac-provider");
-      if (provider.id === "google") { const img = element("img"); img.src = "/reader/assets/google-g.png?v=20261209.197"; img.alt = ""; control.prepend(img); }
+      if (provider.id === "google") { const img = element("img"); img.src = "/reader/assets/google-g.png?v=20261209.198"; img.alt = ""; control.prepend(img); }
       control.disabled = !provider.available; list.append(control);
     }
   } catch { list.append(element("p", "登录服务暂不可用。请稍后重试，或继续阅读。", "ac-error")); }
 }
 export function openLogin({ intent = "login", returnTo = "/reader", result = "", admin = false } = {}) {
+  if (readState.pending) { void readState.beforeLogin().then(() => openLogin({ intent, returnTo, result, admin })); return; }
   const copy = {
     not_allowlisted: ["此账号尚未获准登录", "漫读目前仅接受受邀账号。你可以换用已受邀的账号，或继续公开阅读。", "此次未建立本站账号，也未登录。"],
     account_disabled: ["此账号已停用", "请联系站点管理员。公开阅读仍可继续。"],
@@ -174,9 +176,11 @@ export function accountAvatar(user, className = "ac-avatar") {
   return fallback();
 }
 export function confirmLogout(all = false) {
-  confirmAction(all ? "退出全部设备？" : "退出漫读？", all ? "包含当前设备，所有本站会话将立即失效。公开阅读仍可继续。" : "仅退出本站，不影响第三方账号。公开阅读仍可继续。", all ? "退出全部设备" : "退出登录", async () => {
+  const pending = readState.status().pending;
+  const note = pending ? " 退出后，这些记录会在下次登录同一账号时继续同步。" : "";
+  confirmAction(all ? "退出全部设备？" : "退出漫读？", (all ? "包含当前设备，所有本站会话将立即失效。公开阅读仍可继续。" : "仅退出本站，不影响第三方账号。公开阅读仍可继续。") + note, all ? "退出全部设备" : "退出登录", async () => {
     await authRequest(all ? "/logout-all" : "/logout", json("POST"));
-    await identityChanged(); closeAccount();
+    await identityChanged(true); closeAccount();
     window.dispatchEvent(new Event("reader:explicitlogout"));
   });
 }

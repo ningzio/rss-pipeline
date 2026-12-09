@@ -1,10 +1,11 @@
-import { accountAvatar, openLogin, showAccount } from "./account.js?v=20261209.197";
-import { refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261209.197";
-import { icon, element, button, input, select, field, modal } from "/admin/assets/visual.js?v=20261209.197";
-import { settingsIcon } from "./settings-icons.js?v=20261209.197";
-import { SettingsEditor, VIEWS } from "./settings-editor.js?v=20261209.197";
+import { accountAvatar, openLogin, showAccount } from "./account.js?v=20261209.198";
+import { refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261209.198";
+import { icon, element, button, input, select, field, modal } from "/admin/assets/visual.js?v=20261209.198";
+import { settingsIcon } from "./settings-icons.js?v=20261209.198";
+import { SettingsEditor, VIEWS } from "./settings-editor.js?v=20261209.198";
+import { renderPreferences } from "./read-preferences.js?v=20261209.198";
 
-const SETTINGS = [["subscriptions", "订阅", "rss", "添加 RSS，安排阅读样式"], ["aggregations", "聚合", "layers", "组合来源与处理动作"], ["keys", "密钥", "key", "管理提供商、模型与密钥"]];
+const SETTINGS = [["subscriptions", "订阅", "rss", "添加 RSS，安排阅读样式"], ["aggregations", "聚合", "layers", "组合来源与处理动作"], ["keys", "密钥", "key", "管理提供商、模型与密钥"], ["preferences", "阅读偏好", "settings", "已读模式与记录同步"]];
 const BASE = "/reader/settings";
 const SUBSCRIPTIONS = "/reader/api/settings/subscriptions";
 const AUTH = "/reader/api/auth";
@@ -73,7 +74,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     clearSecrets();
     if (panel) panel.hidden = true;
     if (!expiration && !dirty && !yamlDirty) root.replaceChildren();
-    renderWall();
+    if (path.startsWith("preferences")) renderPublic(); else renderWall();
   }
 
   async function request(url, options = {}) {
@@ -228,7 +229,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
   function readerRail() {
     const rail = element("aside", "settings-rail"); rail.setAttribute("aria-label", "阅读视图");
     const brand = element("a", "settings-brand"); brand.href = "/reader"; brand.dataset.return = "";
-    brand.setAttribute("aria-label", "返回阅读"); brand.innerHTML = '<img src="/reader/assets/icon.svg?v=20261209.197" width="28" height="28" alt=""><span>漫读</span>';
+    brand.setAttribute("aria-label", "返回阅读"); brand.innerHTML = '<img src="/reader/assets/icon.svg?v=20261209.198" width="28" height="28" alt=""><span>漫读</span>';
     rail.append(brand);
     const views = element("nav", "settings-reader-views"); views.setAttribute("aria-label", "阅读视图");
     VIEWS.forEach(([view, label]) => {
@@ -250,6 +251,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
   function navigation() {
     const nav = element("nav", "settings-nav"); nav.setAttribute("aria-label", "设置分类");
     for (const [id, label, glyph] of SETTINGS) nav.append(navLink(id, label, glyph));
+    for (const link of nav.querySelectorAll("a[data-route]")) if (path === link.dataset.route || path.startsWith(link.dataset.route + "/")) link.setAttribute("aria-current", "page");
     const account = button("账户与登录方式", () => void showAccount("/reader/account"), { style: "quiet" });
     account.classList.add("settings-nav-account"); nav.append(account);
     if (IdentityAdapter.current().session?.admin_authenticated) nav.append(navLink("access", "用户与访问", "settings"));
@@ -321,9 +323,8 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     stage.querySelectorAll(":scope > :not(.settings-editor-shell)").forEach((entry) => entry.remove());
     editorShell.hidden = true;
     notice.hidden = true;
-    if (path === "preferences") {
-      stage.prepend(intro("阅读偏好", "已读与阅读偏好保存在本机，公开阅读无需登录。"));
-      stage.append(element("p", "field-hint", "跨设备同步将通过阅读账户提供。本机已读继续可用。"));
+    if (path.startsWith("preferences")) {
+      renderPreferences(stage, { details: path.endsWith("/records"), navigate: route, login: () => openLogin({ returnTo: "/reader/settings/preferences" }) });
       savebar.hidden = true; return;
     }
     if (!path) {
@@ -523,7 +524,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     const wall = element("div", "settings-auth-wall");
     const top = pageHeading();
     const main = element("div", "settings-public-directory"); main.append(accountSummary());
-    if (path === "preferences") main.append(intro("阅读偏好", "阅读记录保存在此浏览器。跨设备同步需要阅读账户。"), element("p", "field-hint", "本机已读继续可用；阅读方式由当前阅读器提供。"), navLink("", "设置目录", "back"));
+    if (path.startsWith("preferences")) renderPreferences(main, { details: path.endsWith("/records"), navigate: route, login: () => openLogin({ returnTo: "/reader/settings/preferences" }) });
     else {
       const directory = element("nav", "settings-directory"); directory.setAttribute("aria-label", "设置目录");
       directory.append(element("h2", "", "管理阅读来源"), element("p", "field-hint", "订阅、聚合与密钥由管理员维护。使用已授权账户登录。"));
@@ -614,6 +615,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     if ((dirty || yamlDirty) && !window.confirm("放弃未保存的更改并退出登录？")) return;
     try { await request(`${AUTH}/logout`, { method: "POST" }); }
     catch (failure) { if (failure.status !== 401) { showNotice(failure.message, "error"); return; } }
+    await identityChanged(true);
     clearSecrets(); dirty = yamlDirty = false; initialized = false; etag = yamlETag = null; lastSaved = null; editor = null;
     root.replaceChildren(); lock(false);
   }
@@ -630,9 +632,9 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
   window.addEventListener("beforeunload", unload);
 
   void (async () => {
-    renderWall();
+    if (path.startsWith("preferences")) renderPublic(); else renderWall();
     try { const result = await request(`${AUTH}/session`); csrf = result.data.csrf_token || result.data.csrf || ""; await refreshIdentity(); if (result.data.admin_authenticated) await unlock(); else if (!new URLSearchParams(location.search).has("emergency")) renderPublic(); else lock(false); }
-    catch (failure) { if (failure.status !== 401) renderWall(failure.message || "暂时无法连接认证服务，请重试。"); }
+    catch (failure) { if (path.startsWith("preferences")) renderPublic(); else if (failure.status !== 401) renderWall(failure.message || "暂时无法连接认证服务，请重试。"); }
   })();
 
   return {
@@ -640,10 +642,10 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
       const reopening = !active; active = true; root.hidden = false; document.body.classList.add("settings-active");
       if (!reopening) { route(nextPath, { external: false }); return; }
       path = nextPath.replace(new RegExp(`^${BASE}`), "").replace(/^\/+|\/+$/g, "");
-      renderWall();
+      if (path.startsWith("preferences")) renderPublic(); else renderWall();
       void (async () => {
         try { const result = await request(`${AUTH}/session`); csrf = result.data.csrf_token || result.data.csrf || ""; await refreshIdentity(); if (result.data.admin_authenticated) await unlock(); else if (!new URLSearchParams(location.search).has("emergency")) renderPublic(); else lock(false); }
-        catch (failure) { lock(failure.status === 401); if (failure.status !== 401) renderWall(failure.message); }
+        catch (failure) { lock(failure.status === 401); if (failure.status !== 401 && !path.startsWith("preferences")) renderWall(failure.message); }
       })();
     },
     returnReading,
