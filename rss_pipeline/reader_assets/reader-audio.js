@@ -215,8 +215,10 @@ export function createAudioController(hooks) {
       } else if (assets.has(current.id)) current = assets.get(current.id);
       if (changed) notifyChange();
       else updateControls();
+      return true;
     } catch (error) {
       if (hooks.podcastActive()) inform(error.message);
+      return false;
     } finally { refreshBusy = false; }
   }
   async function requestListen(entry) {
@@ -764,7 +766,8 @@ export function createAudioController(hooks) {
       try { navigator.mediaSession.setActionHandler(action, handler); } catch { /* Capability varies by browser. */ }
     }
   }
-  setInterval(() => { if ([...assets.values()].some((asset) => ACTIVE.has(asset.state) || asset.state === "downloading")) refresh(); }, 2500);
+  setInterval(() => { if ((hooks.podcastActive() || current && !media.paused)
+    && [...assets.values()].some((asset) => ACTIVE.has(asset.state) || asset.state === "downloading")) refresh(); }, 2500);
   return { refresh, renderEntry, viewEntries, parentAsset, updateControls, renderFilters, extraEntries, loadEntry,
     isPodcast: (entry) => Boolean(parentAsset(entry)) || entry.view === "podcast",
     unfinished: (entry) => Boolean(parentAsset(entry)) && !progressValue(parentAsset(entry).id).completed,

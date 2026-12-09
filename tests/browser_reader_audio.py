@@ -11,6 +11,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import urlparse
 
+from browser_reader_views import source
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,6 +61,64 @@ def wait_media(page, predicate):
             return
         page.wait_for_timeout(100)
     raise AssertionError("Media condition did not settle")
+
+
+def lazy_loading_flow(browser, base, output):
+    """Article boot/refresh never load the audio catalog, even after a visit."""
+    result = {}
+    for width, height in ((1440, 1000), (390, 844)):
+        context = browser.new_context(viewport={"width": width, "height": height},
+                                      service_workers="block", reduced_motion="reduce")
+        page = context.new_page()
+        requests, errors = [], []
+        page.on("request", lambda request: requests.append(urlparse(request.url).path))
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(base + "/reader")
+        expect(page.locator(".entry")).to_have_count(5)
+        expect(page.locator("#refresh")).to_be_enabled()
+        assert "/reader/api/audio" not in requests
+        assert "/feeds/show.xml" not in requests
+        requests.clear()
+        nav(page, "podcast")
+        expect(page.locator(".podcast-entry")).to_have_count(7)
+        expect(page.locator("#refresh")).to_be_enabled()
+        assert "/feeds/show.xml" in requests and "/reader/api/audio" in requests
+        assert "/feeds/essays.xml" not in requests and "/feeds/mixed.xml" not in requests
+        native = row(page, "从奉贤到市区：城市是如何连接起来的")
+        native.get_by_role("button", name="播放", exact=True).click()
+        wait_media(page, "a=>a.currentTime>0.3")
+        native.get_by_role("button", name="暂停", exact=True).click()
+        native.get_by_role("button", name="从奉贤到市区：城市是如何连接起来的", exact=True).click()
+        expect(page.locator("#reader-layer")).to_be_visible()
+        expect(page.locator("#article-content")).to_contain_text("合成文章和节目说明")
+        page.go_back()
+        expect(page.locator("#reader-layer")).not_to_be_visible()
+        page.screenshot(path=str(output / f"{width}-lazy-podcast.png"))
+        source(page, "文章夹具")
+        expect(page.locator(".podcast-entry")).to_have_count(3)
+        requests.clear()
+        page.reload()
+        expect(page.locator(".podcast-entry")).to_have_count(3)
+        expect(page.locator("#refresh")).to_be_enabled()
+        assert {path for path in requests if path.startswith("/feeds/")} == {"/feeds/essays.xml"}
+        assert "/reader/api/audio" in requests
+        nav(page, "article")
+        expect(page.locator(".entry")).to_have_count(5)
+        requests.clear()
+        page.locator("#continuity-refresh" if width < 768 else "#refresh").click()
+        expect(page.locator("#refresh")).to_be_enabled()
+        # The fixture contains a generating TTS job. Its timer must stay quiet
+        # while the article view is active and playback is paused.
+        page.wait_for_timeout(3000)
+        assert "/reader/api/audio" not in requests
+        assert "/feeds/show.xml" not in requests
+        assert not errors, errors
+        result[str(width)] = {"no_catalog_on_article_boot_or_refresh": True,
+                              "podcast_loads_on_selection": True,
+                              "saved_podcast_source_only": True,
+                              "playback_and_description": True, "javascript_errors": errors}
+        context.close()
+    return result
 
 
 def dismiss_playback(page, output, name):
@@ -471,6 +530,7 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch()
         result["chromium"] = browser.version
+        result["lazy_loading"] = lazy_loading_flow(browser, args.base_url, out)
         for width, height in ((1440, 1000), (768, 1024), (390, 844), (360, 800), (320, 568)):
             for theme in ("light", "dark"):
                 context = browser.new_context(viewport={"width": width, "height": height}, color_scheme=theme,

@@ -64,6 +64,7 @@ const state = {
   feedErrors: new Set(),
   loadedFeeds: new Set(),
   pendingFeeds: new Set(),
+  audioLoaded: false,
   directoryError: false,
   listScrollY: 0,
   baseSnapshot: null,
@@ -109,6 +110,7 @@ let sidebarWidth = 248;
 let settingsUI, settingsBookmark, settingsActive = false, settingsDepth = 0;
 let preparationTimer;
 let refreshAfterSettings = false, settingsReturnAuthorized = false, settingsDirtyBack = false;
+let loadingScope = "", scopeController, scopeLoadPending = false;
 
 async function openSettings(path = "/reader/settings", fromHistory = false) {
   if (!settingsActive) {
@@ -252,6 +254,7 @@ function selectList(view, source, resetSources = false) {
   listMeta.reset();
   if (resetSources) $("feed-filters").scrollTop = 0;
   history.replaceState({ ...history.state, readerVersion: 2, list: snapshotList() }, "");
+  ensureScope();
 }
 
 function selectView(view) {
@@ -860,6 +863,51 @@ function subscriptionIdentity(feed) {
   return JSON.stringify([feed.id, "subscription:" + feed.subscriptionId]);
 }
 
+function routeFeedId() {
+  const route = currentRoute();
+  return route.kind === "entry" ? route.feedId
+    : route.kind === "legacy" ? JSON.parse(route.key)[0] : null;
+}
+
+function scopeKey() {
+  return JSON.stringify([routeFeedId(), state.activeView, state.activeSource]);
+}
+
+function scopeFeeds() {
+  const target = routeFeedId();
+  if (target) return state.feeds.filter((feed) => feed.id === target);
+  return state.feeds.filter((feed) => (normalizeView(feed.view) === state.activeView
+      || state.activeView === "podcast" && state.activeSource !== "*")
+    && (state.activeSource === "*" || subscriptionIdentity(feed) === state.activeSource));
+}
+
+function readableFeed(feed) {
+  return feed.status !== "invalid" && feed.status !== "preparing";
+}
+
+function countKnown(view, source = "*") {
+  return state.loaded && !state.directoryError && (view !== "podcast" || state.audioLoaded)
+    && state.feeds.filter((feed) => normalizeView(feed.view) === view
+      && (source === "*" || subscriptionIdentity(feed) === source)).every((feed) =>
+      !readableFeed(feed) || state.loadedFeeds.has(feed.id) && !state.feedErrors.has(feed.id));
+}
+
+function ensureScope() {
+  if (settingsActive) return;
+  if (state.loading) {
+    if (loadingScope !== scopeKey()) {
+      scopeLoadPending = true;
+      scopeController?.abort();
+    }
+    return;
+  }
+  if (!state.loaded) return;
+  if (scopeFeeds().some((feed) => readableFeed(feed) && !state.loadedFeeds.has(feed.id)
+      && !state.feedErrors.has(feed.id)) || state.activeView === "podcast" && !state.audioLoaded) {
+    void refreshFeeds({ directory: false, force: false });
+  }
+}
+
 function reconcileSubscriptions() {
   const selected = state.feeds.find((feed) => subscriptionIdentity(feed) === state.activeSource);
   const articleFeed = state.activeArticle && state.feeds.find((feed) => feed.id === state.activeArticle.workflowId);
@@ -933,7 +981,8 @@ function renderSourceIndex() {
   const panel = $("continuity-source-index");
   panel.hidden = !state.sourceIndex;
   if (!state.sourceIndex) return;
-  $("continuity-source-summary").textContent = sourcesForView().length + " 个来源，" + unreadCount(viewEntries()) + " 篇未读";
+  $("continuity-source-summary").textContent = sourcesForView().length + " 个来源，"
+    + (countKnown(state.activeView) ? unreadCount(viewEntries()) + " 篇未读" : "未读数待读取");
   const sources = [{ id: "*", title: "全部来源" }, ...sourcesForView()];
   const query = state.sourceQuery.toLocaleLowerCase();
   const rows = sources.filter(source => source.title.toLocaleLowerCase().includes(query));
@@ -946,11 +995,13 @@ function renderSourceIndex() {
     row.append(sourceMonogram(source.title));
     const name = document.createElement("span"); name.className = "source-index-name"; name.textContent = source.title;
     const detail = document.createElement("span"); detail.className = "source-index-detail";
-    detail.textContent = { preparing:"准备中", paused:"暂停中", invalid:"订阅失效" }[source.status] || entries.length + " 篇文章";
+    const known = countKnown(state.activeView, source.id);
+    detail.textContent = { preparing:"准备中", paused:"暂停中", invalid:"订阅失效" }[source.status]
+      || (known ? entries.length + " 篇文章" : "待读取");
     name.append(detail);
     const count = document.createElement("span"); count.className = "source-index-count";
-    const number = document.createElement("b"); number.textContent = unreadCount(entries);
-    count.append(number, " 篇未读");
+    const number = document.createElement("b"); number.textContent = known ? unreadCount(entries) : "…";
+    count.append(number, known ? " 篇未读" : " 待读取");
     row.append(name, count);
     const arrow = document.createElement("span"); arrow.innerHTML = icon('<path d="m8 4 6 6-6 6"/>'); row.append(arrow);
     return row;
@@ -992,6 +1043,8 @@ function sourcesForView() {
 
 function reconcileSourceSelection() {
   if (state.activeSource === "*" || sourcesForView().some((source) => source.id === state.activeSource)) return;
+  if (state.activeView === "podcast" && !state.audioLoaded
+      && state.feeds.some((feed) => subscriptionIdentity(feed) === state.activeSource)) return;
   // Only a completed directory/feed refresh can prove the selected source is
   // gone. Match the existing "全部" fallback in both filtering and history.
   state.activeSource = "*";
@@ -1019,10 +1072,12 @@ function renderFilters() {
         nav.append(button);
       }
       const unread = view.id === "podcast" ? viewEntries(view.id).filter(audio.unfinished).length : unreadCount(viewEntries(view.id));
-      button.querySelector(".count").textContent = unread;
+      const known = countKnown(view.id);
+      button.querySelector(".count").textContent = known ? unread : "…";
       button.classList.toggle("active", state.activeView === view.id);
       button.setAttribute("aria-pressed", String(state.activeView === view.id));
-      button.setAttribute("aria-label", view.title + "，" + unread + (view.id === "podcast" ? " 条未听完" : " 篇未读"));
+      button.setAttribute("aria-label", view.title + "，" + (known
+        ? unread + (view.id === "podcast" ? " 条未听完" : " 篇未读") : "未读数待读取"));
     }
   }
   const sources = [{ id: "*", title: "全部" }, ...sourcesForView()];
@@ -1055,10 +1110,12 @@ function renderFilters() {
     button.dataset.status = source.status || "ready";
     button.title = source.title + (status ? " · " + status : "");
     const unread = state.activeView === "podcast" ? entries.filter(audio.unfinished).length : unreadCount(entries);
-    button.lastElementChild.textContent = unread;
+    const known = countKnown(state.activeView, source.id);
+    button.lastElementChild.textContent = known ? unread : "…";
     button.classList.toggle("current", state.activeSource === source.id);
     button.setAttribute("aria-pressed", String(state.activeSource === source.id));
-    button.setAttribute("aria-label", button.title + "，" + unread + (state.activeView === "podcast" ? " 条未听完" : " 篇未读"));
+    button.setAttribute("aria-label", button.title + "，" + (known
+      ? unread + (state.activeView === "podcast" ? " 条未听完" : " 篇未读") : "未读数待读取"));
     if (nav.children[index] !== button) nav.insertBefore(button, nav.children[index] || null);
   }
   for (const [id, node] of existing) if (!sources.some((source) => source.id === id)) node.remove();
@@ -1068,7 +1125,9 @@ function renderFilters() {
   $("source-picker-name").textContent = document.body.classList.contains("continuity") && selected.id === "*" ? "全部来源" : selected.title;
   $("source-picker-count").textContent = document.body.classList.contains("continuity") ? selected.id === "*" ? sources.length - 1 : "" : unread;
   $("toggle-workflows").title = selected.title;
-  $("toggle-workflows").setAttribute("aria-label", "选择来源：" + selected.title + "，" + unread + (state.activeView === "podcast" ? " 条未听完" : " 篇未读"));
+  $("toggle-workflows").setAttribute("aria-label", "选择来源：" + selected.title + "，"
+    + (countKnown(state.activeView, state.activeSource)
+      ? unread + (state.activeView === "podcast" ? " 条未听完" : " 篇未读") : "未读数待读取"));
 }
 
 function renderTimeline() {
@@ -1090,7 +1149,7 @@ function renderTimeline() {
   $("list-title").textContent = source?.title || "全部" + view.title;
   const unread = unreadCount(scopedEntries());
   $("unread-summary").textContent = state.activeView === "podcast" ? entries.filter(audio.unfinished).length + " 条未听完"
-    : state.loading && !state.entries.length ? "正在读取" : unread + " 篇未读";
+    : !countKnown(state.activeView, state.activeSource) ? "未读数待读取" : unread + " 篇未读";
   $("continuity-summary").textContent = $("unread-summary").textContent;
   $("mark-workflow-read").hidden = state.activeView === "podcast" || unread === 0;
   $("toggle-workflows").setAttribute("aria-expanded", String(state.sourceIndex || state.filtersOpen));
@@ -1503,6 +1562,7 @@ function restoreList(snapshot) {
     state.sourceQuery = snapshot.sourceQuery || "";
     $("continuity-source-search").value = state.sourceQuery;
     renderTimeline();
+    ensureScope();
   }
   $("timeline-scroll").scrollTop = Number(snapshot.listTop) || 0;
   listMeta.reset();
@@ -1576,7 +1636,10 @@ function routeFromLocation(event) {
     }
     returnFromSettings(); return;
   }
-  if (event?.type === "popstate" || event?.type === "hashchange") state.exitPending = false;
+  if (event?.type === "popstate" || event?.type === "hashchange") {
+    state.exitPending = false;
+    ensureScope();
+  }
   const route = currentRoute();
   if (route.kind === "list") {
     const viewerEntry = state.entries.find((entry) => entry.key === history.state?.timelineViewer);
@@ -1589,6 +1652,7 @@ function routeFromLocation(event) {
     showTimeline();
     syncSourceDrawer(Boolean(history.state?.drawer));
     history.replaceState({ ...history.state, readerVersion: 2, list: snapshotList() }, "");
+    ensureScope();
     return;
   }
   if (route.kind === "invalid") return unavailableEntry(true);
@@ -1716,17 +1780,64 @@ async function showOriginalQuote(entry, index) {
   });
 }
 
-async function fetchReader(url) {
+async function fetchReader(url, signal) {
   const response = await fetch(url, {
-    cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(12000),
+    cache: "no-store", credentials: "omit", signal: signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(12000)]) : AbortSignal.timeout(12000),
   });
   if (!response.ok) throw new Error("订阅暂不可用");
   return response;
 }
 
-async function refreshFeeds() {
+async function refreshDirectory() {
+  const directoryResponse = await fetchReader("/reader/api/subscriptions");
+  const { subscriptions } = await directoryResponse.json();
+  if (settingsActive) return;
+  if (!Array.isArray(subscriptions)) throw new Error("订阅列表暂不可用");
+  state.feeds = subscriptions.filter((feed) => typeof feed.id === "string" && typeof feed.title === "string")
+    .map((feed) => ({ ...feed, subscriptionId: feed.id, id: feed.workflow_id || feed.id }));
+  for (const feed of state.feeds) {
+    const oldIds = (feed.source_ids || []).map((id) => JSON.stringify([feed.id, id]));
+    let legacySource = false;
+    try {
+      const [workflowId, sourceId] = JSON.parse(state.activeSource);
+      legacySource = workflowId === feed.id && typeof sourceId === "string"
+        && !sourceId.startsWith("subscription:");
+    } catch { /* The all-sources selection is intentionally not JSON. */ }
+    if (oldIds.includes(state.activeSource) || legacySource) {
+      const originalSource = state.activeSource;
+      state.activeSource = subscriptionIdentity(feed);
+      if (state.baseSnapshot?.source === originalSource) state.baseSnapshot.source = state.activeSource;
+      if (history.state?.list?.source === originalSource) {
+        history.replaceState({ ...history.state, list: { ...history.state.list, source: state.activeSource } }, "");
+      }
+    }
+  }
+  state.directoryError = false;
+
+  state.entries = state.entries.filter((entry) => state.feeds.some((feed) => feed.id === entry.workflowId));
+  state.loadedFeeds = new Set([...state.loadedFeeds].filter((id) => state.feeds.some((feed) => feed.id === id)));
+  state.feedErrors = new Set([...state.feedErrors].filter((id) => state.feeds.some((feed) => feed.id === id)));
+  state.entries = state.entries.map((entry) => {
+    const feed = state.feeds.find((candidate) => candidate.id === entry.workflowId);
+    return feed ? {
+      ...entry,
+      sourceId: subscriptionIdentity(feed),
+      view: feed.view === "video" && !entry.video ? "article" : normalizeView(feed.view),
+      workflowTitle: feed.title,
+      sourceImageURL: sourceImageURL(feed, entry.feedSourceId),
+    } : entry;
+  });
+  reconcileSubscriptions();
+  reconcileSourceSelection();
+}
+
+async function refreshFeeds({ directory = true, force = true } = {}) {
   if (state.loading || settingsActive) return;
   state.loading = true;
+  loadingScope = scopeKey();
+  const controller = new AbortController();
+  scopeController = controller;
   $("refresh").disabled = true;
   $("refresh").setAttribute("aria-busy", "true");
   $("continuity-refresh").disabled = true;
@@ -1735,74 +1846,42 @@ async function refreshFeeds() {
   $("sync-status").textContent = "正在刷新";
   renderTimeline();
   try {
-    const directoryResponse = await fetchReader("/reader/api/subscriptions");
-    const { subscriptions } = await directoryResponse.json();
+    if (directory) await refreshDirectory();
     if (settingsActive) return;
-    if (!Array.isArray(subscriptions)) throw new Error("订阅列表暂不可用");
-    state.feeds = subscriptions.filter((feed) => typeof feed.id === "string" && typeof feed.title === "string")
-      .map((feed) => ({ ...feed, subscriptionId: feed.id, id: feed.workflow_id || feed.id }));
-    for (const feed of state.feeds) {
-      const oldIds = (feed.source_ids || []).map((id) => JSON.stringify([feed.id, id]));
-      let legacySource = false;
-      try {
-        const [workflowId, sourceId] = JSON.parse(state.activeSource);
-        legacySource = workflowId === feed.id && typeof sourceId === "string"
-          && !sourceId.startsWith("subscription:");
-      } catch { /* The all-sources selection is intentionally not JSON. */ }
-      if (oldIds.includes(state.activeSource) || legacySource) {
-        const originalSource = state.activeSource;
-        state.activeSource = subscriptionIdentity(feed);
-        if (state.baseSnapshot?.source === originalSource) state.baseSnapshot.source = state.activeSource;
-        if (history.state?.list?.source === originalSource) {
-          history.replaceState({ ...history.state, list: { ...history.state.list, source: state.activeSource } }, "");
-        }
-      }
-    }
-    state.directoryError = false;
-
-    state.entries = state.entries.filter((entry) => state.feeds.some((feed) => feed.id === entry.workflowId));
-    state.loadedFeeds = new Set([...state.loadedFeeds].filter((id) => state.feeds.some((feed) => feed.id === id)));
-    state.failures = 0;
-    state.feedErrors.clear();
-    const available = state.feeds.filter((feed) => feed.status !== "invalid"
-      && feed.status !== "preparing" && (feed.status !== "paused"
-        || !state.loadedFeeds.has(feed.id)));
+    state.loaded = true;
+    loadingScope = scopeKey();
+    const available = scopeFeeds().filter((feed) => readableFeed(feed)
+      && (!state.loadedFeeds.has(feed.id) || force && feed.status !== "paused"));
+    for (const feed of available) state.feedErrors.delete(feed.id);
+    state.failures = scopeFeeds().filter((feed) => state.feedErrors.has(feed.id)).length;
     state.pendingFeeds = new Set(available.map((feed) => feed.id));
-    state.entries = state.entries.map((entry) => {
-      const feed = state.feeds.find((candidate) => candidate.id === entry.workflowId);
-      return feed ? {
-        ...entry,
-        sourceId: subscriptionIdentity(feed),
-        view: feed.view === "video" && !entry.video ? "article" : normalizeView(feed.view),
-        workflowTitle: feed.title,
-        sourceImageURL: sourceImageURL(feed, entry.feedSourceId),
-      } : entry;
-    });
-    reconcileSubscriptions();
     renderTimeline();
     // Independent subscriptions become readable as soon as they arrive. A stalled
     // source has a deadline and cannot keep the whole reader waiting indefinitely.
     const queue = [...available];
     const worker = async () => {
-      while (queue.length) {
+      while (queue.length && !controller.signal.aborted) {
         const feed = queue.shift();
         try {
-          const response = await fetchReader(feed.url);
+          const response = await fetchReader(feed.url, controller.signal);
           const entries = parseFeed(await response.text(), feed);
           state.entries = state.entries.filter((entry) => entry.workflowId !== feed.id).concat(entries);
           state.loadedFeeds.add(feed.id);
         } catch {
-          state.failures += 1;
-          state.feedErrors.add(feed.id);
+          if (!controller.signal.aborted) {
+            state.failures += 1;
+            state.feedErrors.add(feed.id);
+          }
         } finally {
           state.pendingFeeds.delete(feed.id);
           renderTimeline();
           if (hasEntryRoute()) routeFromLocation();
-    void restoreAuthPosition();
+          void restoreAuthPosition();
         }
       }
     };
     await Promise.all(Array.from({ length: Math.min(4, queue.length) }, worker));
+    if (controller.signal.aborted) return;
     $("sync-status").textContent = state.failures
       ? "部分订阅未能读取，可点击刷新重试"
       : "已更新 · " + new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
@@ -1827,9 +1906,16 @@ async function refreshFeeds() {
     }
     renderTimeline();
   } finally {
-    // Audio projections can outlive the current RSS window. Load that catalog
-    // before deciding that a deep-linked article no longer exists.
-    await audio.refresh();
+    // A resolved article link needs no audio catalog. An unresolved target may
+    // be an audio projection outside the RSS window; preserve those deep links.
+    const route = currentRoute();
+    const missingTarget = routeFeedId() && state.feeds.some((feed) => feed.id === routeFeedId())
+      && !resolveEntry([...state.entries, ...audio.extraEntries(state.entries)], route)
+      && !state.failures && !state.directoryError;
+    if (!controller.signal.aborted && (state.activeView === "podcast" || missingTarget)) {
+      state.audioLoaded = await audio.refresh();
+    }
+    state.pendingFeeds.clear();
     state.loading = false;
     $("refresh").disabled = false;
     $("refresh").setAttribute("aria-busy", "false");
@@ -1837,14 +1923,19 @@ async function refreshFeeds() {
     $("continuity-refresh").setAttribute("aria-busy", "false");
     $("continuity-refresh").setAttribute("aria-label", "刷新订阅");
     $("article-list").setAttribute("aria-busy", "false");
+    if (controller.signal.aborted) $("sync-status").textContent = "已切换到当前列表";
     renderTimeline();
     if (document.body.classList.contains("views-open")) {
       $("view-bottom").querySelector(".active")?.focus({ preventScroll: true });
     }
+    if (scopeLoadPending) {
+      scopeLoadPending = false;
+      ensureScope();
+    }
     if (hasEntryRoute()) routeFromLocation();
     void restoreAuthPosition();
     clearTimeout(preparationTimer);
-    if (!settingsActive && (refreshAfterSettings || state.feeds.some((feed) => feed.status === "preparing"))) {
+    if (!settingsActive && (refreshAfterSettings || scopeFeeds().some((feed) => feed.status === "preparing"))) {
       preparationTimer = setTimeout(refreshFeeds, refreshAfterSettings ? 0 : 5000);
       refreshAfterSettings = false;
     }
@@ -2132,11 +2223,12 @@ window.addEventListener('reader:accountclosed', () => { if (!state.readerOpen) r
 let authPositionRestored = false;
 async function restoreAuthPosition() {
   const saved = takeReadingCheckpoint();
-  if (!saved || authPositionRestored || !state.loaded || isAccountPath()) return;
+  if (!saved || authPositionRestored || !state.loaded || state.loading || isAccountPath()) return;
   authPositionRestored = true;
   const pos = saved.position;
   if (VIEWS.some(view => view.id === pos.view)) state.activeView = pos.view;
   state.activeSource = typeof pos.source === 'string' ? pos.source : '*';
+  await refreshFeeds({ directory: false, force: false });
   renderTimeline(); $("timeline-scroll").scrollTop = Math.max(0, Number(pos.listTop) || 0);
   $("feed-filters").scrollTop = Math.max(0, Number(pos.sourceTop) || 0);
   const entry = state.entries.find(item => item.workflowId === pos.feedId && item.guid === pos.guid);
