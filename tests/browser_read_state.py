@@ -177,6 +177,8 @@ def sync_contract(browser, base, output):
         "g=>rs.data.read_state.some(r=>r.namespace===rs.namespace && r.guid===g)", guest
     )
     load(page, base)
+    page.goto(base + "/reader/settings/preferences")
+    page.wait_for_timeout(300)
     context.set_offline(True)
     page.evaluate(
         "async()=>{window.offlineItem=rs.entries.find(e=>!rs.isRead(e)); await rs.mark(offlineItem);}"
@@ -186,8 +188,10 @@ def sync_contract(browser, base, output):
     offline_state = page.evaluate(
         "rs.data.outbox.filter(r=>r.namespace===rs.namespace).map(r=>r.op_id)"
     )
+    expect(page.locator(".read-sync-status")).to_contain_text("离线")
+    page.screenshot(path=str(output / "offline-preferences-desktop.png"))
     context.set_offline(False)
-    page.reload()
+    page.goto(base + "/reader")
     load_after_reload(page)
     page.wait_for_function("() => !!rs.subject && rs.status().pending===0")
     assert any(op["op_id"] in offline_state for batch in posts for op in batch["operations"])
@@ -226,6 +230,28 @@ def sync_contract(browser, base, output):
     assert len(posts) == retry_count
     page.unroute("**/reader/api/read-state/operations", limited)
     page.wait_for_function("() => rs.status().pending===0", timeout=8000)
+
+    # A permanent rejection stays visible; a user retry can recover after access is fixed.
+    def rejected(route):
+        operations = route.request.post_data_json["operations"]
+        route.fulfill(
+            json={
+                "results": [
+                    {"op_id": op["op_id"], "status": "rejected", "code": "feed_forbidden"}
+                    for op in operations
+                ],
+                "server_watermark": 0,
+            }
+        )
+
+    page.route("**/reader/api/read-state/operations", rejected)
+    page.evaluate("async()=>{await rs.mark(rs.entries.find(e=>!rs.isRead(e)));rs.wake(true);}")
+    page.wait_for_function("() => rs.status().failed>0")
+    rejected_ids = page.evaluate("rs.data.outbox.filter(r=>r.status==='failed').map(r=>r.op_id)")
+    page.unroute("**/reader/api/read-state/operations", rejected)
+    page.evaluate("rs.retry()")
+    page.wait_for_function("() => rs.status().failed===0 && rs.status().pending===0")
+    assert all(op["op_id"] not in rejected_ids for op in posts[-1]["operations"])
     # Active expiration holds account view and queues, explicit logout starts empty guest.
     page.evaluate("async()=>{ident.expire();await rs.mark(rs.entries.find(e=>!rs.isRead(e)));}")
     assert page.evaluate("rs.subject") == subject and page.evaluate("rs.status().expired")
@@ -253,6 +279,7 @@ def sync_contract(browser, base, output):
         "offlineReloadReplay": True,
         "twoDeviceUnion": True,
         "retryAfter": True,
+        "rejectedRetryRecovers": True,
         "expiredQueueRetained": True,
         "logoutAndAccountIsolation": True,
         "javascript_errors": errors,
@@ -321,6 +348,30 @@ def scroll_contract(browser, base, output):
     return results
 
 
+def mobile_merge(browser, base, output):
+    context = browser.new_context(
+        ignore_https_errors=True,
+        service_workers="block",
+        viewport={"width": 390, "height": 844},
+        color_scheme="dark",
+    )
+    page = context.new_page()
+    load(page, base)
+    page.evaluate(
+        "async()=>{await rs.mark({...rs.entries[0],guid:'mobile-merge:'+crypto.randomUUID()});}"
+    )
+    login(page, base)
+    expect(page.locator(".read-merge-dialog")).to_be_visible()
+    page.screenshot(path=str(output / "first-merge-mobile-dark.png"))
+    assert page.locator(".read-merge-dialog").evaluate(
+        "e=>e.scrollWidth<=e.clientWidth+1 && e.getBoundingClientRect().right<=innerWidth"
+    )
+    page.get_by_role("button", name="返回公开阅读", exact=True).click()
+    assert page.evaluate("!rs.subject && !rs.pendingSubject")
+    context.close()
+    return {"mobileMergeNoOverflow": True, "cancelKeepsGuest": True}
+
+
 def failure_contract(browser, base):
     context = browser.new_context(ignore_https_errors=True, service_workers="block")
     context.add_init_script(
@@ -330,7 +381,7 @@ def failure_contract(browser, base):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     load(page, base)
-    assert page.evaluate("rs.status().persistent") == False
+    assert not page.evaluate("rs.status().persistent")
     page.evaluate("async()=>{await rs.mark(rs.entries[0]);}")
     assert page.evaluate("rs.isRead(rs.entries[0])")
     assert page.locator("#read-sync-note").inner_text().startswith("记录仅暂存")
@@ -400,6 +451,7 @@ def main(base, output):
         results["local"] = local_contract(page, context, base)
         results["sync"] = sync_contract(browser, base, output)
         results["failure"] = failure_contract(browser, base)
+        results["mobileMerge"] = mobile_merge(browser, base, output)
         assert not errors, errors
         results["errors"] = errors
         context.close()

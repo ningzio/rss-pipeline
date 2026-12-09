@@ -49,6 +49,7 @@ export function renderPreferences(container, { login, details = false, navigate 
     statusText.textContent = syncCopy(status);
     meta.textContent = `${status.count} 条已读记录` + (status.lastSuccess ? ` · 最近同步 ${new Date(status.lastSuccess).toLocaleString("zh-CN")}` : "")
       + (status.unresolved ? ` · ${status.unresolved} 条旧记录待匹配` : "") + (status.pending >= 5000 ? " · 较多记录待同步，联网后继续排队" : "");
+    if (status.legacyUpdated) meta.textContent += " · 旧版本页面更新了记录，请刷新该页面";
     for (const radio of page.querySelectorAll('[name="read-mode"]')) radio.checked = radio.value === readState.mode;
     const signature = JSON.stringify([status.identity, status.expired, status.failed, status.guests > 0, status.mergeRequired, details, !!status.error]);
     if (signature === lastActions) return;
@@ -121,5 +122,5 @@ export function mountReadChrome({ preferences }) {
     }
   };
   readState.subscribe(update); update();
-  window.addEventListener("reader:openpreferences", preferences);
+  window.addEventListener("reader:openpreferences", () => preferences());
 }
