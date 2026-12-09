@@ -62,9 +62,45 @@ def wait_media(page, predicate):
     raise AssertionError("Media condition did not settle")
 
 
+def dismiss_playback(page, output, name):
+    errors = []
+
+    def page_error(error):
+        errors.append(str(error))
+
+    def console_error(message):
+        if message.type == "error":
+            errors.append(message.text)
+
+    page.on("pageerror", page_error)
+    page.on("console", console_error)
+    try:
+        page.locator('#audio-bar [data-audio-dismiss]').click()
+        expect(page.locator("#audio-bar")).to_be_hidden()
+        expect(page.locator("#reader-audio-bar")).to_be_hidden()
+        state = page.evaluate("""() => ({
+          paused: document.querySelector('audio').paused,
+          source: document.querySelector('audio').getAttribute('src'),
+          current: JSON.parse(localStorage.getItem('rss-reader:audio:v1:guest:current')),
+          playerVisible: document.body.classList.contains('has-audio-player'),
+          metadata: 'mediaSession' in navigator ? navigator.mediaSession.metadata : null,
+        })""")
+        assert state == {"paused": True, "source": None, "current": "",
+                         "playerVisible": False, "metadata": None}, state
+        page.screenshot(path=str(output / f"{name}.png"))
+        assert not errors, errors
+        return {"state": state, "javascript_and_console_errors": errors}
+    finally:
+        page.remove_listener("pageerror", page_error)
+        page.remove_listener("console", console_error)
+
+
 def walk(page, base, output, prefix):
     page.goto(base + "/reader")
     expect(page.locator(".entry").first).to_be_visible()
+    assert page.locator(".entry-listen").count() == 0
+    expect(page.locator("#listen-article, #reader-ai-slot, #article-audio-state")).to_have_count(0)
+    page.screenshot(path=str(output / f"{prefix}-article-row.png"))
     nav(page, "podcast")
     expect(page.locator(".podcast-entry")).to_have_count(7)
     page.evaluate("document.fonts.ready")
@@ -93,6 +129,25 @@ def walk(page, base, output, prefix):
     wait_media(page, "a=>a.currentTime>0.3")
     geometry(page)
     page.screenshot(path=str(output / f"{prefix}-podcast-playing.png"))
+    page.locator("#audio-bar [data-audio-toggle]").click()
+    expect(page.locator("audio")).to_have_js_property("paused", True)
+    expect(page.locator('#audio-bar [data-audio-dismiss]')).to_have_attribute("aria-label", "关闭播放器")
+    page.screenshot(path=str(output / f"{prefix}-podcast-paused.png"))
+    dismiss = page.locator('#audio-bar [data-audio-dismiss]')
+    bounds = dismiss.bounding_box()
+    assert min(bounds["width"], bounds["height"]) >= 44
+    assert bounds["x"] + bounds["width"] <= page.viewport_size["width"]
+    closed_paused = dismiss_playback(page, output, prefix + "-podcast-closed-paused")
+    page.reload()
+    expect(page.locator(".podcast-entry").first).to_be_visible()
+    expect(page.locator("#audio-bar")).to_be_hidden()
+    native = row(page, "从奉贤到市区：城市是如何连接起来的")
+    native.get_by_role("button", name="播放", exact=True).click()
+    expect(page.locator("#audio-bar")).to_be_visible()
+    wait_media(page, "a=>!a.paused")
+    closed_playing = dismiss_playback(page, output, prefix + "-podcast-closed-playing")
+    native.get_by_role("button", name="播放", exact=True).click()
+    wait_media(page, "a=>!a.paused")
     page.evaluate("window.fixtureAudioElement=document.querySelector('audio')")
     assert page.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('rss-reader:read:')).length") == 0
     tts = row(page, "慢一点理解复杂系统：从日常细节开始")
@@ -163,6 +218,9 @@ def walk(page, base, output, prefix):
     assert response.status == 401
     geometry(page)
     return {"six_views": True, "type_status_filters": True, "mixed_queue_dedup_reorder": True,
+            "article_rows_without_listen_reader_entry_points_removed": True,
+            "close_paused_or_playing_stays_closed_after_reload_and_reopens": True,
+            "close_paused": closed_paused, "close_playing": closed_playing,
             "one_audio_across_views_and_reader": True, "mobile_modal_controls": True,
             "playback_does_not_mark_read": True, "seek_end_not_completed": True,
             "position_restored_without_autoplay": True, "anonymous_generation_denied": True}
@@ -298,8 +356,18 @@ def owner_edge_flow(browser, base):
     page.on("request", lambda request: jobs.append(request.url) if request.url.endswith("/audio/jobs") else None)
     nav(page, "article")
     article = page.locator(".entry-with-audio").filter(has_text="慢一点理解复杂系统")
-    article.hover()
-    article.locator(".entry-listen").click()
+    expect(article.locator(".entry-listen")).to_have_count(0)
+    article.locator(".entry").click()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    expect(page.locator("#listen-article, #reader-ai-slot, #article-audio-state")).to_have_count(0)
+    read_state = page.evaluate("JSON.stringify(Object.entries(localStorage).filter(([k])=>k.startsWith('rss-reader:read:')))")
+    # Rejoin the cached asset through the retained API; reader entry points stay removed.
+    response = context.request.put(base + "/reader/api/audio/library/" + asset_id,
+                                   data={"present": True})
+    assert response.status == 200, response.text()
+    page.locator("#back-to-list").click()
+    page.reload()
+    expect(page.locator("#refresh")).to_be_enabled()
     nav(page, "podcast")
     expect(row(page, "慢一点理解复杂系统：从日常细节开始")).to_be_visible()
     assert not jobs, "Rejoining a ready narration must reuse the cached asset"
@@ -317,7 +385,7 @@ def owner_edge_flow(browser, base):
             break
     assert page.locator("audio").get_attribute("src") != current_url
     expect(row(page, "从奉贤到市区：城市是如何连接起来的")).to_contain_text("已听完")
-    assert page.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('rss-reader:read:')).length") == 0
+    assert page.evaluate("JSON.stringify(Object.entries(localStorage).filter(([k])=>k.startsWith('rss-reader:read:')))") == read_state
     page.locator("#audio-bar [data-audio-toggle]").click()
     row(page, "节目公告：本条只有说明，没有音频").get_by_role("button").click()
     expect(page.locator("#listen-article, #article-audio-state")).to_have_count(0)

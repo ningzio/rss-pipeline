@@ -340,7 +340,7 @@ body.settings-active dialog.provider-dialog .settings-inline-optimizer .settings
 #settings-root .settings-rail-account {margin-left:auto;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #settings-root .settings-rail-current {margin:0;min-width:44px;width:44px;border:0;background:none;color:var(--muted)}
 #settings-root .settings-workspace {margin:0 auto;width:min(calc(100% - 48px),1040px);min-height:0;padding:64px 0 100px}
-#settings-root .settings-page-heading {display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin:0 0 32px}
+#settings-root .settings-page-heading {display:flex;align-items:flex-start;flex-direction:column;justify-content:flex-start;gap:12px;margin:0 0 32px}
 #settings-root .settings-page-heading .field-hint {margin-top:8px;font-size:14px}
 #settings-root .settings-back-reading {gap:8px;font-size:13px}
 #settings-root .settings-frame {grid-template-columns:164px minmax(0,1fr);gap:48px;min-height:0;align-items:start}
@@ -355,7 +355,7 @@ body.settings-active dialog.provider-dialog .settings-inline-optimizer .settings
 #settings-root .settings-account-summary strong {font:550 14px/1.6 var(--ui);margin:0}
 #settings-root .settings-account-summary small {display:block}
 #settings-root .settings-session-profile {display:flex;align-items:center;gap:12px}
-#settings-root .settings-session-avatar {display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:50%;background:var(--surface);color:var(--accent);font-weight:600}
+#settings-root .settings-session-avatar {display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:50%;background:var(--surface);color:var(--accent);font-weight:600;object-fit:cover}
 #settings-root .settings-page-intro {margin-bottom:20px;gap:16px}
 #settings-root .settings-page-intro h2 {font-size:20px}
 #settings-root .settings-page-intro .field-hint {font-size:13px;margin-top:4px}

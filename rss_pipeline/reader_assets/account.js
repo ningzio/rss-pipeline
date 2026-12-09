@@ -53,7 +53,9 @@ function dialog(title, cls = "") {
   const heading = element("h1", title); heading.id = `ac-title-${crypto.randomUUID()}`; heading.tabIndex = -1;
   node.setAttribute("aria-labelledby", heading.id); node.append(header, heading); document.body.append(node);
   node.addEventListener("close", () => { node.remove(); if (trigger?.isConnected) trigger.focus({ preventScroll: true }); });
-  node.showModal(); heading.focus(); return node;
+  if (cls === "ac-menu") node.show();
+  else node.showModal();
+  heading.focus(); return node;
 }
 function confirmAction(title, copy, label, action) {
   const node = dialog(title, "ac-confirm"); node.append(element("p", copy));
@@ -118,12 +120,58 @@ export function openLogin({ intent = "login", returnTo = "/reader", result = "",
 export function openAccountMenu() {
   const identity = IdentityAdapter.current();
   if (identity.status !== "authenticated") return openLogin();
+  const existing = document.querySelector("dialog.ac-menu[open]");
+  if (existing) { existing.close(); return; }
+  const control = document.getElementById("reader-account");
+  const anchor = control?.getClientRects().length ? control : document.activeElement;
   const node = dialog("阅读账户", "ac-menu");
-  node.append(element("p", identity.session.user.display_name, "ac-muted"));
+  control?.setAttribute("aria-expanded", "true");
+  const closeOutside = (event) => {
+    if (!node.contains(event.target) && !control?.contains(event.target)) node.close();
+  };
+  const closeOnEscape = (event) => {
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); node.close(); }
+  };
+  const place = () => {
+    const bounds = anchor?.getBoundingClientRect();
+    if (!bounds) return;
+    const top = bounds.bottom + 8;
+    node.style.top = `${top}px`;
+    node.style.right = `${Math.max(16, window.innerWidth - bounds.right)}px`;
+    node.style.maxHeight = `${Math.max(0, window.innerHeight - top - 16)}px`;
+  };
+  document.addEventListener("pointerdown", closeOutside, true);
+  document.addEventListener("keydown", closeOnEscape, true);
+  window.addEventListener("resize", place);
+  node.addEventListener("close", () => {
+    document.removeEventListener("pointerdown", closeOutside, true);
+    document.removeEventListener("keydown", closeOnEscape, true);
+    window.removeEventListener("resize", place);
+    control?.setAttribute("aria-expanded", "false");
+  }, { once: true });
+  const profile = element("div", "", "ac-profile");
+  profile.append(accountAvatar(identity.session.user), element("strong", identity.session.user.display_name));
+  node.append(profile);
   const items = element("div", "", "ac-menu-items");
   for (const [title, path] of [["账户与登录方式", "/reader/account"], ["活跃会话", "/reader/account/sessions"], ["阅读偏好", "/reader/settings/preferences"]]) items.append(button(title, () => { node.close(); navigateAccount(path); }));
   if (identity.session.admin_authenticated) items.append(button("用户与访问", () => { node.close(); navigateAccount("/reader/settings/access"); }));
   items.append(button("退出登录", () => { node.close(); confirmLogout(); }, "ac-danger")); node.append(items);
+  place();
+}
+
+export function accountAvatar(user, className = "ac-avatar") {
+  const initial = (user?.email || user?.display_name || "阅").trim().slice(0, 1).toLocaleUpperCase();
+  const fallback = () => element("span", initial, className);
+  const picture = user?.picture;
+  if (picture) {
+    const image = element("img", "", className);
+    image.src = picture;
+    image.alt = "";
+    image.referrerPolicy = "no-referrer";
+    image.addEventListener("error", () => image.replaceWith(fallback()), { once: true });
+    return image;
+  }
+  return fallback();
 }
 export function confirmLogout(all = false) {
   confirmAction(all ? "退出全部设备？" : "退出漫读？", all ? "包含当前设备，所有本站会话将立即失效。公开阅读仍可继续。" : "仅退出本站，不影响第三方账号。公开阅读仍可继续。", all ? "退出全部设备" : "退出登录", async () => {
@@ -196,8 +244,8 @@ export async function showAccount(path = "/reader/account") {
 }
 async function renderIdentities(main, identity) {
   heading(main, "账户与登录方式", "管理登录方式。至少保留一种，以便下次登录。");
-  const profile = element("div", "", "ac-profile"); const avatar = element("span", identity.session.user.display_name.slice(0, 1), "ac-avatar");
-  profile.append(avatar, element("strong", identity.session.user.display_name)); main.append(profile);
+  const profile = element("div", "", "ac-profile");
+  profile.append(accountAvatar(identity.session.user), element("strong", identity.session.user.display_name)); main.append(profile);
   const rows = (await authRequest("/identities")).data.identities; await getProviders();
   const list = section(main, "登录方式", "绑定另一种方式，可在主入口不可用时继续登录。");
   for (const [id, name] of Object.entries(NAMES)) {
@@ -273,7 +321,7 @@ async function renderAccess(main) {
 function updateChrome() {
   if (IdentityAdapter.current().status === "authenticated") document.getElementById("account-expired")?.remove();
   const identity = IdentityAdapter.current(), control = document.getElementById("reader-account");
-  if (control) { control.replaceChildren(); const logged = identity.status === "authenticated"; if (logged) control.append(element("span", identity.session.user.display_name.slice(0, 1), "ac-avatar")); else control.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="6" r="3"/><path d="M3 18v-3a7 7 0 0 1 14 0v3"/></svg>'; control.append(element("span", logged ? "账户" : "登录")); control.setAttribute("aria-label", logged ? "账户菜单" : "登录"); }
+  if (control) { control.replaceChildren(); const logged = identity.status === "authenticated"; if (logged) control.append(accountAvatar(identity.session.user)); else control.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="6" r="3"/><path d="M3 18v-3a7 7 0 0 1 14 0v3"/></svg>'; control.append(element("span", logged ? "账户" : "登录")); control.setAttribute("aria-label", logged ? "账户菜单" : "登录"); control.setAttribute("aria-haspopup", "dialog"); control.setAttribute("aria-expanded", "false"); }
   document.querySelectorAll(".source-login").forEach(node => { node.textContent = identity.status === "authenticated" ? "管理阅读账户" : "登录以同步已读"; });
 }
 window.addEventListener("reader:identitychange", () => { updateChrome(); if (page && IdentityAdapter.current().status !== "authenticated") { page.querySelectorAll("input").forEach(input => { input.value = ""; }); if (IdentityAdapter.current().session?.kind !== "admin_emergency") { accessDraft = null; dirty = false; void showAccount(pagePath); } } });

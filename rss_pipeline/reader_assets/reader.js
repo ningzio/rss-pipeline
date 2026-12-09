@@ -1252,7 +1252,6 @@ function renderEntry(entry) {
     wrapper.dataset.entry = entry.key;
     wrapper.tabIndex = -1;
     wrapper.append(button);
-    if (entry.view === "article") wrapper.append(audio.listButton(entry));
     return wrapper;
   }
   return button;

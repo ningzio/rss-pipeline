@@ -190,6 +190,17 @@ def settings(browser, base, output, width, theme, mode):
     page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
     page.goto(base + "/reader/settings")
     expect(page.locator(".settings-account-summary")).to_be_visible()
+    heading_geometry = page.evaluate("""() => {
+        const back = document.querySelector('.settings-back-reading').getBoundingClientRect();
+        const title = document.querySelector('.settings-page-heading h1').getBoundingClientRect();
+        return {back:{left:back.left,bottom:back.bottom,width:back.width,height:back.height},
+                title:{left:title.left,top:title.top},
+                arrow:document.querySelector('.settings-back-reading path').getAttribute('d')};
+    }""")
+    assert heading_geometry["back"]["left"] <= heading_geometry["title"]["left"] + 1, heading_geometry
+    assert heading_geometry["back"]["bottom"] <= heading_geometry["title"]["top"], heading_geometry
+    assert min(heading_geometry["back"]["width"], heading_geometry["back"]["height"]) >= 44
+    assert heading_geometry["arrow"].startswith("M20 12H4"), heading_geometry
     if mode == "admin":
         expect(page.locator('.settings-nav a[data-route="access"]')).to_be_visible()
         for category in ("subscriptions", "aggregations", "keys"):
@@ -208,7 +219,8 @@ def settings(browser, base, output, width, theme, mode):
     assert page.locator("#settings-root").evaluate("e=>e.scrollWidth <= e.clientWidth + 1")
     assert not errors, errors
     context.close()
-    return {"role_visibility": True, "javascript_errors": errors}
+    return {"role_visibility": True, "return_reading_above_title_on_left": heading_geometry,
+            "javascript_errors": errors}
 
 
 def main():

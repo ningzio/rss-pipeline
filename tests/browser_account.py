@@ -119,6 +119,7 @@ def run(base, output, widths=None):
                     if role != "anonymous":
                         assert snapshot["kind"] == "user"
                         assert snapshot["user"]["role"] == role
+                        assert snapshot["user"]["picture"] == base + "/fixtures/mountain.jpg"
                         api_check(role, "GET", "/admin/api/config", 401,
                                   headers={"Authorization": "Bearer invalid-fixture"})
                         api_check(role, "GET", "/reader/api/auth/identities", 401, headers=ROOT)
@@ -219,6 +220,55 @@ def run(base, output, widths=None):
                 capture(page, prefix + "-cancelled")
                 page.keyboard.press("Escape")
                 login()
+                if width in (390, 1440):
+                    page.goto(base + "/reader")
+                    expect(page.locator(".entry").first).to_be_visible()
+                    account_button = page.locator("#reader-account")
+                    expect(account_button).to_be_visible()
+                    expect(account_button.locator("img.ac-avatar")).to_have_attribute(
+                        "src", base + "/fixtures/mountain.jpg"
+                    )
+                    expect(account_button.locator("img.ac-avatar")).to_have_js_property("complete", True)
+                    assert account_button.locator("img.ac-avatar").evaluate("image=>image.naturalWidth>0")
+                    account_button.click()
+                    menu = page.locator("dialog.ac-menu[open]")
+                    expect(menu).to_be_visible()
+                    expect(menu.locator(".ac-profile img.ac-avatar")).to_be_visible()
+                    geometry = page.evaluate("""() => {
+                        const trigger = document.querySelector('#reader-account').getBoundingClientRect();
+                        const menu = document.querySelector('dialog.ac-menu').getBoundingClientRect();
+                        return {trigger:{top:trigger.top,bottom:trigger.bottom,right:trigger.right},
+                                menu:{top:menu.top,right:menu.right,left:menu.left}};
+                    }""")
+                    assert geometry["menu"]["top"] >= geometry["trigger"]["bottom"]
+                    assert abs(geometry["menu"]["right"] - geometry["trigger"]["right"]) <= 1
+                    capture(page, prefix + "-account-menu")
+                    expect(account_button).to_have_attribute("aria-expanded", "true")
+                    page.keyboard.press("Escape")
+                    expect(page.locator("dialog.ac-menu")).to_have_count(0)
+                    expect(account_button).to_be_focused()
+                    expect(account_button).to_have_attribute("aria-expanded", "false")
+                    account_button.click()
+                    account_button.click()
+                    expect(page.locator("dialog.ac-menu")).to_have_count(0)
+                    account_button.click()
+                    # The anchored menu covers the heading on narrow screens.
+                    page.mouse.click(8, 80)
+                    expect(page.locator("dialog.ac-menu")).to_have_count(0)
+                    expect(account_button).to_have_attribute("aria-expanded", "false")
+
+                    session = ctx.request.get(base + "/reader/api/auth/session").json()
+                    session["user"]["picture"] = None
+                    pattern = "**/reader/api/auth/session"
+                    page.route(pattern, lambda route: route.fulfill(json=session))
+                    page.reload()
+                    expect(page.locator("#reader-account .ac-avatar")).to_have_text("R")
+                    page.locator("#reader-account").click()
+                    expect(page.locator("dialog.ac-menu .ac-profile .ac-avatar")).to_have_text("R")
+                    capture(page, prefix + "-account-menu-fallback")
+                    page.keyboard.press("Escape")
+                    page.unroute(pattern)
+                    result["checks"].append(prefix + ": picture in button/menu, email initial, anchored menu, Escape and toggle")
                 page.goto(base + "/reader/account")
                 expect(page.locator(".account-page")).to_contain_text("林间")
                 expect(

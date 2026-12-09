@@ -211,7 +211,7 @@ export function createAudioController(hooks) {
       }
       if (!current) {
         const previous = assets.get(stored(scope + ":current", ""));
-        if (previous && playable(previous)) current = previous;
+        if (previous && playable(previous)) { current = previous; playbackScope = scope; }
       } else if (assets.has(current.id)) current = assets.get(current.id);
       if (changed) notifyChange();
       else updateControls();
@@ -346,6 +346,20 @@ export function createAudioController(hooks) {
       play(current);
     } else media.pause();
   }
+  function closePlayback() {
+    if (!current) return;
+    savePosition();
+    media.pause();
+    current = null;
+    restorePosition = null;
+    media.removeAttribute("src");
+    media.load();
+    remember(playbackScope + ":current", "");
+    remember(scope + ":current", "");
+    if ("mediaSession" in navigator) navigator.mediaSession.metadata = null;
+    updateControls();
+    hooks.changed();
+  }
   function seek(position) {
     if (!Number.isFinite(media.duration)) return;
     naturalSeconds = 0;
@@ -451,7 +465,9 @@ export function createAudioController(hooks) {
       title.prepend(typeLabel);
       const queueButton = button("播放队列，" + queue.length + " 条", () => openPanel("queue"), "queue");
       queueButton.dataset.audioQueue = "";
-      bar.append(cover(current), title, controls(true), timeControl(), speedButton(), queueButton);
+      const dismissButton = button("关闭播放器", closePlayback, "close");
+      dismissButton.dataset.audioDismiss = "";
+      bar.append(cover(current), title, controls(true), timeControl(), speedButton(), queueButton, dismissButton);
     }
   }
   function updateControls() {
@@ -752,13 +768,5 @@ export function createAudioController(hooks) {
   return { refresh, renderEntry, viewEntries, parentAsset, updateControls, renderFilters, extraEntries, loadEntry,
     isPodcast: (entry) => Boolean(parentAsset(entry)) || entry.view === "podcast",
     unfinished: (entry) => Boolean(parentAsset(entry)) && !progressValue(parentAsset(entry).id).completed,
-    subscription: () => openPanel("subscription"), requestListen,
-    listButton: (entry) => {
-      const asset = parentAsset(entry, "all");
-      const control = button(asset ? audioState(asset) + "：" + entry.title : "听文章：" + entry.title,
-        () => requestListen(entry), "headphones");
-      control.classList.add("entry-listen");
-      control.title = asset ? audioState(asset) : "听";
-      return control;
-    } };
+    subscription: () => openPanel("subscription"), requestListen };
 }
