@@ -527,8 +527,24 @@ def mobile_navigation_refresh(page):
     page.keyboard.press("Shift+Tab")
     expect(page.locator("#view-bottom .bottom-link").last).to_be_focused()
     page.keyboard.press("Escape")
+    # The persistent rail can open another surface while the menu is visible.
+    # Its keyboard handlers must leave native dialog focus and dismissal alone.
+    page.locator("#continuity-views").click()
+    page.locator("#reader-account").click()
+    login = page.locator(".account-dialog")
+    expect(login).to_be_visible()
+    login.locator("h1").focus()
+    page.keyboard.press("Tab")
+    expect(login.get_by_role("button", name="关闭", exact=True)).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(login).to_be_hidden()
+    expect(page.locator("#view-bottom")).to_be_visible()
+    page.keyboard.press("Tab")
+    expect(page.locator("#view-bottom .bottom-link").first).to_be_focused()
+    page.keyboard.press("Escape")
     return {"refresh_busy_state": True, "background_remains_inert": True,
-            "escape_restores_background": True, "focus_restored_and_trapped": True}
+            "escape_restores_background": True, "focus_restored_and_trapped": True,
+            "login_keeps_native_keyboard_control": True}
 
 
 def main():
