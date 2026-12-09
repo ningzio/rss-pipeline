@@ -135,6 +135,10 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 .continuity-reader .article-read-state svg { width:14px; height:14px; }
 .continuity-reader .prose { font:18px/1.85 var(--ui); letter-spacing:0; overflow-wrap:anywhere; }
 .continuity-reader .prose p { margin:0 0 24px; }
+/* WebKit's pretty paragraph balancing makes mixed-script lines end too early. */
+@supports (-webkit-hyphens:none) {
+  .continuity-reader .prose p { text-wrap:wrap; }
+}
 .continuity-reader .prose h2 { font:600 26px/1.45 var(--ui); letter-spacing:-.025em; margin:48px 0 20px; scroll-margin-top:104px; }
 .continuity-reader .prose h3 { font:600 21px/1.5 var(--ui); margin:32px 0 16px; }
 .continuity-reader .prose a { color:var(--accent); text-underline-offset:4px; }
