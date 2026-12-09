@@ -1,6 +1,11 @@
 import { icon } from "/admin/assets/visual.js?v=20261209.201";
 
 const ICON_PATHS = {
+  account: ["M8 8a4 4 0 1 0 8 0 4 4 0 0 0-8 0", "M4 21v-2a8 8 0 0 1 16 0v2"],
+  shield: ["M12 3 3 7v5c0 5 9 9 9 9s9-4 9-9V7l-9-4Z", "m8 12 3 3 5-6"],
+  monitor: ["M3 4h18v13H3Z", "M12 17v4m-5 0h10"],
+  logout: ["M10 3H3v18h7", "M7 12h14m-5-5 5 5-5 5"],
+  chevronDown: ["m6 9 6 6 6-6"],
   article: ["M3 4h6a3 3 0 0 1 3 2v15a4 4 0 0 0-4-2H3V4Z", "M12 6a3 3 0 0 1 3-2h6v15h-5a4 4 0 0 0-4 2"],
   social: ["M21 11a8 8 0 0 1-8 8H8l-5 3 1-6a8 8 0 1 1 17-5Z", "M8 10h8M8 14h5"],
   picture: ["M3 4h18v16H3z", "m3 16 5-5 4 4 3-3 6 6", "M16 8h.01"],

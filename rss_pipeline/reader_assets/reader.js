@@ -111,7 +111,6 @@ let preparationTimer;
 let refreshAfterSettings = false, settingsReturnAuthorized = false, settingsDirtyBack = false;
 
 async function openSettings(path = "/reader/settings", fromHistory = false) {
-  if (path === "/reader/settings/access") { await showAccount(path); return; }
   if (!settingsActive) {
     media.stop();
     clearTimeout(preparationTimer);
@@ -148,8 +147,9 @@ async function openSettings(path = "/reader/settings", fromHistory = false) {
           settingsReturnAuthorized = true;
           history.go(-Math.max(1, history.state?.settingsDepth || settingsDepth));
         },
-        onNavigate: (next) => {
-          if (!settingsActive || location.pathname === next) return;
+        onNavigate: (next, { replace = false } = {}) => {
+          if (!settingsActive || location.pathname + location.search + location.hash === next) return;
+          if (replace) { history.replaceState(history.state, "", next); return; }
           settingsDepth = (history.state?.settingsDepth || settingsDepth) + 1;
           history.pushState({ settings: true, settingsDepth }, "", next);
         },
@@ -1566,7 +1566,7 @@ function routeFromLocation(event) {
       settingsUI?.returnReading?.();
       return;
     }
-    void openSettings(location.pathname, true);
+    void openSettings(location.pathname + location.search + location.hash, true);
     return;
   }
   if (settingsActive) {
@@ -2107,6 +2107,7 @@ routeFromLocation();
 refreshFeeds();
 
 configureAccount({
+  openSettings,
   capture() {
     return { path: location.pathname.startsWith('/reader/feeds/') ? location.pathname : '/reader',
       view: state.activeView, source: state.activeSource, listTop: $("timeline-scroll").scrollTop,

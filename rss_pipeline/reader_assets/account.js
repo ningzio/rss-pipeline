@@ -1,3 +1,5 @@
+import { SETTINGS_TABS, settingsURL } from "./settings-routing.js?v=20261209.201";
+import { settingsIcon } from "./settings-icons.js?v=20261209.201";
 import { authRequest, refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261209.201";
 const AUTH = "/reader/api/auth";
 const NAMES = { google: "Google", github: "GitHub", linuxdo: "Linux.do" };
@@ -6,6 +8,13 @@ const element = (tag, text, cls) => { const node = document.createElement(tag); 
 const button = (text, action, cls = "") => { const node = element("button", text, cls); node.type = "button"; node.onclick = action; return node; };
 const json = (method, data, headers) => ({ method, ...(data ? { body: JSON.stringify(data) } : {}), headers });
 let readerHooks = {}, page, pagePath = "", pageReturnPath = "/reader", previousFocus, pageBookmark, providers = [], accessDraft, accessETag, dirty = false;
+let settingsHost = null;
+export function configureSettingsAccount(hooks) { settingsHost = hooks; }
+function navigateSettings(url) {
+  if (settingsHost) return settingsHost.navigate(url);
+  if (readerHooks.openSettings) return readerHooks.openSettings(url);
+  location.assign(url);
+}
 let notifyChannel;
 try { notifyChannel = new BroadcastChannel("rss-reader:reauth"); } catch { /* focus checks are sufficient */ }
 export function configureAccount(hooks) { readerHooks = hooks; }
@@ -68,6 +77,7 @@ async function begin(provider, intent, returnTo, parent, control) {
   if (control.disabled) return;
   control.disabled = true;
   try {
+    if (settingsHost?.beforeExternal && !await settingsHost.beforeExternal()) { control.disabled = false; return; }
     checkpoint();
     const { data } = await authRequest(`/oauth/${provider}/start`, json("POST", { intent, return_to: returnTo }));
     location.assign(data.authorization_url);
@@ -117,46 +127,83 @@ export function openLogin({ intent = "login", returnTo = "/reader", result = "",
   node.append(button("继续公开阅读", () => { node.close(); if (isAccountPath()) closeAccount(); }, "ac-quiet ac-continue"));
   return node;
 }
-export function openAccountMenu() {
-  const identity = IdentityAdapter.current();
-  if (identity.status !== "authenticated") return openLogin();
+export function openAccountMenu(event) {
   const existing = document.querySelector("dialog.ac-menu[open]");
   if (existing) { existing.close(); return; }
-  const control = document.getElementById("reader-account");
-  const anchor = control?.getClientRects().length ? control : document.activeElement;
-  const node = dialog("阅读账户", "ac-menu");
+  window.dispatchEvent(new Event("reader:closemenus"));
+  const identity = IdentityAdapter.current();
+  const control = event?.currentTarget?.matches?.("#settings-account,#reader-account") ? event.currentTarget
+    : document.getElementById("settings-account") || document.getElementById("reader-account");
+  const node = element("dialog", "", "account-surface account-dialog ac-menu");
+  node.setAttribute("aria-label", "账户菜单"); document.body.append(node); node.show();
   control?.setAttribute("aria-expanded", "true");
-  const closeOutside = (event) => {
-    if (!node.contains(event.target) && !control?.contains(event.target)) node.close();
+  let restoreFocus = false;
+  const close = (restore = false) => { restoreFocus = restore; node.close(); };
+  const closeOutside = event => { if (!node.contains(event.target) && !control?.contains(event.target)) close(); };
+  const focusOutside = event => { if (!node.contains(event.target) && !control?.contains(event.target)) close(); };
+  const keys = event => {
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(true); return; }
+    if (!node.contains(event.target)) return;
+    const items = [...node.querySelectorAll("button,a")];
+    const at = items.indexOf(document.activeElement);
+    if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+      event.preventDefault();
+      const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (at + (event.key === "ArrowUp" ? -1 : 1) + items.length) % items.length;
+      items[next]?.focus();
+    }
   };
-  const closeOnEscape = (event) => {
-    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); node.close(); }
-  };
+  const initialTop = control?.getBoundingClientRect().top;
   const place = () => {
-    const bounds = anchor?.getBoundingClientRect();
-    if (!bounds) return;
-    const top = bounds.bottom + 8;
-    node.style.top = `${top}px`;
-    node.style.right = `${Math.max(16, window.innerWidth - bounds.right)}px`;
-    node.style.maxHeight = `${Math.max(0, window.innerHeight - top - 16)}px`;
+    const bounds = control?.getBoundingClientRect(); if (!bounds) return;
+    node.style.top = `${bounds.bottom + 8}px`;
+    node.style.right = `${Math.max(16, innerWidth - bounds.right)}px`;
+    node.style.maxHeight = `${Math.max(0, innerHeight - bounds.bottom - 24)}px`;
   };
+  const scroll = () => { if (Math.abs((control?.getBoundingClientRect().top || 0) - initialTop) > 1) close(); };
+  const closeMenus = () => close();
   document.addEventListener("pointerdown", closeOutside, true);
-  document.addEventListener("keydown", closeOnEscape, true);
-  window.addEventListener("resize", place);
+  document.addEventListener("focusin", focusOutside);
+  document.addEventListener("keydown", keys, true);
+  document.addEventListener("scroll", scroll, true);
+  window.addEventListener("resize", place); window.addEventListener("reader:closemenus", closeMenus);
   node.addEventListener("close", () => {
-    document.removeEventListener("pointerdown", closeOutside, true);
-    document.removeEventListener("keydown", closeOnEscape, true);
-    window.removeEventListener("resize", place);
-    control?.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", closeOutside, true); document.removeEventListener("focusin", focusOutside);
+    document.removeEventListener("keydown", keys, true); document.removeEventListener("scroll", scroll, true);
+    window.removeEventListener("resize", place); window.removeEventListener("reader:closemenus", closeMenus);
+    control?.setAttribute("aria-expanded", "false"); node.remove();
+    if (restoreFocus) control?.focus({ preventScroll: true });
   }, { once: true });
-  const profile = element("div", "", "ac-profile");
-  profile.append(accountAvatar(identity.session.user), element("strong", identity.session.user.display_name));
-  node.append(profile);
-  const items = element("div", "", "ac-menu-items");
-  for (const [title, path] of [["账户与登录方式", "/reader/account"], ["活跃会话", "/reader/account/sessions"], ["阅读偏好", "/reader/settings/preferences"]]) items.append(button(title, () => { node.close(); navigateAccount(path); }));
-  if (identity.session.admin_authenticated) items.append(button("用户与访问", () => { node.close(); navigateAccount("/reader/settings/access"); }));
-  items.append(button("退出登录", () => { node.close(); confirmLogout(); }, "ac-danger")); node.append(items);
-  place();
+  const link = (title, state, glyph) => {
+    const item = element("a", "", "ac-menu-link"); item.href = settingsURL(state);
+    item.append(settingsIcon(glyph), document.createTextNode(title));
+    item.addEventListener("click", event => {
+      if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault(); close(); navigateSettings(item.getAttribute("href"));
+    });
+    return item;
+  };
+  if (identity.status !== "authenticated" && !identity.session?.admin_authenticated) {
+    node.append(element("p", "公开阅读可以继续，登录后同步已读与收藏。", "ac-muted"), button("登录", () => {
+      close(); openLogin({ admin: location.pathname.startsWith("/reader/settings"), returnTo: location.pathname.startsWith("/reader/settings") ? "/reader/settings" : "/reader" });
+    }, "ac-primary"));
+  } else {
+    const profile = element("div", "", "ac-profile");
+    const info = element("div"); info.append(element("strong", identity.session.user?.display_name || "应急管理"));
+    if (identity.session.user?.email) info.append(element("small", identity.session.user.email));
+    info.append(element("small", identity.session.kind === "admin_emergency" ? "管理员令牌会话" : identity.session.admin_authenticated ? "管理员" : "阅读账户"));
+    profile.append(accountAvatar(identity.session.user), info); node.append(profile);
+    const items = element("div", "", "ac-menu-items");
+    const glyphs = { account: "account", access: "shield", subscriptions: "article", workflows: "layers", ai: "key" };
+    for (const [id, title] of SETTINGS_TABS) {
+      const item = link(title, { tab: id }, glyphs[id]); item.dataset.settingsTab = id; items.append(item);
+    }
+    node.append(items);
+    const footer = element("div", "", "ac-menu-footer");
+    if (identity.status === "authenticated") footer.append(link("活跃会话", { tab: "account", section: "sessions" }, "monitor"));
+    const logout = button(identity.session.kind === "admin_emergency" ? "退出应急管理" : "退出登录", () => { close(); confirmLogout(); }, "ac-danger ac-quiet");
+    logout.prepend(settingsIcon("logout")); footer.append(logout); node.append(footer);
+  }
+  place(); node.querySelector("a,button")?.focus();
 }
 
 export function accountAvatar(user, className = "ac-avatar") {
@@ -175,6 +222,7 @@ export function accountAvatar(user, className = "ac-avatar") {
 }
 export function confirmLogout(all = false) {
   confirmAction(all ? "退出全部设备？" : "退出漫读？", all ? "包含当前设备，所有本站会话将立即失效。公开阅读仍可继续。" : "仅退出本站，不影响第三方账号。公开阅读仍可继续。", all ? "退出全部设备" : "退出登录", async () => {
+    if (settingsHost?.beforeExternal && !await settingsHost.beforeExternal()) return;
     await authRequest(all ? "/logout-all" : "/logout", json("POST"));
     await identityChanged(); closeAccount();
     window.dispatchEvent(new Event("reader:explicitlogout"));

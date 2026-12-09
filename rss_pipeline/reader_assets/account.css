@@ -87,3 +87,16 @@
 }
 
 @media(min-width:768px) {.rail {overflow-y:auto;padding-bottom:8px}.rail-settings {position:static;margin-top:auto;min-height:64px}.rail-account {width:64px;margin:0 auto}.rail .view-links {flex-shrink:0}}
+
+.account-dialog.ac-menu {padding:12px;z-index:130}
+.ac-menu .ac-profile {margin:0;padding:8px 4px 16px;align-items:center}
+.ac-menu .ac-profile>div {min-width:0;overflow-wrap:anywhere}
+.ac-menu .ac-profile small {display:block;color:var(--ac-muted);font-size:11px}
+.ac-menu .ac-menu-items {gap:0;margin:6px 0}
+.ac-menu .ac-menu-link {display:flex;align-items:center;gap:12px;min-height:44px;padding:10px;border:0;border-radius:3px;text-decoration:none;font-size:13px}
+.ac-menu .ac-menu-link:hover {background:var(--ac-hover)}
+.ac-menu svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.ac-menu .ac-menu-footer {display:grid;border-top:1px solid var(--ac-line);padding-top:6px;gap:0}
+.ac-menu .ac-menu-footer button {justify-content:flex-start;border:0;padding:10px;font-size:13px}
+.ac-menu>.ac-muted {margin:6px 4px 16px}
+.ac-menu>.ac-primary {width:100%}

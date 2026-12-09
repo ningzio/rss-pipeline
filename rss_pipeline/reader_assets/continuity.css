@@ -465,3 +465,12 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
 @media(prefers-reduced-motion:reduce) {
   .continuity-viewer .lightbox-toolbar, .continuity-viewer .lightbox-footer { will-change:auto; }
 }
+
+/* The same brand, refresh and account controls lead reader and settings. */
+.continuity .rail-settings {display:none}
+.continuity .continuity-refresh {display:inline-flex;margin-left:auto}
+.continuity .header-tools #refresh {display:none}
+@media(max-width:767px) {
+  .continuity .shell {--list-rail-height:calc(64px + var(--safe-top))}
+  .continuity .shell,.continuity.sources-collapsed .shell {grid-template-rows:calc(64px + var(--safe-top)) minmax(0,1fr)}
+}

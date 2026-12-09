@@ -122,7 +122,6 @@ body.settings-active {overflow:hidden}
 #settings-root .settings-directory .settings-nav-link>span {flex:1;display:grid;gap:5px}
 #settings-root .settings-directory strong {font-size:16px;color:var(--ink)}#settings-root .settings-directory small {font-size:12px;color:var(--muted)}
 #settings-root .settings-auth-wall {position:fixed;inset:0;z-index:60;background:var(--page);overflow:auto}
-#settings-root[data-auth=locked] > :not(.settings-auth-wall) {display:none}
 #settings-root .settings-auth-top {height:86px;padding:0 54px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}
 #settings-root .settings-auth-top span {font:18px var(--song);color:var(--muted)}
 #settings-root .settings-auth-content {min-height:calc(100dvh - 86px);display:flex;align-items:center;justify-content:center;padding:60px 24px 100px}
@@ -438,4 +437,58 @@ body.settings-active dialog.provider-dialog {border-radius:8px}
   #settings-root .entity-open {font-size:12px;padding:10px}
   #settings-root .settings-fold > .section-head {top:68px}
   body.settings-active dialog.provider-dialog {border-radius:0}
+}
+
+/* Settings shell: stable tab IDs wrap the existing editors. */
+#settings-root {--shell-top:80px}
+#settings-root .settings-topbar {position:sticky;top:0;height:calc(var(--shell-top) + env(safe-area-inset-top,0px));padding:env(safe-area-inset-top,0px) 40px 0;z-index:55;gap:16px}
+#settings-root .settings-brand {display:flex;align-items:center;gap:10px;width:auto;height:44px;min-height:44px;margin:0;text-decoration:none;font:650 18px/1 var(--sans)}
+#settings-root .settings-brand img {display:block;flex:none}
+#settings-root .settings-topbar-tools {display:flex;align-items:center;gap:8px}
+#settings-root .settings-topbar-tools .button {min-width:44px;padding:10px}
+#settings-root .settings-topbar-tools svg {width:20px;height:20px}
+#settings-root #settings-account {display:flex;align-items:center;gap:8px;color:var(--ink)}
+#settings-root #settings-account .ac-avatar {width:28px;height:28px;border:0;background:var(--selected);color:var(--accent);font-size:13px}
+#settings-root .settings-workspace {margin:0 auto;width:100%;max-width:1260px;padding:24px 40px 100px;min-height:calc(100dvh - var(--shell-top))}
+#settings-root .settings-page-heading {display:block;margin:0 0 24px;padding:0;min-height:0}
+#settings-root .settings-page-heading h1 {font:650 28px/1.4 var(--sans)}
+#settings-root .settings-frame {display:grid;grid-template-columns:188px minmax(0,1fr);gap:28px;min-height:0;margin:0}
+#settings-root .settings-nav-shell {position:sticky;top:calc(var(--shell-top) + 24px);align-self:start;border-right:1px solid var(--line);padding-right:20px}
+#settings-root .settings-nav {display:grid;grid-template-columns:1fr;position:static;gap:4px;margin:0;padding:0;border:0;min-width:0}
+#settings-root .settings-nav-link {display:flex;align-items:center;justify-content:flex-start;min-height:48px;padding:12px 14px;margin:0;border:0;border-radius:4px;text-decoration:none;font-size:14px;color:var(--muted)}
+#settings-root .settings-nav-link:hover {background:var(--hover)}
+#settings-root .settings-nav-link[aria-current=page] {background:var(--selected);color:var(--accent);font-weight:600}
+#settings-root .settings-section-picker {display:none}
+#settings-root .settings-content {min-width:0;padding:0;margin:0}
+#settings-root .settings-notice {margin-bottom:20px}
+#settings-root .settings-savebar {left:0;padding-inline:max(24px,calc((100vw - 1180px) / 2));z-index:54}
+#settings-root .settings-auth-wall {position:static;inset:auto;background:transparent;overflow:visible;z-index:auto}
+#settings-root .settings-auth-content {min-height:0;display:block;padding:0 0 40px}
+#settings-root .settings-auth-form {width:460px}
+#settings-root .settings-auth-form h2 {font:600 24px/1.5 var(--sans)}
+#settings-root .settings-auth-emblem {display:none}
+#settings-root .settings-account-summary {border:0;padding:0;margin-bottom:24px}
+#settings-root .settings-public-directory {padding:0;margin:0;min-width:0}
+#settings-root .settings-page-intro h2 {font-size:24px}
+@media(max-width:959px) {
+  #settings-root .settings-workspace {padding:24px 24px 120px}
+  #settings-root .settings-frame {display:block}
+  #settings-root .settings-nav-shell {position:relative;top:auto;padding:0;margin-bottom:24px;border:0;z-index:25}
+  #settings-root .settings-section-picker {display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:52px;border:1px solid var(--edge);background:var(--paper);font-size:13px;padding:12px 14px}
+  #settings-root .settings-section-picker>span {margin-right:auto;color:var(--muted);font-size:12px}
+  #settings-root .settings-section-picker strong {font-weight:600}
+  #settings-root .settings-section-picker svg {width:16px;height:16px}
+  #settings-root .settings-nav {display:none;position:absolute;top:calc(100% + 6px);left:0;right:0;padding:6px;border:1px solid var(--edge);border-radius:4px;background:var(--paper);max-height:calc(100dvh - 160px);overflow:auto}
+  #settings-root.settings-nav-open .settings-nav {display:grid}
+  #settings-root .settings-nav-link {min-height:48px}
+}
+@media(max-width:767px) {
+  #settings-root {--shell-top:64px}
+  #settings-root .settings-topbar {padding-inline:20px}
+  #settings-root .settings-brand {font-size:16px;gap:8px}
+  #settings-root .settings-brand img {width:24px;height:24px}
+  #settings-root .settings-workspace {padding:22px 20px 120px}
+  #settings-root .settings-page-heading {margin-bottom:22px}
+  #settings-root .settings-page-heading h1 {font-size:25px}
+  #settings-root .settings-savebar {padding-inline:20px}
 }
