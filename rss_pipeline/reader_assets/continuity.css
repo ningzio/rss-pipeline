@@ -135,7 +135,7 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 .continuity-reader .article-read-state svg { width:14px; height:14px; }
 .continuity-reader .prose { font:18px/1.85 var(--ui); letter-spacing:0; overflow-wrap:anywhere; }
 .continuity-reader .prose p { margin:0 0 24px; }
-/* WebKit's pretty paragraph balancing makes mixed-script lines end too early. */
+/* WebKit's pretty wrapping shortens mixed-script lines across the paragraph. */
 @supports (-webkit-hyphens:none) {
   .continuity-reader .prose p { text-wrap:wrap; }
 }
