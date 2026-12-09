@@ -73,6 +73,9 @@ def exchange(
             assert "only-in-memory" not in repr(identity)
             assert "only-in-memory" not in repr(service.flows)
             assert state in service.flows
+            if provider == "google":
+                assert calls[-1].url == PROVIDERS["google"]["userinfo"]
+                assert calls[-1].headers["Authorization"] == "Bearer only-in-memory"
             return identity
 
     return asyncio.run(run())
@@ -82,6 +85,28 @@ def test_oidc_signature_claims_pkce_and_fixed_endpoints(signing_key):
     identity = exchange(signing_key)
     assert identity.email_verified
     assert identity.provider == "google"
+
+
+def test_google_profile_picture_comes_from_subject_checked_userinfo(signing_key):
+    identity = exchange(
+        signing_key,
+        profile={"sub": "123", "picture": "https://lh3.googleusercontent.com/avatar"},
+    )
+    assert identity.picture == "https://lh3.googleusercontent.com/avatar"
+
+
+@pytest.mark.parametrize("picture", [
+    None, "", "javascript:alert(1)", "http://example.test/avatar",
+    "https://user:password@example.test/avatar", "https://[invalid",
+])
+def test_google_userinfo_picture_falls_back_without_a_valid_https_url(signing_key, picture):
+    identity = exchange(signing_key, profile={"sub": "123", "picture": picture})
+    assert identity.picture is None
+
+
+def test_google_userinfo_rejects_subject_mismatch(signing_key):
+    with pytest.raises(ValueError, match="subject_mismatch"):
+        exchange(signing_key, profile={"sub": "different", "picture": "https://example.test/a"})
 
 
 @pytest.mark.parametrize(
