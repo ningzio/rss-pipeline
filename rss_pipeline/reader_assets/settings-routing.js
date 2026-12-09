@@ -20,7 +20,10 @@ export function settingsLocation(value, admin = false) {
   };
 
   if (account && parts[0] === "sessions") legacy.section = "sessions";
-  if (parts[0] === "preferences") legacy.section = "reading-info";
+  if (parts[0] === "preferences") {
+    legacy.section = "reading-info";
+    if (parts[1] === "records") legacy.panel = "records";
+  }
   if (["aggregations", "keys"].includes(parts[0])) {
     if (parts[1] === "advanced") legacy.panel = "advanced";
     else if (parts[1]) {
@@ -41,9 +44,10 @@ export function settingsLocation(value, admin = false) {
   if (!tabIDs.has(state.tab)) state.tab = admin ? "subscriptions" : "account";
   if (state.tab !== "workflows") delete state.workflow;
   if (state.tab !== "ai") delete state.provider;
-  if (!["advanced", "runs"].includes(state.panel)) delete state.panel;
+  if (!["advanced", "runs", "records"].includes(state.panel)) delete state.panel;
   if (state.panel === "runs" && state.tab !== "workflows") delete state.panel;
-  if (!["workflows", "ai", "access"].includes(state.tab)) delete state.panel;
+  if (!["workflows", "ai", "access"].includes(state.tab)
+    && !(state.tab === "account" && state.section === "reading-info" && state.panel === "records")) delete state.panel;
   if (state.tab !== "account") delete state.section;
   else if (!["sessions", "reading-info"].includes(state.section)) delete state.section;
   if (state.emergency !== "1") delete state.emergency;
@@ -59,6 +63,9 @@ export function settingsURL(state) {
 }
 
 export function settingsPath(state) {
+  if (state.tab === "account" && state.section === "reading-info") {
+    return state.panel === "records" ? "preferences/records" : "preferences";
+  }
   if (state.tab === "workflows" || state.tab === "ai") {
     const base = state.tab === "ai" ? "keys" : "aggregations";
     if (state.panel === "advanced") return `${base}/advanced`;

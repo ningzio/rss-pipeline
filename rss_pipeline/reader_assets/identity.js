@@ -23,7 +23,8 @@ function publish(session) {
     && (current.status === "authenticated" || current.status === "expired");
   const subject = authenticatedSubject || (expired ? current.subject : null);
   const next = { status: authenticatedSubject ? "authenticated" : expired ? "expired" : "anonymous", subject,
-    namespace: `${location.origin}:${subject || "guest"}`, session };
+    namespace: `${location.origin}:${subject || "guest"}`, session,
+    explicitLogout: !authenticatedSubject && !!current.explicitLogout };
   const changed = current.subject !== next.subject || current.status !== next.status || current.session?.kind !== session.kind;
   const newlyExpired = expired && current.status === "authenticated";
   current = next;
@@ -41,8 +42,8 @@ export async function refreshIdentity() {
   try { return publish((await authRequest("/session")).data); }
   catch (error) { if (error.status === 403) publish({ kind: "anonymous", authenticated: false }); throw error; }
 }
-export function identityChanged() { current = { ...current, status: "anonymous", subject: null }; channel?.postMessage({ type: "check", explicit: true }); return refreshIdentity(); }
-channel?.addEventListener("message", event => { if (event.data?.explicit) current = { ...current, status: "anonymous", subject: null }; void refreshIdentity().catch(() => {}); });
+export function identityChanged(logout = false) { current = { ...current, status: "anonymous", subject: null, explicitLogout: logout }; channel?.postMessage({ type: "check", explicit: true, logout }); return refreshIdentity(); }
+channel?.addEventListener("message", event => { if (event.data?.explicit) current = { ...current, status: "anonymous", subject: null, explicitLogout: !!event.data.logout }; void refreshIdentity().catch(() => {}); });
 window.addEventListener("focus", () => void refreshIdentity().catch(() => {}));
 window.addEventListener("pageshow", () => void refreshIdentity().catch(() => {}));
 export const IdentityAdapter = {
