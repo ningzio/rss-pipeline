@@ -38,7 +38,7 @@ def enqueue(target):
 def geometry(page):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "horizontal overflow"
     if page.locator("body.continuity").count():
-        controls = page.locator('#reader-bar button, #reader-bottom button')
+        controls = page.locator('#reader-bar button')
         for control in controls.all():
             if control.is_visible():
                 bounds = control.bounding_box()
@@ -93,6 +93,47 @@ def dismiss_playback(page, output, name):
     finally:
         page.remove_listener("pageerror", page_error)
         page.remove_listener("console", console_error)
+
+
+def close_queue(page, output, name, paused):
+    panel = page.locator("#audio-panel")
+    expect(panel).to_be_visible()
+    expect(panel.locator("h2")).to_have_text("播放队列")
+    close = panel.get_by_role("button", name="关闭", exact=True)
+    target = close.evaluate("""button => {
+      const r = button.getBoundingClientRect();
+      const points = [[r.width / 2, r.height / 2], [2, 2], [r.width - 2, 2],
+        [2, r.height - 2], [r.width - 2, r.height - 2]].map(([x, y]) => {
+          const hit = document.elementFromPoint(r.x + x, r.y + y);
+          return {inside:button.contains(hit), hit:hit?.closest('button')?.id || hit?.tagName};
+        });
+      return {bounds:{x:r.x, y:r.y, width:r.width, height:r.height}, points,
+        modal:button.closest('dialog').matches(':modal')};
+    }""")
+    page.screenshot(path=str(output / f"{name}-open.png"))
+    assert min(target["bounds"]["width"], target["bounds"]["height"]) >= 44, target
+    assert all(point["inside"] for point in target["points"]), target
+    snapshot = """a => ({source:a.currentSrc, paused:a.paused, time:a.currentTime,
+      rate:a.playbackRate,
+      current:localStorage.getItem('rss-reader:audio:v1:guest:current'),
+      queue:localStorage.getItem('rss-reader:audio:v1:guest:queue'),
+      title:navigator.mediaSession?.metadata?.title})"""
+    before = page.locator("audio").evaluate(snapshot)
+    assert before["paused"] == paused, before
+    close.click()
+    expect(panel).to_be_hidden()
+    expect(page.locator("#audio-bar")).to_be_visible()
+    expect(page.locator('#audio-bar [data-audio-queue]')).to_be_focused()
+    assert not page.evaluate("document.body.classList.contains('has-docked-audio-queue')")
+    assert page.evaluate("fixtureAudioElement === document.querySelector('audio')")
+    after = page.locator("audio").evaluate(snapshot)
+    for key in ("source", "paused", "rate", "current", "queue", "title"):
+        assert after[key] == before[key], (key, before, after)
+    assert after["time"] >= before["time"], (before, after)
+    if not paused:
+        wait_media(page, f"a=>!a.paused && a.currentTime>{before['time'] + 0.1}")
+    page.screenshot(path=str(output / f"{name}-closed.png"))
+    return {"target": target, "before": before, "after": after}
 
 
 def walk(page, base, output, prefix):
@@ -159,7 +200,12 @@ def walk(page, base, output, prefix):
     expect(page.locator(".audio-queue-row")).to_have_count(2)
     page.locator(".audio-queue-row").nth(1).get_by_role("button", name="上移", exact=True).click()
     expect(page.locator(".audio-queue-row").first).to_contain_text("路上的声音")
-    page.locator("#audio-panel").get_by_role("button", name="关闭", exact=True).click()
+    queue_playing = close_queue(page, output, prefix + "-queue-playing", paused=False)
+    page.locator('#audio-bar [data-audio-toggle]').click()
+    page.locator('#audio-bar [data-audio-queue]').click()
+    expect(page.locator(".audio-queue-row")).to_have_count(2)
+    queue_paused = close_queue(page, output, prefix + "-queue-paused", paused=True)
+    page.locator('#audio-bar [data-audio-toggle]').click()
     nav(page, "article")
     page.wait_for_timeout(250)
     assert page.evaluate("fixtureAudioElement===document.querySelector('audio')&&!fixtureAudioElement.paused")
@@ -218,6 +264,7 @@ def walk(page, base, output, prefix):
     assert response.status == 401
     geometry(page)
     return {"six_views": True, "type_status_filters": True, "mixed_queue_dedup_reorder": True,
+            "queue_close_playing": queue_playing, "queue_close_paused": queue_paused,
             "article_rows_without_listen_reader_entry_points_removed": True,
             "close_paused_or_playing_stays_closed_after_reload_and_reopens": True,
             "close_paused": closed_paused, "close_playing": closed_playing,

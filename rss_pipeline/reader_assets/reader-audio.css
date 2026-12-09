@@ -46,7 +46,8 @@
 .has-audio-player .reader-scroller { padding-bottom: 180px; }
 .has-audio-player .reader-tools { bottom: calc(100px + var(--safe-bottom)); }
 .has-audio-player .share-toast { bottom: calc(100px + var(--safe-bottom)); }
-.audio-panel { position: fixed; inset: 0; width: min(640px,calc(100% - 64px)); max-width: 100%; max-height: calc(100dvh - 64px); padding: 0; margin: auto; border: 1px solid var(--strong); border-radius: 0; background: var(--paper); color: var(--ink); overflow: auto; }
+/* The docked queue uses show(), so it needs a layer above the fixed reader rail. */
+.audio-panel { position: fixed; z-index: 18; inset: 0; width: min(640px,calc(100% - 64px)); max-width: 100%; max-height: calc(100dvh - 64px); padding: 0; margin: auto; border: 1px solid var(--strong); border-radius: 0; background: var(--paper); color: var(--ink); overflow: auto; }
 .audio-panel::backdrop { background: rgb(0 0 0 / .28); }
 .audio-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 24px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--paper); z-index: 2; }
 .audio-panel-head h2 { margin: 0; font: 400 25px/1.5 var(--song); }
