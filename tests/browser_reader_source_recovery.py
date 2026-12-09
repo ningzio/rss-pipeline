@@ -16,6 +16,13 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def refresh(page):
+    selector = "#continuity-refresh" if page.viewport_size["width"] < 768 else "#refresh"
+    button = page.locator(selector)
+    expect(button).to_be_visible()
+    button.click()
+
+
 def capture(page, output, label):
     no_overflow(page)
     page.screenshot(path=str(output / f"{label}.png"))
@@ -80,7 +87,7 @@ def removed_source(page, base, output, label):
             route.fulfill(response=response, json=data)
 
     page.route("**/reader/api/subscriptions", directory)
-    page.locator("#refresh").click()
+    refresh(page)
     for _ in range(100):
         if pending:
             break
@@ -148,7 +155,7 @@ def pending_feed_preserves_source(page, base, output, label):
         pending.append((route, route.fetch()))
 
     page.route("**/feeds/articles-zh.xml", feed)
-    page.locator("#refresh").click()
+    refresh(page)
     for _ in range(100):
         if pending:
             break
@@ -174,13 +181,13 @@ def failed_refresh_preserves_source(page, base, output, label):
     source(page, "小众软件")
     selected = page.evaluate("history.state.list.source")
     page.route("**/feeds/articles-zh.xml", lambda route: route.fulfill(status=503))
-    page.locator("#refresh").click()
+    refresh(page)
     expect(page.locator("#refresh")).to_be_enabled()
     expect(page.locator(".entry")).to_have_count(18)
     expect(page.locator("#feed-status")).to_be_visible()
     assert page.evaluate("history.state.list.source") == selected
     page.route("**/reader/api/subscriptions", lambda route: route.fulfill(status=503))
-    page.locator("#refresh").click()
+    refresh(page)
     expect(page.locator("#refresh")).to_be_enabled()
     expect(page.locator(".entry")).to_have_count(18)
     assert page.evaluate("history.state.list.source") == selected
@@ -214,12 +221,12 @@ def scoped_errors(page, base, output, label):
     capture(page, output, label + "-R03-relevant-error")
     # Directory failures affect every view, including a currently empty view.
     page.route("**/reader/api/subscriptions", lambda route: route.fulfill(status=503))
-    page.locator("#refresh").click()
+    refresh(page)
     expect(page.locator("#refresh")).to_be_enabled()
     view(page, "video")
     expect(page.locator("#empty-title")).to_have_text("订阅暂时不可用")
     page.unroute_all(behavior="wait")
-    page.locator("#refresh").click()
+    refresh(page)
     expect(page.locator("#refresh")).to_be_enabled()
     expect(page.locator("#empty-title")).to_have_text("这里还没有订阅源")
     return {"unrelated_error_keeps_empty_state": True, "global_sync_reports_failure": True,
