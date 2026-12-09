@@ -283,7 +283,7 @@ async def podcast_feed(token: str, request: Request):
     assets = await asyncio.to_thread(feed_assets, request)
     root = ET.Element("rss", version="2.0")
     channel = ET.SubElement(root, "channel")
-    ET.SubElement(channel, "title").text = "我的听单 · RSS 阅读"
+    ET.SubElement(channel, "title").text = "我的听单 · 漫读"
     ET.SubElement(channel, "description").text = "原声播客与 AI 朗读。仅包含已加入听单的就绪音频。"
     ET.SubElement(channel, "link").text = str(request.base_url) + "reader"
     ET.SubElement(channel, "language").text = "zh-cn"

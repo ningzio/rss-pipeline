@@ -195,7 +195,7 @@ def test_reader_page_and_shell_routes_are_public(tmp_path, monkeypatch):
         versions = {asset.rsplit("?v=", 1)[1] for asset in assets}
         assert len(versions) == 1
         version = versions.pop()
-        assert version == "20261209.168"
+        assert version == "20261209.170"
         assert f'"rss-reader-shell-{version}"' in worker.text
         manifest_url = f"/reader/manifest.webmanifest?v={version}"
         assert f'href="{manifest_url}"' in page.text
@@ -259,6 +259,26 @@ def test_page_favicons_share_reader_brand_asset(tmp_path):
         assert icon.status_code == 200
         assert icon.headers["content-type"].startswith("image/svg+xml")
         assert icon.headers["cache-control"] == "no-store"
+
+
+def test_product_name_on_reader_settings_auth_and_pwa(tmp_path):
+    app = create_app(config(TECH), tmp_path, fetcher=SourceResponses(**{TECH: []}), ai=UnusedAI())
+    with TestClient(app) as client:
+        for path in ("/reader", "/reader/login", "/reader/account", "/reader/account/sessions"):
+            page = fromstring(client.get(path).text)
+            assert page.findtext("head/title") == "阅读 · 漫读"
+            assert page.xpath('//a[@class="rail-brand"]/@aria-label') == ["漫读首页"]
+            for brand_class in ("continuity-brand", "sources-brand", "mobile-brand-label"):
+                brand, = page.xpath(f'//span[@class="{brand_class}"]')
+                assert brand.text_content() == "漫读"
+            assert page.xpath('//meta[@name="apple-mobile-web-app-title"]/@content') == ["漫读"]
+            assert page.xpath('//meta[@name="description"]/@content') == ["阅读漫读发布的文章。"]
+        for path in ("/reader/settings", "/admin", "/admin/"):
+            assert fromstring(client.get(path).text).findtext("head/title") == "设置 · 漫读"
+        manifest = client.get("/reader/manifest.webmanifest").json()
+        assert manifest["name"] == manifest["short_name"] == "漫读"
+        assert manifest["description"] == "阅读漫读发布的文章。"
+        assert client.get("/openapi.json").json()["info"]["title"] == "漫读"
 
 
 def test_reader_feed_directory_exposes_only_safe_navigation_metadata(tmp_path):

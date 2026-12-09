@@ -500,7 +500,7 @@ def create_app(
                 if application.state.audio is not None:
                     await application.state.audio.close()
 
-    application = FastAPI(title="RSS Pipeline", lifespan=lifespan)
+    application = FastAPI(title="漫读", lifespan=lifespan)
 
     @application.exception_handler(StarletteHTTPException)
     async def api_error(request: Request, exc: StarletteHTTPException):

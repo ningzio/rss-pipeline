@@ -31,6 +31,7 @@ PALETTES = {
 def check_brand(page, selector, theme):
     brand = page.locator(selector)
     expect(brand).to_be_visible()
+    expect(brand).to_have_text("漫读")
     expect(brand.locator("img")).to_have_count(1)
     expect(brand.locator("svg")).to_have_count(0)
     image = brand.locator("img")
@@ -51,7 +52,8 @@ def check_brand(page, selector, theme):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     # Detect the retired mark even if it was reintroduced under another class.
     assert not page.locator('path[d="M4 5h16M4 12h11M4 19h16"]').count()
-    return {"pixels": pixels, "palette": tokens, "source": image.get_attribute("src")}
+    return {"name": brand.inner_text(), "title": page.title(), "pixels": pixels,
+            "palette": tokens, "source": image.get_attribute("src")}
 
 
 def capture(page, output, name):
@@ -70,6 +72,10 @@ def matrix(browser, base, output, width, theme):
     prefix = f"{width}-{theme}"
     page.goto(base + "/reader")
     expect(page.locator("#refresh")).to_be_enabled()
+    expect(page).to_have_title("阅读 · 漫读")
+    expect(page.locator(".rail-brand")).to_have_attribute("aria-label", "漫读首页")
+    expect(page.locator(".sources-brand")).to_have_text("漫读")
+    expect(page.locator(".mobile-brand-label")).to_have_text("漫读")
     for view in VIEWS:
         if width < 768:
             page.locator("#continuity-views").click()
@@ -83,20 +89,46 @@ def matrix(browser, base, output, width, theme):
             icon_url = page.locator('link[rel="icon"]').get_attribute("href")
             manifest_url = page.locator('link[rel="manifest"]').get_attribute("href")
             manifest = context.request.get(base + manifest_url).json()
+            assert manifest["name"] == manifest["short_name"] == "漫读"
             assert icon_url in [icon["src"] for icon in manifest["icons"]]
             apple_url = page.locator('link[rel="apple-touch-icon"]').get_attribute("href")
             assert apple_url in [icon["src"] for icon in manifest["icons"]]
             for url in (icon_url, apple_url, manifest_url):
                 response = context.request.get(base + url)
                 assert response.status == 200 and response.headers["cache-control"] == "no-store"
-    page.goto(base + "/reader")
+    # Article open/close updates the tab title through separate code paths.
+    page.goto(base + "/reader?view=article")
     expect(page.locator("#refresh")).to_be_enabled()
+    page.locator(".entry").first.click()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    expect(page).to_have_title(page.locator("#article-title").inner_text() + " · 漫读")
+    page.locator("#back-to-list").click()
+    expect(page).to_have_title("阅读 · 漫读")
     page.locator(".rail-account").click()
     expect(page.locator("dialog.account-dialog[open]")).to_be_visible()
+    expect(page.get_by_role("dialog", name="登录漫读", exact=True)).to_be_visible()
     result["login"] = check_brand(page, "dialog.account-dialog[open] .ac-brand", theme)
     capture(page, output, prefix + "-login")
     page.get_by_role("button", name="关闭", exact=True).click()
     expect(page.locator("dialog.account-dialog[open]")).to_have_count(0)
+    for path, text in (
+        ("/reader/login", "登录漫读"),
+        ("/reader/login?result=cancelled", "你还没有登录漫读，阅读位置已保留。"),
+        ("/reader/login?result=not_allowlisted", "漫读目前仅接受受邀账号。你可以换用已受邀的账号，或继续公开阅读。"),
+    ):
+        page.goto(base + path)
+        expect(page.get_by_text(text, exact=True)).to_be_visible()
+        check_brand(page, "dialog.account-dialog[open] .ac-brand", theme)
+        expect(page).to_have_title("阅读 · 漫读")
+        page.get_by_role("button", name="关闭", exact=True).click()
+    # The logout confirmation shares the same branded dialog shell.
+    page.evaluate("""async () => {
+      const url = document.querySelector('script[src*="/reader/assets/reader.js"]').src;
+      (await import(url.replace('/reader.js?', '/account.js?'))).confirmLogout();
+    }""")
+    expect(page.get_by_role("dialog", name="退出漫读？", exact=True)).to_be_visible()
+    check_brand(page, "dialog.account-dialog[open] .ac-brand", theme)
+    page.get_by_role("button", name="取消", exact=True).click()
     # Exercise both in-reader settings and a standalone deep link.
     page.locator(".rail-settings").click()
     expect(page.locator(".settings-brand")).to_be_visible()
@@ -105,6 +137,10 @@ def matrix(browser, base, output, width, theme):
     page.locator(".settings-brand").click()
     expect(page.locator("#shell-root")).to_be_visible()
     result["settings_return"] = check_brand(page, ".rail-brand", theme)
+    page.goto(base + "/reader/settings?emergency=1")
+    expect(page.locator(".settings-auth-top span")).to_have_text("漫读")
+    expect(page).to_have_title("设置 · 漫读")
+    capture(page, output, prefix + "-settings-login")
     context.set_extra_http_headers({"Authorization": "Bearer views-fixture-only"})
     page.goto(base + "/reader/settings")
     expect(page.locator(".settings-frame")).to_be_visible()

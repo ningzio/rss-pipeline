@@ -280,6 +280,7 @@ def test_tts_dedup_real_encoding_public_range_and_private_token_lifecycle(audio_
         subscription = client.post("/reader/api/audio/subscription", headers=AUTH).json()["url"]
         xml = client.get(subscription)
         assert xml.status_code == 200 and xml.headers["referrer-policy"] == "no-referrer"
+        assert ET.fromstring(xml.content).findtext("channel/title") == "我的听单 · 漫读"
         item = ET.fromstring(xml.content).find("channel/item")
         enclosure = item.find("enclosure")
         assert enclosure.attrib["length"] == str(len(public.content))

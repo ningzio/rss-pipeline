@@ -21,7 +21,7 @@ from urllib.request import urlopen
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "20261209.168"
+VERSION = "20261209.170"
 REPRESENTATIVE = {
     "R02": {"390-light"}, "R03": {"1440-light", "390-dark"},
     "R04": {"1440-dark"}, "R05": {"390-light"}, "R06": {"1440-light"},
@@ -320,8 +320,8 @@ def pwa(browser, base, output):
     page.evaluate("""async version => {
       const cache = await caches.open('rss-reader-shell-' + version);
       const response = await cache.match('/reader');
-      const stale = (await response.text()).replace('class="brand-name">RSS 阅读',
-        'class="brand-name">RSS 阅读（旧版缓存）');
+      const stale = (await response.text()).replace('class="brand-name">漫读',
+        'class="brand-name">漫读（旧版缓存）');
       await cache.put('/reader', new Response(stale, {headers:{'Content-Type':'text/html'}}));
       const cssURL = '/reader/assets/reader.css?v=' + version;
       const css = await cache.match(cssURL).then(r => r.text());
@@ -329,7 +329,7 @@ def pwa(browser, base, output):
         {headers:{'Content-Type':'text/css'}}));
     }""", VERSION)
     page.reload()
-    expect(page.locator(".brand-name")).to_have_text("RSS 阅读")
+    expect(page.locator(".brand-name")).to_have_text("漫读")
     result = page.evaluate("""async () => {
       const registration = await navigator.serviceWorker.ready;
       const css = await fetch('/reader/assets/reader.css?v=future-audit-version').then(r=>r.text());
@@ -342,7 +342,7 @@ def pwa(browser, base, output):
     shot(page, output, "R14-after-1440-light-fresh-shell")
     context.set_offline(True)
     page.reload()
-    expect(page.locator(".brand-name")).to_have_text("RSS 阅读")
+    expect(page.locator(".brand-name")).to_have_text("漫读")
     expect(page.locator("#empty-title")).to_have_text("订阅暂时不可用")
     assert not errors, errors
     result["offline_shell_with_honest_data_error"] = True
