@@ -41,7 +41,7 @@ from .config import (
 from .config_db import ConfigDB
 from .config_file import ConfigFile
 from .config_secrets import SecretStore, resolve_secret
-from .entry_visibility import active_source_keys, source_is_visible
+from .entry_visibility import active_source_keys, entry_is_visible, identify_entry_source
 from .items import Artifact, Item, plain_text, xml_text
 from .network import Fetcher, LimitedFetcher, PublicFetcher, public_connector
 from .oauth import OAuthService
@@ -117,22 +117,7 @@ def _source_display_name(source, entry) -> str:
 
 
 def _entry_source(sources, entry):
-    if entry.source_key is not None:
-        return sources.get(entry.source_key)
-    # Old entries can predate source_key while conditional fetches keep returning
-    # 304. Recover only an exact, unique configured repository or RSSHub X user.
-    match = re.fullmatch(r"https://github\.com/([^/]+/[^/]+)/releases/tag/.+", entry.item.link)
-    if match:
-        feed_url = f"https://github.com/{match[1]}/releases.atom".casefold()
-        candidates = [s for s in sources.values() if str(s.url).split("?", 1)[0].casefold() == feed_url]
-    elif match := re.fullmatch(
-        r"https://(?:x\.com|twitter\.com)/([^/]+)/status/[0-9]+(?:[?#].*)?", entry.item.link,
-    ):
-        feed = re.compile(r"https?://[^/]+/twitter/user/" + re.escape(match[1]), re.I)
-        candidates = [s for s in sources.values() if feed.fullmatch(str(s.url).split("?", 1)[0])]
-    else:
-        return None
-    return candidates[0] if len(candidates) == 1 else None
+    return identify_entry_source(sources, entry)
 
 
 def _render_feed(
@@ -149,7 +134,7 @@ def _render_feed(
     ET.SubElement(channel, "description").text = xml_text(title)
     ET.SubElement(channel, "ttl").text = str(workflow.ttl_minutes)
     for entry in entries:
-        if not source_is_visible(entry.source_key, active_keys):
+        if not entry_is_visible(workflow, entry, active_keys):
             continue
         item = entry.item
         source = _entry_source(sources, entry)

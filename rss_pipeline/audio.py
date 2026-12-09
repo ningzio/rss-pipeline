@@ -11,6 +11,7 @@ import shutil
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 from lxml import html
@@ -18,7 +19,7 @@ from lxml import html
 from .ai import ResolvedAI
 from .audio_store import AudioStore
 from .config import AIReference
-from .entry_visibility import active_source_keys, source_is_visible
+from .entry_visibility import active_source_keys, entry_is_visible
 from .items import Item, plain_text
 
 NORMALIZER_VERSION = "read-v1"
@@ -277,7 +278,7 @@ class AudioService:
                 for entry in poller.store.latest_entries(
                     workflow.keep_latest, active_keys[workflow.id],
                 ):
-                    if not source_is_visible(entry.source_key, active_keys[workflow.id]):
+                    if not entry_is_visible(workflow, entry, active_keys[workflow.id]):
                         continue
                     item = entry.item
                     if not item.audio:
@@ -301,8 +302,13 @@ class AudioService:
             allowed = {workflow.id for workflow, _ in snapshots} & subscribed
             source_keys = self.store.source_keys()
             return [self.public_asset(asset) for asset in self.store.assets()
-                    if asset["workflow_id"] in allowed and source_is_visible(
-                        source_keys.get((asset["workflow_id"], asset["guid"])),
+                    if asset["workflow_id"] in allowed and entry_is_visible(
+                        next(workflow for workflow, _ in snapshots
+                             if workflow.id == asset["workflow_id"]),
+                        SimpleNamespace(
+                            source_key=source_keys.get((asset["workflow_id"], asset["guid"])),
+                            item=SimpleNamespace(link=asset["link"]),
+                        ),
                         active_keys[asset["workflow_id"]],
                     )]
         return await asyncio.to_thread(register)

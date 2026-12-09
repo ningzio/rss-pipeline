@@ -180,13 +180,16 @@ def test_direct_subscription_identity_without_config_source_and_pause_keeps_hist
     assert snapshot(database) == before
 
 
-@pytest.mark.parametrize("link", [
-    "", "https://unidentified.fixture.example/old", "https://x.com/current/status/123",
-    "https://x.com/disabled/status/123", "https://x.com/removed/status/123",
-    "https://github.com/fixture/repo/releases/tag/v1",
+@pytest.mark.parametrize("link, visible", [
+    ("", True), ("https://unidentified.fixture.example/old", True),
+    ("https://x.com/current/status/123", True),
+    ("https://x.com/disabled/status/123", False),
+    ("https://x.com/removed/status/123", True),
+    ("https://github.com/fixture/repo/releases/tag/v1", False),
 ])
-def test_null_provenance_is_kept_even_when_old_metadata_recovery_finds_disabled_source(
+def test_null_provenance_is_kept_unless_exactly_recovered_to_disabled_source(
     tmp_path, link,
+    visible,
 ):
     settings = Config.model_validate({"workflows": [{
         "id": "legacy", "enabled": False, "interval": "1d",
@@ -204,7 +207,8 @@ def test_null_provenance_is_kept_even_when_old_metadata_recovery_finds_disabled_
         db.execute("UPDATE entries SET source_key=NULL")
     before = snapshot(database)
     with TestClient(create_app(settings, tmp_path, fetcher=NotModified(), ai=UnusedAI())) as client:
-        assert set(guid_nodes(client.get("/feeds/legacy.xml"))) == {"legacy"}
+        expected = {"legacy"} if visible else set()
+        assert set(guid_nodes(client.get("/feeds/legacy.xml"))) == expected
     assert snapshot(database) == before
 
 

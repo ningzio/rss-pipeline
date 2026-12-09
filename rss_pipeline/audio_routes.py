@@ -16,7 +16,7 @@ from .audio import ACTIVE_STATES, DAY, narration_omissions
 from .audio_media import MEDIA_HEADERS, LeasedFileResponse
 from .auth import require_admin
 from .config import Identifier, StrictModel
-from .entry_visibility import active_source_keys, source_is_visible
+from .entry_visibility import active_source_keys, entry_is_visible
 from .items import xml_text
 
 ITUNES_NS = "http://www.itunes.com/dtds/podcast-1.0.dtd"
@@ -77,7 +77,10 @@ def _can_publish(request, asset):
     source_key = service(request).store.source_keys(asset["id"]).get(
         (workflow.id, asset["guid"]),
     )
-    return source_is_visible(source_key, active_source_keys(workflow, state.subscriptions))
+    from types import SimpleNamespace
+
+    entry = SimpleNamespace(source_key=source_key, item=SimpleNamespace(link=asset["link"]))
+    return entry_is_visible(workflow, entry, active_source_keys(workflow, state.subscriptions))
 
 
 def readable_asset(request: Request, asset_id: str) -> dict:
