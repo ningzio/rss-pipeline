@@ -77,9 +77,9 @@ def install(context, base, photos):
 
     context.route("**/t160/*.webp", photo)
     context.route("https://player.bilibili.com/**", lambda route: route.fulfill(
-        content_type="text/html", body='<body style="margin:0;background:#151718;color:#e0e3e1;font:16px sans-serif;display:grid;place-items:center;height:100vh">B 站 · 隔离播放器外壳</body>'))
+        content_type="text/html", body='<meta charset="utf-8"><body style="margin:0;background:#151718;color:#e0e3e1;font:16px sans-serif;display:grid;place-items:center;height:100vh">B 站 · 隔离播放器外壳</body>'))
     context.route("https://www.youtube.com/embed/**", lambda route: route.fulfill(
-        content_type="text/html", body='<body style="margin:0;background:#151718;color:#e0e3e1;font:16px sans-serif;display:grid;place-items:center;height:100vh">YouTube · 隔离播放器外壳</body>'))
+        content_type="text/html", body='<meta charset="utf-8"><body style="margin:0;background:#151718;color:#e0e3e1;font:16px sans-serif;display:grid;place-items:center;height:100vh">YouTube · 隔离播放器外壳</body>'))
 
 
 def choose(page, view):
@@ -90,10 +90,19 @@ def choose(page, view):
 
 
 def capture(page, output, name):
+    page.evaluate("document.fonts.ready")
     page.mouse.move(0, 0)
     page.screenshot(path=str(output / (name + ".png")))
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), name
     assert page.locator("#timeline-scroll").evaluate("e=>e.scrollWidth <= e.clientWidth + 1"), name
+
+
+def inline_geometry(page):
+    stage = page.locator(".video-inline .video-stage").bounding_box()
+    media = page.locator(".video-inline iframe").bounding_box()
+    assert abs(stage["width"] / stage["height"] - 16 / 9) < .02, stage
+    for dimension in ("x", "y", "width", "height"):
+        assert abs(stage[dimension] - media[dimension]) <= 1, (stage, media)
 
 
 def matrix(browser, base, output, width, theme, photos):
@@ -103,6 +112,7 @@ def matrix(browser, base, output, width, theme, photos):
     errors = []
     page = context.new_page()
     page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
     page.goto(base + "/reader")
     expect(page.locator("#refresh")).to_be_enabled()
     prefix = f"{width}-{theme}"
@@ -150,10 +160,12 @@ def matrix(browser, base, output, width, theme, photos):
             page.locator(".video-preview").nth(0).click()
             expect(page.locator(".video-entry iframe")).to_have_count(1)
             expect(page.locator(".video-entry iframe")).to_have_attribute("sandbox", "allow-scripts allow-same-origin allow-presentation")
+            inline_geometry(page)
             capture(page, output, prefix + "-video-inline")
             page.locator(".video-preview").nth(1).click()
             expect(page.locator(".video-entry iframe")).to_have_count(1)
             expect(page.locator(".video-entry iframe")).to_have_attribute("src", re.compile("youtube"))
+            inline_geometry(page)
             page.get_by_role("button", name="收起播放器", exact=True).click()
             expect(page.locator(".video-entry iframe")).to_have_count(0)
     assert not errors, errors
@@ -175,6 +187,7 @@ def settings(browser, base, output, width, theme, mode):
     page = context.new_page()
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
     page.goto(base + "/reader/settings")
     expect(page.locator(".settings-account-summary")).to_be_visible()
     if mode == "admin":
@@ -184,11 +197,14 @@ def settings(browser, base, output, width, theme, mode):
             expect(page.locator("#settings-root")).to_have_attribute("data-section", category)
             page.mouse.move(0, 0)
             page.screenshot(path=str(output / f"{width}-{theme}-settings-{category}.png"))
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+            assert page.locator("#settings-root").evaluate("e=>e.scrollWidth <= e.clientWidth + 1")
     else:
         expect(page.locator('.settings-nav a[data-route="access"]')).to_have_count(0)
         if mode == "google":
             expect(page.locator(".settings-account-summary")).to_contain_text("Google")
         page.screenshot(path=str(output / f"{width}-{theme}-settings-{mode}.png"))
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     assert page.locator("#settings-root").evaluate("e=>e.scrollWidth <= e.clientWidth + 1")
     assert not errors, errors
     context.close()

@@ -1,4 +1,4 @@
-import { createContinuityChrome } from "./reader-continuity.js?v=20261208.161";
+import { createContinuityChrome } from "./reader-continuity.js?v=20261208.162";
 
 // The shared list header yields space to the queue, keeping its brand row fixed.
 export function createListMeta({ meta, scroller, isProtected }) {

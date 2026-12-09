@@ -157,7 +157,7 @@ def playback(page):
 
 def security(page, base):
     return page.evaluate("""async base => {
-      const {readVideoDescriptor} = await import('/reader/assets/reader-video.js?v=20261208.161');
+      const {readVideoDescriptor} = await import('/reader/assets/reader-video.js?v=20261208.162');
       const cases = ['https://www.youtube.com.evil.example/embed/aqz-KE-bpKQ',
         'https://www.youtube.com:443/embed/aqz-KE-bpKQ',
         'https://www.youtube.com/redirect/aqz-KE-bpKQ',
@@ -176,8 +176,8 @@ def security(page, base):
 def matrix(browser, base, out, clip, width, theme):
     errors = []
     context = browser.new_context(viewport={"width": width, "height": 1000 if width > 500 else 844}, color_scheme=theme, has_touch=width < 500)
-    context.route("https://player.bilibili.com/**", lambda route: route.fulfill(content_type="text/html", body="<html><body style='margin:0;background:#292c25;color:#e2dece;display:grid;place-items:center;height:100vh'>Bilibili · 合成播放器外壳</body></html>"))
-    context.route("https://www.youtube.com/embed/**", lambda route: route.fulfill(content_type="text/html", body="<html><body style='margin:0;background:#292c25;color:#e2dece;display:grid;place-items:center;height:100vh'>YouTube · 合成播放器外壳</body></html>"))
+    context.route("https://player.bilibili.com/**", lambda route: route.fulfill(content_type="text/html", body="<html><meta charset='utf-8'><body style='margin:0;background:#292c25;color:#e2dece;display:grid;place-items:center;height:100vh'>Bilibili · 合成播放器外壳</body></html>"))
+    context.route("https://www.youtube.com/embed/**", lambda route: route.fulfill(content_type="text/html", body="<html><meta charset='utf-8'><body style='margin:0;background:#292c25;color:#e2dece;display:grid;place-items:center;height:100vh'>YouTube · 合成播放器外壳</body></html>"))
     context.route("https://video.twimg.com/**", lambda route: route.fulfill(content_type="video/mp4", body=clip.read_bytes()))
     page = context.new_page()
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -190,6 +190,19 @@ def matrix(browser, base, out, clip, width, theme):
     assert page.locator(".entry iframe, .entry video").count() == 0
     result = {"video_view_pure": True, "security": security(page, base)}
     page.screenshot(path=str(out / f"{label}-video-view.png"))
+    for title in ("Bilibili", "YouTube", "直链 MP4"):
+        page.locator(".video-entry").filter(has_text=title).locator(".video-preview").click()
+        stage = page.locator(".video-inline .video-stage").bounding_box()
+        media = page.locator(".video-inline iframe, .video-inline video")
+        expect(media).to_be_visible()
+        box = media.bounding_box()
+        for dimension in ("x", "y", "width", "height"):
+            assert abs(stage[dimension] - box[dimension]) <= 1, (stage, box)
+        if title == "直链 MP4":
+            result["inline_playback"] = playback(page)
+            page.screenshot(path=str(out / f"{label}-inline-mp4.png"))
+        page.get_by_role("button", name="收起播放器", exact=True).click()
+    result["inline_media_fills_stage"] = True
     for provider in ("bilibili", "youtube"):
         open_item(page, base, "video", "Bilibili" if provider == "bilibili" else "YouTube")
         frame = page.locator(".reader-video iframe")

@@ -1,4 +1,4 @@
-import { authRequest, refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261208.161";
+import { authRequest, refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261208.162";
 const AUTH = "/reader/api/auth";
 const NAMES = { google: "Google", github: "GitHub", linuxdo: "Linux.do" };
 const KEY = "rss-reader:auth-position:v1";
@@ -46,7 +46,7 @@ function dialog(title, cls = "") {
   const node = element("dialog", "", `account-surface account-dialog ${cls}`);
   const header = element("div", "", "ac-dialog-head");
   const brand = element("span", "", "ac-brand");
-  const img = element("img"); img.src = "/reader/assets/icon.svg?v=20261208.161"; img.width = img.height = 24; img.alt = "";
+  const img = element("img"); img.src = "/reader/assets/icon.svg?v=20261208.162"; img.width = img.height = 24; img.alt = "";
   brand.append(img, document.createTextNode("RSS 阅读"));
   const close = button("×", () => node.close(), "ac-close ac-quiet"); close.setAttribute("aria-label", "关闭");
   header.append(brand, close);
@@ -82,7 +82,7 @@ async function providerButtons(parent, intent, returnTo) {
     if (!providers.length) { list.append(element("p", "暂未启用登录方式。你可以继续公开阅读。", "ac-muted")); return; }
     for (const provider of providers) {
       const control = button(`${intent === "link" ? "绑定" : "使用"} ${provider.name}${intent === "link" ? "" : " 登录"}${provider.available ? "" : "（暂不可用）"}`, () => void begin(provider.id, intent, returnTo, parent, control), "ac-provider");
-      if (provider.id === "google") { const img = element("img"); img.src = "/reader/assets/google-g.png?v=20261208.161"; img.alt = ""; control.prepend(img); }
+      if (provider.id === "google") { const img = element("img"); img.src = "/reader/assets/google-g.png?v=20261208.162"; img.alt = ""; control.prepend(img); }
       control.disabled = !provider.available; list.append(control);
     }
   } catch { list.append(element("p", "登录服务暂不可用。请稍后重试，或继续阅读。", "ac-error")); }
