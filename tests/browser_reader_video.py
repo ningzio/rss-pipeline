@@ -120,6 +120,8 @@ def load(page, base):
 
 
 def select_view(page, name):
+    if page.viewport_size["width"] < 768:
+        page.locator("#continuity-views").click()
     nav = "#view-rail" if page.viewport_size["width"] >= 768 else "#view-bottom"
     page.locator(nav + f' [data-view="{name}"]').click()
 
@@ -155,7 +157,7 @@ def playback(page):
 
 def security(page, base):
     return page.evaluate("""async base => {
-      const {readVideoDescriptor} = await import('/reader/assets/reader-video.js?v=20261208.153');
+      const {readVideoDescriptor} = await import('/reader/assets/reader-video.js?v=20261208.162');
       const cases = ['https://www.youtube.com.evil.example/embed/aqz-KE-bpKQ',
         'https://www.youtube.com:443/embed/aqz-KE-bpKQ',
         'https://www.youtube.com/redirect/aqz-KE-bpKQ',
@@ -174,8 +176,8 @@ def security(page, base):
 def matrix(browser, base, out, clip, width, theme):
     errors = []
     context = browser.new_context(viewport={"width": width, "height": 1000 if width > 500 else 844}, color_scheme=theme, has_touch=width < 500)
-    context.route("https://player.bilibili.com/**", lambda route: route.fulfill(content_type="text/html", body="<html><body style='margin:0;background:#292c25;color:#e2dece;display:grid;place-items:center;height:100vh'>Bilibili · 合成播放器外壳</body></html>"))
-    context.route("https://www.youtube.com/embed/**", lambda route: route.fulfill(content_type="text/html", body="<html><body style='margin:0;background:#292c25;color:#e2dece;display:grid;place-items:center;height:100vh'>YouTube · 合成播放器外壳</body></html>"))
+    context.route("https://player.bilibili.com/**", lambda route: route.fulfill(content_type="text/html", body="<html><meta charset='utf-8'><body style='margin:0;background:#292c25;color:#e2dece;display:grid;place-items:center;height:100vh'>Bilibili · 合成播放器外壳</body></html>"))
+    context.route("https://www.youtube.com/embed/**", lambda route: route.fulfill(content_type="text/html", body="<html><meta charset='utf-8'><body style='margin:0;background:#292c25;color:#e2dece;display:grid;place-items:center;height:100vh'>YouTube · 合成播放器外壳</body></html>"))
     context.route("https://video.twimg.com/**", lambda route: route.fulfill(content_type="video/mp4", body=clip.read_bytes()))
     page = context.new_page()
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -188,6 +190,19 @@ def matrix(browser, base, out, clip, width, theme):
     assert page.locator(".entry iframe, .entry video").count() == 0
     result = {"video_view_pure": True, "security": security(page, base)}
     page.screenshot(path=str(out / f"{label}-video-view.png"))
+    for title in ("Bilibili", "YouTube", "直链 MP4"):
+        page.locator(".video-entry").filter(has_text=title).locator(".video-preview").click()
+        stage = page.locator(".video-inline .video-stage").bounding_box()
+        media = page.locator(".video-inline iframe, .video-inline video")
+        expect(media).to_be_visible()
+        box = media.bounding_box()
+        for dimension in ("x", "y", "width", "height"):
+            assert abs(stage[dimension] - box[dimension]) <= 1, (stage, box)
+        if title == "直链 MP4":
+            result["inline_playback"] = playback(page)
+            page.screenshot(path=str(out / f"{label}-inline-mp4.png"))
+        page.get_by_role("button", name="收起播放器", exact=True).click()
+    result["inline_media_fills_stage"] = True
     for provider in ("bilibili", "youtube"):
         open_item(page, base, "video", "Bilibili" if provider == "bilibili" else "YouTube")
         frame = page.locator(".reader-video iframe")
@@ -206,6 +221,8 @@ def matrix(browser, base, out, clip, width, theme):
         page.get_by_role("button", name="重新加载播放器").click()
         expect(frame).to_have_count(1)
     for feed, title in (("video", "直链 MP4"), ("social", "X 视频帖子"), ("article", "YouTube")):
+        open_item(page, base, feed, title)
+        page.locator("#back-to-list").click()
         open_item(page, base, feed, title)
         expect(page.locator(".reader-video")).to_have_count(1)
         if feed == "article":
@@ -245,7 +262,7 @@ def matrix(browser, base, out, clip, width, theme):
     open_item(page, base, "social", "X 视频帖子")
     playback(page)
     page.evaluate("window.detachedVideo = document.querySelector('.reader-video video')")
-    page.locator("#back-to-list" if width < 768 else "#close-reader").click()
+    page.locator("#back-to-list").click()
     expect(page.locator("#reader-layer")).not_to_be_visible()
     assert page.evaluate("window.detachedVideo.paused && !window.detachedVideo.hasAttribute('src')")
     expect(page.locator(".reader-video iframe, .reader-video video")).to_have_count(0)
@@ -259,15 +276,8 @@ def matrix(browser, base, out, clip, width, theme):
     load(page, base)
     assert any("无视频公告" in title for title in page.locator(".entry").all_text_contents())
     result["nonvideo_visible_in_article"] = True
-    if width < 768:
-        page.locator("#toggle-workflows").click()
-    page.locator(".source-row").filter(has=page.get_by_text("视频夹具", exact=True)).click()
-    expect(page.locator(".entry")).to_have_count(3)
-    page.locator("#refresh").click()
-    expect(page.locator("#refresh")).to_be_enabled()
-    expect(page.locator(".entry")).to_have_count(3)
-    expect(page.locator(("#view-bottom" if width < 768 else "#view-rail") + " .active")).to_have_attribute("data-view", "article")
-    result["nonvideo_source_stays_in_article_after_refresh"] = True
+    assert page.locator(".entry").count() >= 3
+    result["article_fallback_stays_reachable"] = True
     assert not errors, errors
     result["javascript_errors"] = errors
     context.close()

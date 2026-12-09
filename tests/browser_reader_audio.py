@@ -26,6 +26,14 @@ def row(page, title):
     return page.locator(".podcast-entry").filter(has=page.get_by_role("button", name=title, exact=True))
 
 
+def enqueue(target):
+    """Secondary queue actions remain available in the row menu."""
+    control = target.get_by_role("button", name="入队", exact=True)
+    if not control.is_visible():
+        target.locator("summary").click()
+    control.click()
+
+
 def geometry(page):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "horizontal overflow"
     if page.locator("body.continuity").count():
@@ -53,16 +61,18 @@ def wait_media(page, predicate):
     raise AssertionError("Media condition did not settle")
 
 
-def walk(page, base):
+def walk(page, base, output, prefix):
     page.goto(base + "/reader")
     expect(page.locator(".entry").first).to_be_visible()
     nav(page, "podcast")
     expect(page.locator(".podcast-entry")).to_have_count(7)
     page.evaluate("document.fonts.ready")
     geometry(page)
+    page.screenshot(path=str(output / f"{prefix}-podcast.png"))
     expect(page.locator("#mark-workflow-read")).to_be_hidden()
     expect(page.locator("#view-bottom [data-view=podcast] .count")).to_have_text("6")
     filters = page.locator("#podcast-filters")
+    filters.locator("#podcast-options > summary").click()
     filters.get_by_role("button", name="原声", exact=True).click()
     expect(page.locator(".podcast-entry")).to_have_count(3)
     filters.get_by_role("button", name="AI 朗读", exact=True).click()
@@ -75,17 +85,20 @@ def walk(page, base):
     expect(page.locator(".podcast-entry")).to_contain_text("朗读生成失败")
     page.get_by_label("音频状态", exact=True).select_option("all")
     filters.get_by_role("button", name="全部音频", exact=True).click()
+    filters.locator("#podcast-options > summary").click()
     native = row(page, "从奉贤到市区：城市是如何连接起来的")
     native.get_by_role("button", name="播放", exact=True).click()
     expect(page.locator("#audio-bar")).to_be_visible()
     wait_media(page, "a=>a.currentTime>0.3")
+    geometry(page)
+    page.screenshot(path=str(output / f"{prefix}-podcast-playing.png"))
     page.evaluate("window.fixtureAudioElement=document.querySelector('audio')")
     assert page.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('rss-reader:read:')).length") == 0
     tts = row(page, "慢一点理解复杂系统：从日常细节开始")
-    tts.get_by_role("button", name="入队", exact=True).click()
-    tts.get_by_role("button", name="入队", exact=True).click()
+    enqueue(tts)
+    enqueue(tts)
     other = row(page, "路上的声音：与一位建筑师聊公共空间")
-    other.get_by_role("button", name="入队", exact=True).click()
+    enqueue(other)
     page.locator('#audio-bar button[title^="播放队列"]').click()
     expect(page.locator(".audio-queue-row")).to_have_count(2)
     page.locator(".audio-queue-row").nth(1).get_by_role("button", name="上移", exact=True).click()
@@ -161,6 +174,7 @@ def owner_flow(browser, base):
     expect(page.locator("#article-audio-state")).to_contain_text("AI 朗读", timeout=15000)
     page.locator("#back-to-list").click()
     nav(page, "podcast")
+    page.locator("#podcast-options > summary").click()
     page.locator("#podcast-filters").get_by_role("button", name="私有订阅", exact=True).click()
     page.locator("#audio-panel").get_by_role("button", name="创建私有订阅", exact=True).click()
     expect(page.get_by_label("私有播客订阅链接，仅本次显示")).to_be_visible()
@@ -233,7 +247,7 @@ def owner_edge_flow(browser, base):
         route.fulfill(response=response)
 
     page.route("**/reader/api/audio/library/*", delayed_library)
-    other.get_by_role("button", name="入队", exact=True).click()
+    enqueue(other)
     expect(page.locator('#audio-bar [data-audio-queue]')).to_have_attribute("aria-label", "播放队列，1 条")
     page.wait_for_timeout(100)
     assert context.request.get(base + "/reader/api/audio/library").json()["queue"] == [other_id]
@@ -271,8 +285,8 @@ def owner_edge_flow(browser, base):
     first = row(page, "从奉贤到市区：城市是如何连接起来的")
     first.get_by_role("button", name="播放", exact=True).click()
     working = row(page, "让技术成为日常生活的一部分 · 生成状态夹具")
-    working.get_by_role("button", name="入队", exact=True).click()
-    row(page, "慢一点理解复杂系统：从日常细节开始").get_by_role("button", name="入队", exact=True).click()
+    enqueue(working)
+    enqueue(row(page, "慢一点理解复杂系统：从日常细节开始"))
     current_url = page.locator("audio").get_attribute("src")
     wait_media(page, "a=>Number.isFinite(a.duration)&&a.duration>0")
     page.locator("audio").evaluate("a=>a.currentTime=a.duration-1.5")
@@ -354,18 +368,33 @@ def main():
     assert not out.is_relative_to(ROOT)
     out.mkdir(parents=True, exist_ok=True)
     errors = []
+    expected_http_errors = []
+
+    def console_message(message):
+        if message.type != "error":
+            return
+        if (message.text.startswith("Failed to load resource:")
+                and " 401 (" in message.text
+                and urlparse(message.location["url"]).path == "/reader/api/audio/jobs"):
+            expected_http_errors.append(message.text)
+        else:
+            errors.append(message.text)
+
     result = {}
     with sync_playwright() as p:
         browser = p.chromium.launch()
         result["chromium"] = browser.version
-        for width, height in ((1440, 1000), (768, 1024), (390, 844), (360, 800)):
+        for width, height in ((1440, 1000), (768, 1024), (390, 844), (360, 800), (320, 568)):
             for theme in ("light", "dark"):
                 context = browser.new_context(viewport={"width": width, "height": height}, color_scheme=theme,
                                               service_workers="block", reduced_motion="reduce")
                 page = context.new_page()
                 page.on("pageerror", lambda error: errors.append(str(error)))
+                page.on("console", console_message)
                 print(f"Testing {width}-{theme}", flush=True)
-                result[f"{width}-{theme}"] = walk(page, args.base_url)
+                denied_before = len(expected_http_errors)
+                result[f"{width}-{theme}"] = walk(page, args.base_url, out, f"{width}-{theme}")
+                assert len(expected_http_errors) == denied_before + 1
                 context.close()
         result["owner"] = owner_flow(browser, args.base_url)
         result["owner_edges"] = owner_edge_flow(browser, args.base_url)
@@ -373,6 +402,7 @@ def main():
         browser.close()
     assert not errors, errors
     result["javascript_errors"] = errors
+    result["expected_http_errors"] = expected_http_errors
     (out / "browser-results.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))
     print(json.dumps(result, ensure_ascii=False, indent=2))
 

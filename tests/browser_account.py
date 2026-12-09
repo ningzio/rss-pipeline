@@ -183,12 +183,12 @@ def run(base, output, widths=None):
                 if width >= 768:
                     page.locator("#reader-account").click()
                 else:
-                    page.locator(".mobile-settings").click()
+                    page.locator(".rail-settings").click()
                     expect(page.locator(".settings-public-directory")).to_contain_text(
-                        "在设备之间继续阅读"
+                        "尚未登录"
                     )
                     capture(page, prefix + "-settings-directory")
-                    page.locator(".settings-public-directory").get_by_role(
+                    page.locator(".settings-directory").get_by_role(
                         "button", name="登录", exact=True
                     ).click()
                 modal = page.locator("dialog.account-dialog").last
@@ -232,7 +232,7 @@ def run(base, output, widths=None):
 
                 # The reader's account controls never unlock global settings.
                 page.goto(base + "/reader/settings/aggregations")
-                expect(page.locator("#settings-root")).to_contain_text("此账号没有管理权限")
+                expect(page.locator("#settings-root")).to_contain_text("当前账户没有管理权限")
                 capture(page, prefix + "-management-denied")
                 page.goto(base + "/reader/account")
                 expect(page.locator(".ac-row", has_text="GitHub")).to_have_count(0)

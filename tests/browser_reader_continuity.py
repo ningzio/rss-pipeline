@@ -20,7 +20,7 @@ from xml.sax.saxutils import escape
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "20261208.153"
+VERSION = "20261208.162"
 
 
 def chrome_state(page):
@@ -269,15 +269,17 @@ def behavior(page, base, out, label):
     page.locator("#undo-read").click()
     expect(page.locator("#unread-summary")).to_have_text(f"{count} 篇未读")
     expect(page.locator(".entry:visible")).to_have_count(count)
-    # All six entries stay reachable; media retains the previous shell and stylesheet.
+    # All six entries share Continuity after the T-160 media extension.
     if width < 768:
         page.locator("#continuity-views").click()
         page.locator('#view-bottom [data-view="podcast"]').click()
     else:
         page.locator('#view-rail [data-view="podcast"]').click()
-    assert not page.locator("body").evaluate("e=>e.classList.contains('continuity')")
+    assert page.locator("body").evaluate("e=>e.classList.contains('continuity')")
     expect(page.locator("#podcast-filters")).to_be_visible()
     nav = "#view-bottom" if width < 768 else "#view-rail"
+    if width < 768:
+        page.locator("#continuity-views").click()
     page.locator(nav+' [data-view="article"]').click()
     expect(page.locator("body")).to_have_class(re.compile("continuity"))
     page.locator('[data-read-filter="all"]').click()
