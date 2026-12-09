@@ -1,8 +1,8 @@
-import { openLogin, showAccount } from "./account.js?v=20261209.168";
-import { refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261209.168";
-import { icon, element, button, input, select, field, modal } from "/admin/assets/visual.js?v=20261209.168";
-import { settingsIcon } from "./settings-icons.js?v=20261209.168";
-import { SettingsEditor, VIEWS } from "./settings-editor.js?v=20261209.168";
+import { accountAvatar, openLogin, showAccount } from "./account.js?v=20261209.172";
+import { refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261209.172";
+import { icon, element, button, input, select, field, modal } from "/admin/assets/visual.js?v=20261209.172";
+import { settingsIcon } from "./settings-icons.js?v=20261209.172";
+import { SettingsEditor, VIEWS } from "./settings-editor.js?v=20261209.172";
 
 const SETTINGS = [["subscriptions", "订阅", "rss", "添加 RSS，安排阅读样式"], ["aggregations", "聚合", "layers", "组合来源与处理动作"], ["keys", "密钥", "key", "管理提供商、模型与密钥"]];
 const BASE = "/reader/settings";
@@ -228,7 +228,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
   function readerRail() {
     const rail = element("aside", "settings-rail"); rail.setAttribute("aria-label", "阅读视图");
     const brand = element("a", "settings-brand"); brand.href = "/reader"; brand.dataset.return = "";
-    brand.setAttribute("aria-label", "返回阅读"); brand.innerHTML = '<img src="/reader/assets/icon.svg?v=20261209.168" width="28" height="28" alt=""><span>RSS 阅读</span>';
+    brand.setAttribute("aria-label", "返回阅读"); brand.innerHTML = '<img src="/reader/assets/icon.svg?v=20261209.172" width="28" height="28" alt=""><span>RSS 阅读</span>';
     rail.append(brand);
     const views = element("nav", "settings-reader-views"); views.setAttribute("aria-label", "阅读视图");
     VIEWS.forEach(([view, label]) => {
@@ -260,7 +260,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     const heading = element("header", "settings-page-heading");
     const copy = element("div"); copy.append(element("h1", "", "设置"), element("p", "field-hint", "订阅、聚合与连接"));
     const back = element("a", "settings-back-reading"); back.href = "/reader"; back.dataset.return = ""; back.append(settingsIcon("back"), element("span", "", "返回阅读"));
-    heading.append(copy, back); return heading;
+    heading.append(back, copy); return heading;
   }
 
   function buildShell() {
@@ -496,7 +496,6 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     const identity = IdentityAdapter.current();
     if (identity.status === "authenticated") {
       const profile = element("div", "settings-session-profile");
-      const avatar = element("span", "settings-session-avatar", identity.session.user.display_name.slice(0, 1));
       const copy = element("div");
       const state = element("small", "field-hint", "已登录" + (identity.session.admin_authenticated ? " · 管理员" : ""));
       copy.append(element("strong", "", identity.session.user.display_name), state);
@@ -506,7 +505,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
         const providers = (data.identities || []).map(entry => names[entry.provider]).filter(Boolean);
         state.textContent = "已登录" + (providers.length ? " · " + providers.join(" / ") : "") + (identity.session.admin_authenticated ? " · 管理员" : "");
       }).catch(() => { /* The account page retains its own retry and error state. */ });
-      profile.append(avatar, copy);
+      profile.append(accountAvatar(identity.session.user, "settings-session-avatar"), copy);
       summary.append(profile, button("账户与登录方式", () => void showAccount("/reader/account"), { style: "quiet" }));
     } else if (identity.session?.kind === "admin_emergency") {
       const copy = element("div"); copy.append(element("strong", "", "令牌应急管理"), element("small", "field-hint", "管理员 · 当前浏览器会话"));
