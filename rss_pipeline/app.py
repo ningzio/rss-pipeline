@@ -123,6 +123,7 @@ def _entry_source(sources, entry):
 def _render_feed(
     workflow: WorkflowConfig, url: str, entries: list[FeedEntry],
     subscriptions: Sequence[SubscriptionConfig] = (),
+    historical_keys: set[str] | None = None,
 ) -> bytes:
     title = workflow.title or workflow.id
     sources = {source.key: source for source in workflow.sources}
@@ -134,7 +135,7 @@ def _render_feed(
     ET.SubElement(channel, "description").text = xml_text(title)
     ET.SubElement(channel, "ttl").text = str(workflow.ttl_minutes)
     for entry in entries:
-        if not entry_is_visible(workflow, entry, active_keys):
+        if not entry_is_visible(workflow, entry, active_keys, historical_keys):
             continue
         item = entry.item
         source = _entry_source(sources, entry)
@@ -225,8 +226,12 @@ def _read_feed(
     subscriptions: Sequence[SubscriptionConfig] = (),
 ) -> tuple[bytes, str]:
     active_keys = active_source_keys(workflow, subscriptions)
-    entries = store.latest_entries(workflow.keep_latest, active_keys)
-    body = _render_feed(workflow, url, entries, subscriptions)
+    historical_keys = store.historical_source_keys()
+    entries = store.latest_entries(
+        workflow.keep_latest, active_keys,
+        include=lambda entry: entry_is_visible(workflow, entry, active_keys, historical_keys),
+    )
+    body = _render_feed(workflow, url, entries, subscriptions, historical_keys)
     return body, '"' + hashlib.sha256(body).hexdigest() + '"'
 
 

@@ -161,6 +161,67 @@ def test_nine_current_github_nulls_survive_with_removed_account_history(tmp_path
     assert snapshot(database) == before
 
 
+@pytest.mark.parametrize("keys", [("replacement",), ("replacement", "duplicate")])
+def test_current_x_url_wins_over_removed_historical_key(tmp_path, keys):
+    config = settings()
+    draft = config.model_dump(mode="json")
+    draft["workflows"][0]["sources"].extend([
+        {"id": key, "url": f"https://fixture.example/twitter/user/LookOnChain?variant={key}",
+         "enabled": index == 0}
+        for index, key in enumerate(keys)
+    ])
+    config = Config.model_validate(draft)
+    database = Database(tmp_path / "_pipeline.sqlite3")
+    store = seed_history(database)
+    seed_null(store, [REMOVED_POSTS[0]])
+    before = snapshot(database)
+    with TestClient(create_app(config, tmp_path, fetcher=NotModified(), ai=UnusedAI())) as client:
+        assert set(guid_nodes(client.get("/feeds/x-subscriptions.xml"))) == {REMOVED_POSTS[0][0]}
+    assert snapshot(database) == before
+
+
+def test_null_direct_subscription_identity_keeps_its_history(tmp_path):
+    config = Config.model_validate({
+        "workflows": [{"id": "direct-lookonchain", "kind": "direct", "view": "social",
+                       "enabled": False, "interval": "1d",
+                       "sources": [{"url": "https://fixture.example/direct.xml"}]}],
+        "subscriptions": [{"id": "lookonchain", "workflow_id": "direct-lookonchain",
+                           "kind": "direct", "view": "social", "title": "Direct fixture"}],
+    })
+    database = Database(tmp_path / "_pipeline.sqlite3")
+    store = seed_history(database, workflow_id="direct-lookonchain")
+    seed_null(store, [REMOVED_POSTS[0]])
+    before = snapshot(database)
+    with TestClient(create_app(config, tmp_path, fetcher=NotModified(), ai=UnusedAI())) as client:
+        assert set(guid_nodes(client.get("/feeds/direct-lookonchain.xml"))) == {
+            "known-lookonchain", REMOVED_POSTS[0][0],
+        }
+    assert snapshot(database) == before
+
+
+@pytest.mark.parametrize("link", [
+    "https://x.com/lookonchain_extra/status/123",
+    "https://x.com/lookonchain/status/not-numeric",
+    "https://example.org/lookonchain/status/123",
+    "https://github.com/lookonchain/repo/releases/tag/v1",
+])
+def test_local_history_does_not_hide_links_without_exact_x_identity(tmp_path, link):
+    database = Database(tmp_path / "_pipeline.sqlite3")
+    store = seed_history(database)
+    seed_null(store, [("legacy", link)])
+    with TestClient(create_app(settings(), tmp_path, fetcher=NotModified(), ai=UnusedAI())) as client:
+        assert set(guid_nodes(client.get("/feeds/x-subscriptions.xml"))) == {"legacy"}
+
+
+@pytest.mark.parametrize("limit, expected", [(0, set()), (1, {"newer"}),
+                                            (-1, {"older", "newer"})])
+def test_legacy_filter_preserves_store_limit_semantics(tmp_path, limit, expected):
+    store = Store(Database(tmp_path / "_pipeline.sqlite3"), "fixture")
+    store.ingest("current", [item("older", days=1), item("newer")], {}, [])
+    assert {entry.item.guid for entry in store.latest_entries(limit, include=lambda entry: True)} \
+        == expected
+
+
 def test_cached_null_audio_and_private_podcast_feed_use_same_history_rule(tmp_path):
     database = Database(tmp_path / "_pipeline.sqlite3")
     store = seed_history(database)

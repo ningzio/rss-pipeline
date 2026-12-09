@@ -3,7 +3,7 @@ import os
 import sqlite3
 import tempfile
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -605,10 +605,23 @@ class Store:
                 "SELECT 1 FROM source_state WHERE workflow_id=? LIMIT 1", (self.workflow_id,),
             ).fetchone() is not None
 
+    def historical_source_keys(self) -> set[str]:
+        """Reliable source identities retained by this workflow, including removed sources."""
+        with closing(self.database.connect()) as db:
+            rows = db.execute(
+                "SELECT source_key FROM entries WHERE workflow_id=? AND source_key IS NOT NULL "
+                "UNION SELECT source_key FROM source_state WHERE workflow_id=?",
+                (self.workflow_id, self.workflow_id),
+            )
+            return {row["source_key"] for row in rows}
+
     def latest_entries(
         self, limit: int, source_keys: set[str] | None = None,
+        *, include: Callable[[FeedEntry], bool] | None = None,
     ) -> list[FeedEntry]:
-        """Optionally apply current membership before the display limit; keep NULL provenance."""
+        """Apply source membership and any legacy provenance check before the display limit."""
+        if limit == 0:
+            return []
         with closing(self.database.connect()) as db:
             source_filter = ""
             parameters: list = [self.workflow_id]
@@ -620,7 +633,9 @@ class Store:
                     ) + ")"
                 source_filter += ")"
                 parameters.extend(sorted(source_keys))
-            parameters.append(limit)
+            # The optional legacy check needs the link stored in Item. Stream
+            # candidates until enough visible rows fill the existing feed window.
+            parameters.append(limit if include is None else -1)
             rows = db.execute(
                 "SELECT e.item, e.source_key, s.feed_title, e.fetched_at, e.sort_date "
                 "FROM entries e "
@@ -629,19 +644,23 @@ class Store:
                 "WHERE e.workflow_id=? AND e.state='published'" + source_filter + " "
                 "ORDER BY e.sort_date DESC, e.id DESC LIMIT ?",
                 parameters,
-            ).fetchall()
-        return [
-            FeedEntry(
-                Item.model_validate_json(row["item"]),
-                row["source_key"],
-                row["feed_title"],
-                datetime.fromtimestamp(row["fetched_at"], UTC)
-                if row["fetched_at"] is not None else None,
-                datetime.fromtimestamp(row["sort_date"], UTC)
-                if row["sort_date"] is not None else None,
             )
-            for row in rows
-        ]
+            entries = []
+            for row in rows:
+                entry = FeedEntry(
+                    Item.model_validate_json(row["item"]),
+                    row["source_key"],
+                    row["feed_title"],
+                    datetime.fromtimestamp(row["fetched_at"], UTC)
+                    if row["fetched_at"] is not None else None,
+                    datetime.fromtimestamp(row["sort_date"], UTC)
+                    if row["sort_date"] is not None else None,
+                )
+                if include is None or include(entry):
+                    entries.append(entry)
+                    if include is not None and limit > 0 and len(entries) >= limit:
+                        break
+            return entries
 
     def start_run(self, run_id: str, scheduled_at: float) -> None:
         with closing(self.database.connect()) as db, db:
