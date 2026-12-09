@@ -11,3 +11,4 @@
 .read-sync-attention {position:relative}
 .read-sync-attention::after {content:"";position:absolute;right:5px;top:5px;width:6px;height:6px;background:var(--accent);border-radius:50%}
 @media(max-width:767px) {.read-merge-dialog {padding:24px}}
+.picture-title {margin:10px 0 4px;color:var(--ink);font:500 14px/1.6 var(--ui);overflow-wrap:anywhere}

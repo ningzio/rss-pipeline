@@ -37,7 +37,7 @@ export class ReadScrollSampler {
 }
 
 function titleAnchor(row) {
-  const title = row.querySelector(".entry-title,.social-title,.picture-title,.video-title,h2,h3") || row.querySelector(".entry") || row;
+  const title = row.querySelector(".entry-title,.social-title,.social-body,.picture-title,.video-list-title,h2,h3") || row;
   const walker = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
   let node;
   while ((node = walker.nextNode())) {

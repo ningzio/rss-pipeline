@@ -59,6 +59,7 @@ export function renderPreferences(container, { login, details = false, navigate 
     }
     else {
       actions.append(button("立即重试", () => void readState.retry()));
+      if (status.mergeRequired && status.error) actions.append(button("返回公开阅读", () => readState.cancelMerge()));
       if (status.guests || status.mergeRequired || readState.deferredSubject) actions.append(button("合并此浏览器记录", () => void openMerge()));
     }
     if (!details && navigate) actions.append(button("同步详情", () => navigate("preferences/records")));
@@ -84,7 +85,14 @@ export async function openMerge() {
   const actions = element("div", "", "read-sync-actions"), error = element("p", "", "read-merge-error"); error.role = "alert";
   const choose = async merge => {
     actions.querySelectorAll("button").forEach(node => node.disabled = true);
-    try { await readState.chooseMerge(merge); delete readState.deferredSubject; prompted = ""; mergeDialog.close(); window.dispatchEvent(new Event("reader:mergechosen")); }
+    try {
+      await readState.chooseMerge(merge); delete readState.deferredSubject; prompted = ""; mergeDialog.close();
+      window.dispatchEvent(new Event("reader:mergechosen"));
+      const path = "/reader/settings/preferences";
+      if (document.querySelector('#settings-root[data-standalone="true"]')) {
+        history.replaceState(history.state, "", path); window.dispatchEvent(new PopStateEvent("popstate"));
+      } else window.dispatchEvent(new CustomEvent("reader:openpreferences", { detail: { path } }));
+    }
     catch { error.textContent = "本机记录暂时无法保存，请重试。"; actions.querySelectorAll("button").forEach(node => node.disabled = false); }
   };
   const primary = button("合并并同步", () => void choose(true)); primary.classList.add("button-primary");
@@ -113,4 +121,5 @@ export function mountReadChrome({ preferences }) {
     }
   };
   readState.subscribe(update); update();
+  window.addEventListener("reader:openpreferences", preferences);
 }

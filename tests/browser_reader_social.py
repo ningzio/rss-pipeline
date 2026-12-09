@@ -302,7 +302,7 @@ def walk(page, context, base, out, width, theme):
     expect(page.locator("#unread-summary")).to_have_text("0 篇未读")
     page.screenshot(path=str(out / f"all-read-{width}-{theme}.png"))
     page.locator("#undo-read").click()
-    assert page.locator(".social-entry.unread").count() > 0
+    expect(page.locator(".social-entry.unread")).not_to_have_count(0)
     page.locator("#timeline-scroll").evaluate("e=>e.scrollTop=0")
     page.screenshot(path=str(out / f"timeline-{width}-{theme}.png"))
     page.locator(".social-body, .social-title").evaluate_all("nodes=>nodes.forEach(e=>e.style.fontSize=(parseFloat(getComputedStyle(e).fontSize)*2)+'px')")
