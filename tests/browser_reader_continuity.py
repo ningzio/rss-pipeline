@@ -63,6 +63,102 @@ def actual_scroll(page, delta, wait=20):
     page.wait_for_timeout(wait)
 
 
+def small_reverse_inputs(page, scroller, chrome):
+    """Probe trusted small wheel inputs after a measured, long-scroll baseline.
+
+    Sample computed chrome styles each frame, including the 300ms deadline;
+    screenshots and Playwright's retrying assertions cannot establish timing.
+    The same probe covers the list header and the reading bar.
+    """
+    def state():
+        return page.evaluate("""([scroller,chrome]) => {
+          const s=document.querySelector(scroller),h=document.querySelector(chrome),c=getComputedStyle(h);
+          return {y:s.scrollTop,max:s.scrollHeight-s.clientHeight,opacity:Number(c.opacity),
+            transform:c.transform,translateY:new DOMMatrixReadOnly(c.transform).m42,
+            inert:h.inert,hidden:h.getAttribute('aria-hidden')};
+        }""", [scroller, chrome])
+
+    def baseline(depth):
+        page.keyboard.press("Tab")
+        page.locator(scroller).evaluate("e=>{e.focus({preventScroll:true});e.scrollTop=0}")
+        page.wait_for_timeout(40)
+        assert state()["max"] > 1200, state()
+        page.mouse.move(page.viewport_size["width"]/2, page.viewport_size["height"]*.7)
+        for _ in range(depth//40):
+            page.mouse.wheel(0, 40)
+            page.wait_for_timeout(24)
+        page.wait_for_timeout(240)
+        before = state()
+        assert abs(before["y"]-depth) <= 1, before
+        assert before["opacity"] == 0 and before["translateY"] < 0 and before["inert"], before
+        return before
+
+    def start_probe():
+        page.evaluate("""([scroller,chrome]) => {
+          const s=document.querySelector(scroller),h=document.querySelector(chrome);
+          const probe=window.smallReverseProbe={frames:[],inputs:[]};
+          probe.input=e=>probe.inputs.push({t:performance.now(),trusted:e.isTrusted,delta:e.deltaY});
+          s.addEventListener('wheel',probe.input,{passive:true});
+          function sample(t) {
+            const c=getComputedStyle(h);
+            probe.frames.push({t,y:s.scrollTop,opacity:Number(c.opacity),
+              translateY:new DOMMatrixReadOnly(c.transform).m42,inert:h.inert});
+            probe.frame=requestAnimationFrame(sample);
+          }
+          probe.frame=requestAnimationFrame(sample);
+        }""", [scroller, chrome])
+
+    def stop_probe():
+        return page.evaluate("""scroller => {
+          const p=window.smallReverseProbe;
+          cancelAnimationFrame(p.frame);
+          document.querySelector(scroller).removeEventListener('wheel',p.input);
+          return {inputs:p.inputs,frames:p.frames};
+        }""", scroller)
+
+    results = {}
+    for depth in (120, 800):
+        for label, deltas in (("notch", [-32]), ("trackpad", [-8]*4)):
+            before = baseline(depth)
+            start_probe()
+            for index, delta in enumerate(deltas):
+                if index:
+                    page.wait_for_timeout(8)
+                page.mouse.wheel(0, delta)
+            page.wait_for_timeout(300)
+            after = state()
+            probe = stop_probe()
+            assert len(probe["inputs"]) == len(deltas) and all(i["trusted"] for i in probe["inputs"]), probe
+            assert abs(before["y"]-after["y"]-32) <= 1, (before, after)
+            assert after["opacity"] == 1 and after["translateY"] == 0 and not after["inert"], after
+            visible = next((f for f in probe["frames"] if f["opacity"] == 1
+                            and f["translateY"] == 0 and not f["inert"]), None)
+            assert visible is not None, probe
+            first = probe["inputs"][0]["t"]
+            last = probe["inputs"][-1]["t"]
+            assert visible["t"]-first <= 300, probe
+            results[f"{depth}-{label}"] = {"before":before,"after":after,
+                "reveal_ms_from_first_input":visible["t"]-first,
+                "reveal_ms_from_last_input":visible["t"]-last,**probe}
+
+    # Alternating small directions and a tiny rollback during a longer downward
+    # run must stay hidden in every rendered frame, not just at the endpoint.
+    for label, deltas in (("alternating", [-16,16]*10), ("downward-with-rollback", [40,40,-4,40]*5)):
+        before = baseline(800)
+        start_probe()
+        for delta in deltas:
+            page.mouse.wheel(0, delta)
+            page.wait_for_timeout(24)
+        page.wait_for_timeout(240)
+        after = state()
+        probe = stop_probe()
+        assert abs(after["y"]-before["y"]-sum(deltas)) <= 1, (before, after)
+        assert probe["frames"] and all(f["opacity"] == 0 and f["translateY"] < 0
+                                       and f["inert"] for f in probe["frames"]), probe
+        results[label] = {"before":before,"after":after,**probe}
+    return results
+
+
 def motion_screenshot(page, session, path):
     """Pause the real JS frame with DevTools so screenshot encoding cannot skip a state."""
     paused = []
@@ -99,6 +195,18 @@ def unit_contract(page):
         check(name+'first sample cannot hide', m.sample(160+down-1,2000,20)===0);
         check(name+'threshold does not count toward travel', m.sample(160+down,2000,40)===0);
         check(name+'remaining travel follows immediately', Math.abs(m.sample(160+down+12,2000,60)-12/travel)<1e-8);
+        m=new Intent(mobile); m.p=1; m.rebase(800,0);
+        check(name+'single trusted 32px reverse sample starts reveal',
+          m.sample(768,2000,20,{fresh:true})<1&&m.activeDir===-1);
+        m=new Intent(mobile); m.p=1; m.rebase(800,0);
+        check(name+'single untrusted 32px reverse sample stays pending',
+          m.sample(768,2000,20)===1&&m.activeDir===0);
+        m=new Intent(mobile); m.p=1; m.rebase(800,0);
+        for(let i=1;i<=8;i++)m.sample(800-i*4,2000,i*20,{fresh:true});
+        check(name+'small sustained reverse samples establish intent',m.p<1&&m.activeDir===-1);
+        m=new Intent(mobile); m.p=1; m.rebase(800,0);
+        for(let i=0;i<30;i++)m.sample(800-(i%2?0:4),2000,(i+1)*20,{fresh:true});
+        check(name+'trusted alternating 4px samples stay hidden',m.p===1);
         m=new Intent(mobile); m.rebase(160,0);
         check(name+'untrusted large jump needs continuity', m.sample(500,2000,20)===0);
         check(name+'two samples must span 16ms',m.sample(510,2000,28)===0);
@@ -242,9 +350,13 @@ def reader_entry_points(page, out, label):
 def behavior(page, base, out, label):
     width = page.viewport_size["width"]
     read(page, base)
+    reverse_inputs = small_reverse_inputs(page, "#article-view", "#reader-bar")
+    page.locator("#article-view").evaluate("e=>e.scrollTop=0")
+    page.wait_for_timeout(30)
     entry_points = reader_entry_points(page, out, label)
     states = capture_motion(page, out, label)
     states["entry_points"] = entry_points
+    states["small_reverse_inputs"] = reverse_inputs
     # Programmatic top, pinning, escape, keyboard and viewport baselines.
     page.keyboard.press("Tab")
     page.locator("#article-view").evaluate("e => e.scrollTop=e.clientHeight+120")
