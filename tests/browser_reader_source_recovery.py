@@ -30,10 +30,15 @@ def capture(page, output, label):
 
 
 def all_articles(page, count=7):
-    expect(page.locator(".entry")).to_have_count(count)
+    if count is not None:
+        expect(page.locator(".entry")).to_have_count(count)
     expect(page.locator(".source-row.all")).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#list-title")).to_have_text("全部文章")
     assert page.evaluate("history.state.list.source") == "*"
+
+
+def refresh(page):
+    page.locator("#continuity-refresh" if page.viewport_size["width"] < 768 else "#refresh").click()
 
 
 def empty_source_history(page, base, output, label):
@@ -80,7 +85,7 @@ def removed_source(page, base, output, label):
             route.fulfill(response=response, json=data)
 
     page.route("**/reader/api/subscriptions", directory)
-    page.locator("#refresh").click()
+    refresh(page)
     for _ in range(100):
         if pending:
             break
@@ -109,7 +114,13 @@ def removed_source(page, base, output, label):
     expect(page.locator("#refresh")).to_be_enabled()
     expect(page.locator("#reader-loading")).to_be_hidden()
     expect(page.locator("#reader-layer")).to_be_visible()
-    all_articles(page)
+    # A cold article route loads its target feed only. Its saved return scope
+    # remains all articles; closing loads the remaining feeds in that view.
+    all_articles(page, count=None)
+    target = page.url.split("/reader/feeds/", 1)[1].split("/", 1)[0]
+    assert page.locator(".entry").evaluate_all(
+        "rows => [...new Set(rows.map(row => JSON.parse(row.dataset.entry)[0]))]",
+    ) == [target]
     page.keyboard.press("Escape")
     expect(page.locator("#reader-layer")).not_to_be_visible()
     all_articles(page)
@@ -148,7 +159,7 @@ def pending_feed_preserves_source(page, base, output, label):
         pending.append((route, route.fetch()))
 
     page.route("**/feeds/articles-zh.xml", feed)
-    page.locator("#refresh").click()
+    refresh(page)
     for _ in range(100):
         if pending:
             break
@@ -174,13 +185,13 @@ def failed_refresh_preserves_source(page, base, output, label):
     source(page, "小众软件")
     selected = page.evaluate("history.state.list.source")
     page.route("**/feeds/articles-zh.xml", lambda route: route.fulfill(status=503))
-    page.locator("#refresh").click()
+    refresh(page)
     expect(page.locator("#refresh")).to_be_enabled()
     expect(page.locator(".entry")).to_have_count(18)
     expect(page.locator("#feed-status")).to_be_visible()
     assert page.evaluate("history.state.list.source") == selected
     page.route("**/reader/api/subscriptions", lambda route: route.fulfill(status=503))
-    page.locator("#refresh").click()
+    refresh(page)
     expect(page.locator("#refresh")).to_be_enabled()
     expect(page.locator(".entry")).to_have_count(18)
     assert page.evaluate("history.state.list.source") == selected
@@ -214,12 +225,12 @@ def scoped_errors(page, base, output, label):
     capture(page, output, label + "-R03-relevant-error")
     # Directory failures affect every view, including a currently empty view.
     page.route("**/reader/api/subscriptions", lambda route: route.fulfill(status=503))
-    page.locator("#refresh").click()
+    refresh(page)
     expect(page.locator("#refresh")).to_be_enabled()
     view(page, "video")
     expect(page.locator("#empty-title")).to_have_text("订阅暂时不可用")
     page.unroute_all(behavior="wait")
-    page.locator("#refresh").click()
+    refresh(page)
     expect(page.locator("#refresh")).to_be_enabled()
     expect(page.locator("#empty-title")).to_have_text("这里还没有订阅源")
     return {"unrelated_error_keeps_empty_state": True, "global_sync_reports_failure": True,
