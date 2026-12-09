@@ -664,6 +664,18 @@ export function createAudioController(hooks) {
       return (oldest ? 1 : -1) * (timestamp(a, aa) - timestamp(b, bb)) || a.key.localeCompare(b.key);
     });
   }
+  function hydrateCountAssets(values) {
+    if (!Array.isArray(values)) return;
+    for (const asset of values) if (asset && typeof asset.id === "string") assets.set(asset.id, asset);
+  }
+  function countEntries(entries) {
+    const selected = viewEntries(entries);
+    return { total: selected.length,
+      unread: selected.filter((entry) => {
+        const asset = parentAsset(entry);
+        return Boolean(asset) && !progressValue(asset.id).completed;
+      }).length };
+  }
   function renderEntry(entry) {
     const asset = parentAsset(entry);
     const row = node("div", "podcast-entry"); row.dataset.entry = entry.key; row.tabIndex = -1;
@@ -768,7 +780,7 @@ export function createAudioController(hooks) {
   }
   setInterval(() => { if ((hooks.podcastActive() || current && !media.paused)
     && [...assets.values()].some((asset) => ACTIVE.has(asset.state) || asset.state === "downloading")) refresh(); }, 2500);
-  return { refresh, renderEntry, viewEntries, parentAsset, updateControls, renderFilters, extraEntries, loadEntry,
+  return { refresh, renderEntry, viewEntries, countEntries, hydrateCountAssets, parentAsset, updateControls, renderFilters, extraEntries, loadEntry,
     isPodcast: (entry) => Boolean(parentAsset(entry)) || entry.view === "podcast",
     unfinished: (entry) => Boolean(parentAsset(entry)) && !progressValue(parentAsset(entry).id).completed,
     subscription: () => openPanel("subscription"), requestListen };

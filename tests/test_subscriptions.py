@@ -8,6 +8,7 @@ from test_pipeline import SourceResponses, UnusedAI, rss
 from rss_pipeline.app import create_app
 from rss_pipeline.config import Config, SourceConfig, WorkflowConfig
 from rss_pipeline.config_file import ConfigFile, InvalidConfig, dump_yaml, read_yaml
+from rss_pipeline.items import Item
 from rss_pipeline.migration import migrate_reader_subscriptions
 from rss_pipeline.network import FetchResponse, LimitedFetcher
 from rss_pipeline.subscriptions import (
@@ -60,6 +61,24 @@ def test_subscription_directory_is_public_minimal_and_preserves_feed_ids(client)
     assert client.patch(API + "/original", json={}).status_code == 401
     assert client.delete(API + "/original").status_code == 401
     assert client.post("/reader/api/settings/inspect", json={"url": URL}).status_code == 401
+
+
+def test_public_view_counts_are_lightweight_and_include_entry_ids(client):
+    workflow = client.app.state.workflows["original"]
+    store = client.app.state.pollers["original"].store
+    store.ingest(workflow.sources[0].key, [Item(
+        guid="count-guid", title="Count", link="https://fixture.example/count",
+        published=None, content="<p>body</p>", summary="", source="fixture",
+    )], {}, [], feed_title="Original")
+    response = client.get("/reader/api/view-counts")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    body = response.json()
+    assert body["server_read"] is False
+    assert set(body["views"]) == {"article", "social", "picture", "video", "notification", "podcast"}
+    assert body["views"]["social"]["total"] == 1
+    assert body["views"]["social"]["entries"] == [{"feed_id": "original", "guid": "count-guid"}]
+    assert "<p>body</p>" not in response.text
 
 
 def test_direct_subscription_uses_one_zero_action_workflow_and_immediate_pull(client):

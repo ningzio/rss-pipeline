@@ -62,6 +62,13 @@ def test_union_retries_full_guid_and_feed_identity(state):
     assert state.pull("u2")["reads"] == [{"feed_id": "feed", "guid": "another-user"}]
 
 
+def test_read_keys_returns_only_the_requested_user(state):
+    state.apply("u1", envelope("a", "b"), {"feed": True})
+    state.apply("u2", envelope("c"), {"feed": True})
+    assert state.read_keys("u1") == {("feed", "a"), ("feed", "b")}
+    assert state.read_keys("u2") == {("feed", "c")}
+
+
 def test_snapshot_pages_do_not_skip_concurrent_writes_or_use_post_watermark(state):
     state.apply("u1", envelope("a", "b", "c"), {"feed": True})
     page = state.pull("u1", limit=2)

@@ -24,7 +24,10 @@ def ready(page):
 
 
 def refresh(page):
-    page.locator("#continuity-refresh" if page.viewport_size["width"] < 768 else "#refresh").click()
+    control = page.locator("#continuity-refresh")
+    if not control.is_visible():
+        control = page.locator("#refresh")
+    control.click()
     ready(page)
 
 
@@ -37,6 +40,10 @@ def paths(subscriptions, view_id):
     return Counter(urlparse(s["url"]).path for s in subscriptions if s["view"] == view_id)
 
 
+def view_nav(page):
+    return "#view-rail" if page.viewport_size["width"] >= 768 else "#view-bottom"
+
+
 def walk(context, base, out, width, subscriptions):
     page = context.new_page()
     requests, errors = [], []
@@ -47,7 +54,19 @@ def walk(context, base, out, width, subscriptions):
     ready(page)
     assert feeds(requests) == paths(subscriptions, "article"), requests
     assert not any("/reader/api/audio" in url for url in requests)
-    expect(page.locator('#view-rail [data-view="social"] .count')).to_have_text("…")
+    expected_counts = {"article": "25", "social": "4", "picture": "2",
+                       "video": "0", "notification": "2", "podcast": "0"}
+    if width < 768:
+        page.locator("#continuity-views").click()
+    view_counts = {
+        view_id: page.locator(f'{view_nav(page)} [data-view="{view_id}"] .count').inner_text()
+        for view_id in expected_counts
+    }
+    page.screenshot(path=str(out / f"{width}-view-counts-menu.png"))
+    if width < 768:
+        page.keyboard.press("Escape")
+    for view_id, count in expected_counts.items():
+        expect(page.locator(f'{view_nav(page)} [data-view="{view_id}"] .count')).to_have_text(count)
     assert not context.cookies()
 
     # A restored single-source list fetches only that source.
@@ -57,7 +76,7 @@ def walk(context, base, out, width, subscriptions):
     expect(page.locator(".entry")).to_have_count(18)
     ready(page)
     assert feeds(requests) == Counter({"/feeds/articles-zh.xml": 1})
-    expect(page.locator('#view-rail [data-view="article"] .count')).to_have_text("…")
+    expect(page.locator('#view-rail [data-view="article"] .count')).to_have_text("25")
     requests.clear()
     source(page, "全部")
     expect(page.locator(".entry")).to_have_count(25)
@@ -174,6 +193,7 @@ def walk(context, base, out, width, subscriptions):
             "switch_and_cache": True, "selected_refresh_and_retry": True,
             "source_search_scope": True, "direct_feed_then_back": True,
             "rapid_switch_cancels_old_queue": True, "anonymous": True,
+            "view_counts": view_counts,
             "javascript_errors": errors}
 
 

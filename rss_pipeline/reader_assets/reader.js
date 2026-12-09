@@ -73,6 +73,10 @@ const state = {
   pendingSelection: null,
   restorePending: true,
   filtersOpen: false,
+  viewCounts: null,
+  viewCountsError: false,
+  viewCountsLoading: false,
+  viewCountsServerRead: false,
 };
 const lightbox = { images: [], index: 0, trigger: null, fallback: false };
 const social = createSocialRenderer({ safeFragment: safeArticleFragment, displayTitle, relativeTime, exactTime });
@@ -813,6 +817,21 @@ function unreadCount(entries) {
   return entries.reduce((count, entry) => count + (isRead(entry) ? 0 : 1), 0);
 }
 
+function viewCount(view) {
+  const value = state.viewCounts?.[view];
+  if (!value || state.viewCountsError) return null;
+  if (view === "podcast") return audio.countEntries(state.entries);
+  const entries = Array.isArray(value.entries) ? value.entries.map((entry) => ({
+    workflowId: entry.feed_id, guid: entry.guid,
+    readKey: readKey({ workflowId: entry.feed_id, guid: entry.guid }),
+  })) : [];
+  if (state.viewCountsServerRead) {
+    return { total: Number(value.total) || 0, unread: Number(value.unread) || 0 };
+  }
+  return { total: Number(value.total) || entries.length,
+    unread: entries.length ? unreadCount(entries) : Number(value.unread) || 0 };
+}
+
 function normalizeView(value) {
   return VIEWS.some((view) => view.id === value) ? value : "article";
 }
@@ -1037,13 +1056,15 @@ function renderFilters() {
         button.append(name, count);
         nav.append(button);
       }
-      const unread = view.id === "podcast" ? viewEntries(view.id).filter(audio.unfinished).length : unreadCount(viewEntries(view.id));
-      const known = countKnown(view.id);
-      button.querySelector(".count").textContent = known ? unread : "…";
+      const count = viewCount(view.id);
+      const known = Boolean(count);
+      const unread = count?.unread || 0;
+      button.querySelector(".count").textContent = known ? unread : state.viewCountsError ? "—" : "…";
       button.classList.toggle("active", state.activeView === view.id);
       button.setAttribute("aria-pressed", String(state.activeView === view.id));
       button.setAttribute("aria-label", view.title + "，" + (known
-        ? unread + (view.id === "podcast" ? " 条未听完" : " 篇未读") : "未读数待读取"));
+        ? unread + (view.id === "podcast" ? " 条未听完" : " 篇未读")
+        : state.viewCountsError ? "计数暂不可用，可重试" : "未读数待读取"));
     }
   }
   const sources = [{ id: "*", title: "全部" }, ...sourcesForView()];
@@ -1795,7 +1816,36 @@ async function refreshDirectory() {
   });
   reconcileSubscriptions();
   reconcileSourceSelection();
+  void refreshViewCounts();
 }
+
+async function refreshViewCounts() {
+  if (state.viewCountsLoading) return;
+  state.viewCountsLoading = true;
+  try {
+    const response = await fetch("/reader/api/view-counts", {
+      cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(12000),
+    });
+    if (!response.ok) throw new Error("view_counts_unavailable");
+    const data = await response.json();
+    if (!data || typeof data.views !== "object") throw new Error("view_counts_invalid");
+    state.viewCounts = data.views;
+    state.viewCountsServerRead = Boolean(data.server_read);
+    audio.hydrateCountAssets(data.views.podcast?.assets);
+    state.viewCountsError = false;
+  } catch {
+    state.viewCountsError = true;
+  } finally {
+    state.viewCountsLoading = false;
+    renderTimeline();
+  }
+}
+
+window.addEventListener("reader:identitychange", () => {
+  state.viewCounts = null;
+  state.viewCountsError = false;
+  void refreshViewCounts();
+});
 
 async function refreshFeeds({ directory = true, force = true } = {}) {
   await readState.ready;
@@ -1933,6 +1983,7 @@ $("continuity-views").addEventListener("click", () => {
   document.body.classList.toggle("views-open", open);
   $("continuity-views").setAttribute("aria-expanded", String(open));
   syncShell();
+  if (open && state.viewCountsError) void refreshViewCounts();
   if (open) $("view-bottom").querySelector(".active")?.focus({ preventScroll: true });
 });
 document.addEventListener("keydown", event => {
@@ -2141,7 +2192,10 @@ $("article-view").addEventListener("scroll", saveReadingPosition, { passive: tru
 window.addEventListener("pagehide", saveReadingPosition);
 window.addEventListener("popstate", routeFromLocation);
 window.addEventListener("hashchange", routeFromLocation);
-readState.subscribe(() => { updateReadState(); syncReadUndo(); });
+readState.subscribe(() => {
+  updateReadState(); syncReadUndo();
+  if (state.viewCountsServerRead) void refreshViewCounts();
+});
 
 new ResizeObserver(() => {
   document.documentElement.style.setProperty("--read-undo-height", $("read-undo-toast").getBoundingClientRect().height + "px");

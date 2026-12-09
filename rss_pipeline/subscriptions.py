@@ -10,10 +10,11 @@ from fastapi.responses import JSONResponse
 from pydantic import Field, ValidationError
 
 from .actions.full_text import _extract_html
-from .auth import require_admin
+from .auth import principal, require_admin
 from .config import Config, SourceConfig, SourceView, StrictModel, public_source_id
 from .config_file import ConfigDocument, InvalidConfig, StaleConfig, dump_yaml
 from .config_secrets import redact_config
+from .entry_visibility import active_source_keys
 from .items import parse_source_feed, plain_text
 from .migration import migrate_reader_subscriptions
 from .network import MAX_FEED_BYTES
@@ -118,6 +119,97 @@ async def public_subscriptions(request: Request):
     for value in values:
         value.pop("enabled", None)
     return JSONResponse({"subscriptions": values}, headers=NO_STORE)
+
+
+def _view_count_entries(subscriptions, workflows, pollers):
+    """Return the published entry identities used by each reader view.
+
+    This deliberately reads the local entry index instead of rendering or
+    fetching any feed XML.  The keep-latest and active-source rules mirror the
+    public feed endpoint, so a count is for the same window the reader opens.
+    """
+    views = {view.value: {} for view in SourceView}
+    seen = {view: set() for view in views}
+    for subscription in subscriptions:
+        workflow = workflows.get(subscription.workflow_id)
+        poller = pollers.get(subscription.workflow_id)
+        if workflow is None or poller is None:
+            continue
+        view = subscription.view.value
+        for entry in poller.store.latest_entries(
+            workflow.keep_latest, active_source_keys(workflow, subscriptions),
+        ):
+            effective = "article" if view == "video" and not entry.item.video else view
+            identity = (workflow.id, entry.item.guid)
+            if identity in seen[effective]:
+                continue
+            seen[effective].add(identity)
+            views[effective][identity] = {
+                "feed_id": workflow.id,
+                "guid": entry.item.guid,
+            }
+    return views
+
+
+@router.get("/reader/api/view-counts")
+async def public_view_counts(request: Request):
+    user = principal(request, optional=True)
+    async with request.app.state.state_lock:
+        subscriptions = request.app.state.subscriptions
+        workflows = request.app.state.workflows
+        pollers = request.app.state.pollers
+        audio = getattr(request.app.state, "audio", None)
+    try:
+        entries = await asyncio.to_thread(_view_count_entries, subscriptions, workflows, pollers)
+        reads = set()
+        server_read = bool(user and user.get("kind") == "user")
+        if server_read:
+            read_store = getattr(request.app.state, "read_state_store", None)
+            if read_store is None:
+                raise HTTPException(503, "已读计数暂不可用", headers=NO_STORE)
+            reads = await asyncio.to_thread(read_store.read_keys, user["user_id"])
+        result = {}
+        for view, values in entries.items():
+            records = list(values.values())
+            if server_read:
+                unread = sum((record["feed_id"], record["guid"]) not in reads for record in records)
+            else:
+                unread = None
+            result[view] = {
+                "total": len(records), "unread": unread, "entries": records,
+            }
+        if audio is not None:
+            assets = await audio.catalog()
+            podcast_workflows = {
+                sub.workflow_id for sub in subscriptions if sub.view == SourceView.PODCAST
+            }
+            podcast_assets = [asset for asset in assets
+                              if asset["workflow_id"] in podcast_workflows]
+            records_by_identity = {
+                (record["feed_id"], record["guid"]): record
+                for record in result[SourceView.PODCAST.value]["entries"]
+            }
+            for asset in podcast_assets:
+                records_by_identity.setdefault(
+                    (asset["workflow_id"], asset["guid"]),
+                    {"feed_id": asset["workflow_id"], "guid": asset["guid"]},
+                )
+            records = list(records_by_identity.values())
+            if server_read:
+                unread = sum((record["feed_id"], record["guid"]) not in reads for record in records)
+            else:
+                unread = None
+            result[SourceView.PODCAST.value] = {
+                "total": len(records), "unread": unread, "entries": records,
+                "assets": [{key: asset[key] for key in (
+                    "id", "workflow_id", "guid", "kind", "created_at", "state",
+                )} for asset in podcast_assets],
+            }
+        return JSONResponse({"views": result, "server_read": server_read}, headers=NO_STORE)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(503, "视图计数暂不可用", headers=NO_STORE) from None
 
 
 async def protected_response(request, snapshot, result=None):

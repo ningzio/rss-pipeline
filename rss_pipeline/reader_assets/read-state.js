@@ -132,7 +132,7 @@ class ReadState {
   isRead(entry) {
     const { feed_id, guid } = entryIdentity(entry), id = key(this.namespace, feed_id, guid);
     if (this.reads?.has(id) || this.overlay?.has(id)) return true;
-    if (!this.persistent && !this.subject) {
+    if (!this.subject && entry.readKey) {
       try { return localStorage.getItem(entry.readKey) === "1"; } catch { /* unavailable */ }
     }
     return false;

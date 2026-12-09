@@ -138,6 +138,15 @@ class ReadStateStore:
                 "server_time": datetime.now(UTC).isoformat(),
             }
 
+    def read_keys(self, user_id) -> set[tuple[str, str]]:
+        """Return read identities for lightweight reader count aggregation."""
+        with closing(self.database.connect()) as db:
+            rows = db.execute(
+                "SELECT feed_id, guid FROM reader_read_state WHERE user_id=?",
+                (user_id,),
+            ).fetchall()
+        return {(row["feed_id"], row["guid"]) for row in rows}
+
     def apply(self, user_id, envelope, feeds):
         results = []
         now = int(time.time())
