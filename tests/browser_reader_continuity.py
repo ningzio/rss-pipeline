@@ -534,7 +534,7 @@ def mobile_navigation_refresh(page):
     login = page.locator(".account-dialog")
     expect(login).to_be_visible()
     login.locator("h1").focus()
-    page.keyboard.press("Tab")
+    page.keyboard.press("Shift+Tab")
     expect(login.get_by_role("button", name="关闭", exact=True)).to_be_focused()
     page.keyboard.press("Escape")
     expect(login).to_be_hidden()

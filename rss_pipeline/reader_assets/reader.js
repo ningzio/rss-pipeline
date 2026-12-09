@@ -1899,7 +1899,8 @@ $("continuity-views").addEventListener("click", () => {
   if (open) $("view-bottom").querySelector(".active")?.focus({ preventScroll: true });
 });
 document.addEventListener("keydown", event => {
-  if (!document.body.classList.contains("views-open")) return;
+  if (!document.body.classList.contains("views-open") || settingsActive || event.defaultPrevented
+      || event.target.closest("dialog[open]")) return;
   const buttons = Array.from($("view-bottom").querySelectorAll("button"));
   if (event.key === "Escape") {
     event.preventDefault();
