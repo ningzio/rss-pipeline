@@ -38,6 +38,8 @@ from .items import Artifact, Item, plain_text, xml_text
 from .network import Fetcher, LimitedFetcher, PublicFetcher, public_connector
 from .oauth import OAuthService
 from .poller import Poller
+from .read_state import ReadStateStore
+from .read_state import router as read_state_router
 from .rsshub_html import normalize_rsshub_quotes
 from .scheduler import TimingWheel
 from .store import Database, FeedEntry, Store
@@ -275,9 +277,11 @@ def create_app(
             if database is None:
                 database = await asyncio.to_thread(Database, directory / "_pipeline.sqlite3")
             application.state.user_store = await asyncio.to_thread(UserStore, database)
+            application.state.read_state_store = await asyncio.to_thread(ReadStateStore, database)
         except (OSError, sqlite3.Error):
             # File-backend recovery must still serve the public shell and per-feed 503s.
             application.state.user_store = None
+            application.state.read_state_store = None
             logger.error("account state unavailable")
         application.state.auth_config = settings.auth
         providers = {provider.id: provider for provider in settings.ai.providers}
@@ -512,12 +516,13 @@ def create_app(
     @application.middleware("http")
     async def private_responses(request: Request, call_next):
         response = await call_next(request)
-        if request.url.path.startswith(("/reader/api/auth", "/reader/api/settings", "/admin/api")):
+        if request.url.path.startswith(("/reader/api/auth", "/reader/api/settings", "/reader/api/read-state", "/admin/api")):
             response.headers["Cache-Control"] = "no-store"
             response.headers["Vary"] = "Cookie, Authorization"
         return response
     application.include_router(admin_router)
     application.include_router(auth_router)
+    application.include_router(read_state_router)
     application.include_router(access_router)
     application.include_router(subscriptions_router)
     application.include_router(audio_router)
