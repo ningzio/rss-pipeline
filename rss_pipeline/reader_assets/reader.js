@@ -1214,7 +1214,11 @@ function renderEntry(entry) {
   const dot = document.createElement("span");
   dot.className = "dot";
   dot.setAttribute("aria-hidden", "true");
-  source.append(dot, ...(["article", "notification"].includes(entry.view) ? [sourceMonogram(sourceLabel(entry), entry.sourceImageURL)] : []), sourceLabel(entry));
+  const sourceName = document.createElement("span");
+  sourceName.className = "entry-source-label";
+  sourceName.textContent = sourceLabel(entry);
+  sourceName.title = sourceName.textContent;
+  source.append(dot, ...(["article", "notification"].includes(entry.view) ? [sourceMonogram(sourceLabel(entry), entry.sourceImageURL)] : []), sourceName);
   const right = document.createElement("span");
   right.className = "entry-end";
   const time = document.createElement("time");
