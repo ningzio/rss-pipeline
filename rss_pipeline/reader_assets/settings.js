@@ -1,8 +1,8 @@
-import { openLogin, showAccount } from "./account.js?v=20261209.168";
-import { refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261209.168";
-import { icon, element, button, input, select, field, modal } from "/admin/assets/visual.js?v=20261209.168";
-import { settingsIcon } from "./settings-icons.js?v=20261209.168";
-import { SettingsEditor, VIEWS } from "./settings-editor.js?v=20261209.168";
+import { openLogin, showAccount } from "./account.js?v=20261209.170";
+import { refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261209.170";
+import { icon, element, button, input, select, field, modal } from "/admin/assets/visual.js?v=20261209.170";
+import { settingsIcon } from "./settings-icons.js?v=20261209.170";
+import { SettingsEditor, VIEWS } from "./settings-editor.js?v=20261209.170";
 
 const SETTINGS = [["subscriptions", "订阅", "rss", "添加 RSS，安排阅读样式"], ["aggregations", "聚合", "layers", "组合来源与处理动作"], ["keys", "密钥", "key", "管理提供商、模型与密钥"]];
 const BASE = "/reader/settings";
@@ -228,7 +228,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
   function readerRail() {
     const rail = element("aside", "settings-rail"); rail.setAttribute("aria-label", "阅读视图");
     const brand = element("a", "settings-brand"); brand.href = "/reader"; brand.dataset.return = "";
-    brand.setAttribute("aria-label", "返回阅读"); brand.innerHTML = '<img src="/reader/assets/icon.svg?v=20261209.168" width="28" height="28" alt=""><span>RSS 阅读</span>';
+    brand.setAttribute("aria-label", "返回阅读"); brand.innerHTML = '<img src="/reader/assets/icon.svg?v=20261209.170" width="28" height="28" alt=""><span>漫读</span>';
     rail.append(brand);
     const views = element("nav", "settings-reader-views"); views.setAttribute("aria-label", "阅读视图");
     VIEWS.forEach(([view, label]) => {
@@ -548,7 +548,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     root.querySelector(".settings-auth-wall")?.remove();
     root.dataset.auth = "locked";
     const wall = element("div", "settings-auth-wall");
-    wall.innerHTML = '<header class="settings-auth-top"><h1>设置</h1><span>书间</span></header><section class="settings-auth-content"><div class="settings-auth-form"><div class="settings-auth-emblem"></div><h2>' + (expired ? "登录已到期" : "进入设置") + '</h2><p>' + (expired ? `请重新登录。${dirty || yamlDirty ? "非敏感编辑留在当前标签页。" : "阅读不受影响。"}` : "全局订阅与连接设置，需要管理员权限。") + '</p><form id="settings-login"><label for="settings-token">管理令牌</label><input id="settings-token" class="form-input" type="password" autocomplete="current-password" required spellcheck="false"><p class="field-hint">登录后，此浏览器 30 天内无需再次输入。</p><p id="settings-login-error" class="field-error" role="alert" hidden></p><button class="button button-primary" type="submit">解锁设置</button></form><a href="/reader" data-return class="settings-auth-return">返回阅读</a></div></section>';
+    wall.innerHTML = '<header class="settings-auth-top"><h1>设置</h1><span>漫读</span></header><section class="settings-auth-content"><div class="settings-auth-form"><div class="settings-auth-emblem"></div><h2>' + (expired ? "登录已到期" : "进入设置") + '</h2><p>' + (expired ? `请重新登录。${dirty || yamlDirty ? "非敏感编辑留在当前标签页。" : "阅读不受影响。"}` : "全局订阅与连接设置，需要管理员权限。") + '</p><form id="settings-login"><label for="settings-token">管理令牌</label><input id="settings-token" class="form-input" type="password" autocomplete="current-password" required spellcheck="false"><p class="field-hint">登录后，此浏览器 30 天内无需再次输入。</p><p id="settings-login-error" class="field-error" role="alert" hidden></p><button class="button button-primary" type="submit">解锁设置</button></form><a href="/reader" data-return class="settings-auth-return">返回阅读</a></div></section>';
     wall.querySelector(".settings-auth-emblem").append(icon("lock"));
     const error = wall.querySelector("#settings-login-error");
     if (message) { error.textContent = message; error.hidden = false; }
