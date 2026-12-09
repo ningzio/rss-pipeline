@@ -149,8 +149,13 @@ def walk(page, context, base, out, width, theme):
     page.keyboard.press("Space")
     expect(page.locator("#reader-layer")).to_be_visible()
     expect(page.locator("#article-title")).to_have_class("social-accessible-title")
+    expect(page.locator("#article-origin")).to_be_hidden()
     expect(page.locator("#reading-meta")).to_be_hidden()
     expect(page.locator("#social-reading-meta .social-identity")).to_have_text("测试作者")
+    expect(page.locator("#social-reading-meta .social-avatar")).to_be_visible()
+    expect(page.locator("#social-reading-meta .social-time")).to_be_visible()
+    expect(page.locator("#social-reading-meta .social-origin")).to_have_text("X")
+    expect(page.locator(".reader-article .social-avatar:visible, .reader-article .source-monogram:visible")).to_have_count(1)
     expect(page.locator("#article-content")).to_contain_text("短帖正文，只出现一次。")
     expect(short).to_have_class(re.compile("read"))
     page.screenshot(path=str(out / f"reader-short-{width}-{theme}.png"))
@@ -342,7 +347,7 @@ def walk(page, context, base, out, width, theme):
             "interleaved_sequence_and_total_media_budget": True}
 
 
-def settings_view_changes(page, base):
+def settings_view_changes(page, base, out, prefix):
     """A settings return can reclassify the same published body while it is open."""
     mode = {"view": "social"}
     page.route("**/reader/api/subscriptions", lambda route: route.fulfill(json={
@@ -367,14 +372,20 @@ def settings_view_changes(page, base):
         expect(page.locator("#article-content .social-reader-quote")).to_have_count(2 if view == "social" else 0)
         expect(page.locator("#article-content video")).to_have_count(0)
         if view == "social":
+            expect(page.locator("#article-origin")).to_be_hidden()
             expect(page.locator("#social-reading-meta")).to_be_visible()
         else:
+            expect(page.locator("#article-origin")).to_be_visible()
+            expect(page.locator("#article-origin")).to_contain_text("测试作者")
+            expect(page.locator("#article-origin .source-monogram")).to_be_visible()
             expect(page.locator("#social-reading-meta")).to_be_hidden()
+        page.screenshot(path=str(out / f"reader-reclassified-{view}-{prefix}.png"))
         assert page.locator("#article-content .content-label").all_text_contents() == ["AI 摘要", "AI 翻译", "原文"]
         expect(page.locator("#reader-dock, #previous-article, #next-article, #wake-tools")).to_have_count(0)
     close_reader(page)
     return {"same_body_reclassified_both_directions": True, "published_artifacts_preserved": True,
-            "corner_tools_preserved": True}
+            "corner_tools_preserved": True, "social_identity_not_duplicated": True,
+            "article_origin_restored": True}
 
 
 def main():
@@ -408,7 +419,7 @@ def main():
                 page.on("pageerror", lambda e: errors.append(str(e)))
                 print(f"Testing {width}-{theme}", flush=True)
                 result[f"{width}-{theme}"] = walk(page, context, args.base_url, out, width, theme)
-                result[f"{width}-{theme}"]["settings_view_changes"] = settings_view_changes(page, args.base_url)
+                result[f"{width}-{theme}"]["settings_view_changes"] = settings_view_changes(page, args.base_url, out, f"{width}-{theme}")
                 context.close()
         browser.close()
     assert not errors, errors
