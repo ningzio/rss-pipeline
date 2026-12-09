@@ -47,18 +47,12 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
   let savebar;
   let controls;
   let returnView;
-  let navOpen = false;
   const tabStates = new Map();
 
-  function closeNav(focus = false) {
-    navOpen = false;
-    root.classList.remove("settings-nav-open");
-    root.querySelector(".settings-section-picker")?.setAttribute("aria-expanded", "false");
-    if (focus) root.querySelector(".settings-section-picker")?.focus();
-  }
-
   function focusNavigation() {
-    const target = matchMedia("(max-width:959px)").matches ? root.querySelector(".settings-section-picker") : root.querySelector('.settings-nav [aria-current="page"]');
+    const target = matchMedia("(max-width:959px)").matches
+      ? root.querySelector(".settings-page-heading h1")
+      : root.querySelector('.settings-nav [aria-current="page"]');
     target?.focus({ preventScroll: true });
   }
 
@@ -68,8 +62,6 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
       if (link.dataset.tab === state.tab) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     }
-    const label = root.querySelector(".settings-section-picker strong");
-    if (label) label.textContent = SETTINGS_TABS.find(([id]) => id === state.tab)[1];
     const account = root.querySelector("#settings-account");
     const identity = IdentityAdapter.current();
     if (account) {
@@ -176,7 +168,6 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     const url = target.startsWith("/") ? target : `${BASE}/${target}`;
     state = settingsLocation(url, authenticated);
     path = settingsPath(state);
-    closeNav();
     const canonical = settingsURL(state);
     if (external && location.pathname + location.search + location.hash !== canonical) onNavigate(canonical, { replace });
     updateNavigation();
@@ -281,23 +272,13 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
 
   function close() {
     clearTimeout(preparationTimer);
-    active = false; closeNav(); configureSettingsAccount(null); clearTimeout(authTimer); clearSecrets(); root.hidden = true;
+    active = false; configureSettingsAccount(null); clearTimeout(authTimer); clearSecrets(); root.hidden = true;
     document.body.classList.remove("settings-active");
     onReturn(returnView); returnView = undefined;
   }
 
   function navigation() {
     const shell = element("div", "settings-nav-shell");
-    const picker = button("", () => {
-      const open = !navOpen;
-      window.dispatchEvent(new Event("reader:closemenus"));
-      navOpen = open; root.classList.toggle("settings-nav-open", open);
-      picker.setAttribute("aria-expanded", String(open));
-      if (open) nav.querySelector('[aria-current="page"]')?.focus();
-    }, { style: "quiet" });
-    picker.classList.add("settings-section-picker");
-    picker.setAttribute("aria-label", "设置分区"); picker.setAttribute("aria-expanded", "false"); picker.setAttribute("aria-controls", "settings-navigation");
-    picker.append(element("span", "", "设置分区"), element("strong"), settingsIcon("chevronDown"));
     const nav = element("nav", "settings-nav"); nav.id = "settings-navigation"; nav.setAttribute("aria-label", "设置分类");
     for (const [id, label] of SETTINGS_TABS) {
       const link = element("a", "settings-nav-link", label); link.href = settingsURL({ tab: id }); link.dataset.tab = id;
@@ -307,9 +288,8 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
       const links = [...nav.querySelectorAll("a")], at = links.indexOf(document.activeElement);
       const next = event.key === "Home" ? 0 : event.key === "End" ? links.length - 1 : (at + (event.key === "ArrowUp" ? -1 : 1) + links.length) % links.length;
       if (["Home", "End", "ArrowUp", "ArrowDown"].includes(event.key)) { event.preventDefault(); links[next]?.focus(); }
-      if (event.key === "Escape" && navOpen) { event.preventDefault(); closeNav(true); }
     });
-    shell.append(picker, nav); return shell;
+    shell.append(nav); return shell;
   }
 
   function topbar() {
@@ -328,7 +308,8 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
   }
 
   function pageHeading() {
-    const heading = element("div", "settings-page-heading"); heading.append(element("h1", "", "设置")); return heading;
+    const heading = element("div", "settings-page-heading");
+    const title = element("h1", "", "设置"); title.tabIndex = -1; heading.append(title); return heading;
   }
 
   function buildShell() {
@@ -688,10 +669,6 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     else route(target.dataset.route);
   });
 
-  const outside = event => { if (navOpen && !root.querySelector(".settings-nav-shell")?.contains(event.target)) closeNav(); };
-  const closeMenus = () => closeNav();
-  document.addEventListener("pointerdown", outside, true);
-  window.addEventListener("reader:closemenus", closeMenus);
   const unload = (event) => { if (active && (dirty || yamlDirty || accountHasChanges())) { event.preventDefault(); event.returnValue = ""; } };
   window.addEventListener("beforeunload", unload);
 
@@ -718,7 +695,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     returnReading,
     hasChanges() { return dirty || yamlDirty || accountHasChanges(); },
     suspend() { active = false; configureSettingsAccount(null); clearTimeout(preparationTimer); clearTimeout(authTimer); clearSecrets(); root.hidden = true; document.body.classList.remove("settings-active"); },
-    destroy() { active = false; clearTimeout(preparationTimer); clearTimeout(authTimer); clearSecrets(); window.removeEventListener("beforeunload", unload); document.removeEventListener("pointerdown", outside, true); window.removeEventListener("reader:closemenus", closeMenus); configureSettingsAccount(null); root.replaceChildren(); },
+    destroy() { active = false; clearTimeout(preparationTimer); clearTimeout(authTimer); clearSecrets(); window.removeEventListener("beforeunload", unload); configureSettingsAccount(null); root.replaceChildren(); },
   };
 }
 
