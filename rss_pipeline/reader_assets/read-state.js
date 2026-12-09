@@ -164,10 +164,11 @@ class ReadState {
   }
   bulk(entries) {
     const namespace = this.namespace;
+    const keys = [...new Map(entries.filter(item => !this.isRead(item) && item.guid).map(item => [item.key, entryIdentity(item)])).values()];
     return this.mutate(async () => {
+      if (!keys.length || this.pendingSubject || namespace !== this.namespace) return;
       await this.ready; await this.finishBulk(true);
-      const keys = [...new Map(entries.filter(item => !this.isRead(item) && item.guid).map(item => [item.key, entryIdentity(item)])).values()];
-      if (!keys.length || this.pendingSubject) return;
+      if (this.pendingSubject || namespace !== this.namespace) return;
       const batch = { id: uuid(), namespace, keys, created_wall: Date.now(), deadline_wall: Date.now() + 6000 };
       this.monotonic.set(batch.id, performance.now() + 6000);
       await this.tx(async stores => {
@@ -182,9 +183,10 @@ class ReadState {
     });
   }
   async finishBulk(force = false) {
+    const namespace = this.namespace;
     await this.tx(async stores => {
       for (const batch of await req(stores.bulk_pending.getAll())) {
-        if (batch.namespace !== this.namespace || (!force && this.remaining(batch) > 0)) continue;
+        if (batch.namespace !== namespace || (!force && this.remaining(batch) > 0)) continue;
         for (const item of batch.keys) await this.insert(stores, batch.namespace, item, "bulk");
         stores.bulk_pending.delete(batch.id);
       }
@@ -266,11 +268,12 @@ class ReadState {
   async identify() {
     const identity = IdentityAdapter.current();
     if (!identity.session && identity.status === "anonymous") return;
-    if (identity.status === "expired") { this.error = "session_expired"; this.emit(); return; }
+    if (identity.status === "expired") { this.epoch++; this.error = "session_expired"; this.emit(); return; }
     if (identity.status !== "authenticated") {
       // A missing cookie on cold start is expiration, not permission to copy or
       // discard a cached account. Only explicit logout creates a new guest.
       if (this.subject && !identity.explicitLogout) { this.error = "session_expired"; this.emit(); return; }
+      if (!this.subject && !this.pendingSubject) return;
       await this.leaveBulk();
       this.epoch++; this.subject = null; this.pendingSubject = null; this.error = "";
       await this.tx(async stores => {
@@ -331,8 +334,11 @@ class ReadState {
       }
       stores.sync_meta.put({ ...meta, choices: [...new Set([...(meta.choices || []), ...guests.map(guest => guest.namespace)])],
         import_id: merge ? meta.import_id || uuid() : meta.import_id });
+      const instance = await req(stores.sync_meta.get("instance"));
+      stores.sync_meta.put({ ...instance, activeSubject: subject });
     });
-    await this.activate(subject); this.wake();
+    this.namespace = namespace; this.subject = subject; this.pendingSubject = null;
+    await this.changed(); this.wake();
   }
   cancelMerge() {
     this.deferredSubject = this.pendingSubject;
@@ -392,7 +398,10 @@ class ReadState {
     if (identity.status !== "authenticated" || this.pendingSubject || subject !== this.subject) return;
     const ops = this.data.outbox.filter(row => row.namespace === this.namespace && row.status !== "failed");
     const now = Date.now(), meta = this.meta;
-    if (delay === undefined) delay = ops.length >= 100 ? 0 : ops.length ? Math.max(0, Math.min(...ops.map(op => Math.max(op.created + 1000, op.next_retry || 0, op.leaseUntil || 0))) - now) : 30000;
+    if (delay === undefined) {
+      const available = ops.filter(op => Math.max(op.next_retry || 0, op.leaseUntil || 0, op.retryFloor || 0) <= now);
+      delay = available.length >= 100 ? 0 : ops.length ? Math.max(0, Math.min(...ops.map(op => Math.max(op.created + 1000, op.next_retry || 0, op.leaseUntil || 0, op.retryFloor || 0))) - now) : 30000;
+    }
     if (meta.retryAt > now && !this.early) delay = Math.max(delay, meta.retryAt - now);
     if (meta.retryFloor > now) delay = Math.max(delay, meta.retryFloor - now);
     const at = now + delay;
@@ -408,6 +417,7 @@ class ReadState {
     let claimed = [];
     const early = this.early; this.early = false;
     try {
+      if (this.meta.retryFloor > Date.now()) return;
       await this.pull(subject, epoch);
       if (epoch !== this.epoch) return;
       if (this.meta.retryFloor > Date.now()) return;
@@ -435,7 +445,7 @@ class ReadState {
                 const guest = await req(stores.read_state.get(id));
                 if (guest) stores.read_state.put({ ...guest, claimedBy: subject });
               }
-            } else stores.outbox.put({ ...current, status: ack?.status === "rejected" ? "failed" : "pending", code: ack?.code || "missing_ack", leaseUntil: 0 });
+            } else stores.outbox.put({ ...current, status: ack?.status === "rejected" ? "failed" : "pending", code: ack?.code || "missing_ack", leaseUntil: 0, next_retry: Date.now() + 1000 });
           }
         });
         await this.changed();
@@ -447,7 +457,8 @@ class ReadState {
         stores.sync_meta.put({ ...meta, attempt: 0, retryAt: 0, retryFloor: 0 });
       });
     } catch (error) {
-      this.error = error.code || "network";
+      const code = error.code || "network";
+      if (epoch === this.epoch) this.error = code;
       const permanent = [400, 403].includes(error.status);
       if (error.status === 413) this.batchLimit = Math.max(1, Math.floor(claimed.length / 2));
       await this.tx(async stores => {
@@ -460,7 +471,7 @@ class ReadState {
           const current = await req(stores.outbox.get(op.id));
           if (!current || current.op_id !== op.op_id || current.leaseOwner !== this.owner) continue;
           stores.outbox.put({ ...current, leaseUntil: 0, status: permanent || error.code === "op_id_payload_mismatch" && error.op_id === op.op_id || (error.status === 413 && claimed.length === 1) ? "failed" : "pending",
-            code: this.error, attempt: current.attempt + 1, next_retry: retryAt, retryFloor: error.status === 429 ? retryAt : 0 });
+            code, attempt: current.attempt + 1, next_retry: retryAt, retryFloor: error.status === 429 ? retryAt : 0 });
         }
       });
       if (error.status === 401 && IdentityAdapter.current().subject === subject) expire();

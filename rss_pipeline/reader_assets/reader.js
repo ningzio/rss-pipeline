@@ -1145,6 +1145,7 @@ function updateReadState() {
   $("unread-summary").textContent = unread + " 篇未读";
   $("continuity-summary").textContent = $("unread-summary").textContent;
   $("mark-workflow-read").hidden = unread === 0 || state.sourceIndex;
+  $("mark-workflow-read").disabled = !!readState.pendingSubject;
   // Read typography can resize rows; preserve position instead of treating
   // the browser's scroll anchoring adjustment as an upward gesture.
   $("timeline-scroll").scrollTop = scrollTop;
@@ -1448,6 +1449,7 @@ function switchArticle(offset, keyboard = false) {
 }
 
 function restoreList(snapshot) {
+  readScroll.reset();
   if (!snapshot) return;
   if (state.activeView !== snapshot.view || state.activeSource !== snapshot.source || state.unreadOnly !== Boolean(snapshot.unreadOnly)
       || state.sourceIndex !== Boolean(snapshot.sourceIndex) || state.sourceQuery !== (snapshot.sourceQuery || "")) {
