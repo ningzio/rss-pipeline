@@ -319,8 +319,14 @@ export class SettingsEditor extends VisualEditor {
       const reference = action.ai_config ? `${action.ai_config.provider} / ${action.ai_config.model}` : "逐源全文策略";
       name.append(element("strong", "", `${index + 1}. ${labels[action.type] || action.type}`), element("span", "field-hint", `${reference}${action.params?.threshold !== undefined ? ` · 阈值 ${action.params.threshold}` : ""}`));
       const tools = element("div", "settings-row-tools");
-      const up = button(`上移 ${labels[action.type] || action.type}`, () => { [workflow.actions[index - 1], workflow.actions[index]] = [workflow.actions[index], workflow.actions[index - 1]]; this.changed({ render: true }); }, { style: "icon", glyph: "up", compact: true });
-      const down = button(`下移 ${labels[action.type] || action.type}`, () => { [workflow.actions[index + 1], workflow.actions[index]] = [workflow.actions[index], workflow.actions[index + 1]]; this.changed({ render: true }); }, { style: "icon", glyph: "down", compact: true });
+      const up = button(`上移 ${labels[action.type] || action.type}`, () => {
+        [workflow.actions[index - 1], workflow.actions[index]] = [workflow.actions[index], workflow.actions[index - 1]];
+        this.redrawKeepingPlace("action", index - 1);
+      }, { style: "icon", glyph: "up", compact: true });
+      const down = button(`下移 ${labels[action.type] || action.type}`, () => {
+        [workflow.actions[index + 1], workflow.actions[index]] = [workflow.actions[index], workflow.actions[index + 1]];
+        this.redrawKeepingPlace("action", index + 1);
+      }, { style: "icon", glyph: "down", compact: true });
       up.disabled = index === 0; down.disabled = index === workflow.actions.length - 1;
       tools.append(button("编辑", () => this.actionDialog(workflow, index), { style: "quiet" }), up, down, button(`移除 ${labels[action.type] || action.type}`, () => { workflow.actions.splice(index, 1); this.changed({ render: true }); }, { style: "icon", glyph: "trash", compact: true }));
       row.append(name, tools); body.append(row);

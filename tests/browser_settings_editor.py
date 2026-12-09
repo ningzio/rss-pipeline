@@ -66,6 +66,38 @@ def action(page, kind):
     expect(page.locator(".settings-action-dialog")).to_have_count(0)
 
 
+def reorder_actions_without_losing_place(page):
+    root = page.locator("#settings-root")
+    page.evaluate("""() => {
+        const root = document.querySelector("#settings-root");
+        const section = [...root.querySelectorAll(".settings-fold")]
+            .find((entry) => entry.dataset.section === "处理动作");
+        root.scrollTop += section.getBoundingClientRect().top
+            - root.getBoundingClientRect().top - root.clientHeight * 0.38;
+    }""")
+    section_top = page.locator('.settings-fold[data-section="处理动作"]').evaluate(
+        "entry => entry.getBoundingClientRect().top"
+    )
+    assert 180 < section_top < 390, section_top
+
+    def order():
+        return page.locator(".settings-action-name strong").all_text_contents()
+
+    before = root.evaluate("entry => entry.scrollTop")
+    page.get_by_role("button", name="下移 抓取全文", exact=True).click()
+    expect(page.locator(".settings-action-row").nth(1).get_by_role("button", name="编辑", exact=True)).to_be_focused()
+    assert order() == ["1. AI 筛选", "2. 抓取全文", "3. AI 摘要", "4. AI 翻译"]
+    after = root.evaluate("entry => entry.scrollTop")
+    assert abs(after - before) <= 4, {"before": before, "after": after}
+
+    before = after
+    page.get_by_role("button", name="上移 抓取全文", exact=True).click()
+    expect(page.locator(".settings-action-row").first.get_by_role("button", name="编辑", exact=True)).to_be_focused()
+    assert order() == ["1. 抓取全文", "2. AI 筛选", "3. AI 摘要", "4. AI 翻译"]
+    after = root.evaluate("entry => entry.scrollTop")
+    assert abs(after - before) <= 4, {"before": before, "after": after}
+
+
 def run(base, out, executable=None):
     out.mkdir(parents=True, exist_ok=True)
     checks = []
@@ -80,7 +112,7 @@ def run(base, out, executable=None):
         )
         page = context.new_page()
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.goto(base + "/reader/settings/aggregations/antigravity-blog")
+        page.goto(base + "/reader/settings/aggregations/antigravity-blog?emergency=1")
         page.locator("#settings-token").fill(TOKEN)
         page.get_by_role("button", name="解锁设置").click()
         expect(page.get_by_role("textbox", name="聚合 ID")).to_have_value("antigravity-blog")
@@ -89,6 +121,8 @@ def run(base, out, executable=None):
         source(page, "来源编辑回归")
         for kind in ("full_text", "ai_filter", "ai_summary", "ai_translate"):
             action(page, kind)
+        reorder_actions_without_losing_place(page)
+        checks.append("Action down/up preserves scroll and focus while swapping row order")
         saved(page, "保存聚合")
         checks.append("Source inspect/manual override and all four action dialogs saved")
         page.get_by_role("button", name="运行记录", exact=True).click()
