@@ -1407,11 +1407,11 @@ function showArticle(entry) {
   $("reader-layer").classList.add("continuity-reader");
   lockShell();
   syncReaderPresentation();
-  $("article-origin").hidden = false;
+  const isSocial = entry.view === "social";
+  $("article-origin").hidden = isSocial;
   $("article-origin").replaceChildren(sourceMonogram(sourceLabel(entry), entry.sourceImageURL), sourceLabel(entry));
   $("reader-context").textContent = (VIEWS.find(view => view.id === state.activeView)?.title || "文章") + " / " + (sourcesForView().find(source => source.id === state.activeSource)?.title || sourceLabel(entry));
   markRead(entry);
-  const isSocial = entry.view === "social";
   const info = isSocial ? social.model(entry) : null;
   $("reader-layer").classList.toggle("reading-social", isSocial);
   $("social-reading-meta").hidden = !isSocial;
