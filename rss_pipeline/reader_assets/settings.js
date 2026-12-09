@@ -711,7 +711,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     },
     returnReading,
     hasChanges() { return dirty || yamlDirty || accountHasChanges(); },
-    suspend() { active = false; clearTimeout(preparationTimer); clearTimeout(authTimer); clearSecrets(); root.hidden = true; document.body.classList.remove("settings-active"); },
+    suspend() { active = false; configureSettingsAccount(null); clearTimeout(preparationTimer); clearTimeout(authTimer); clearSecrets(); root.hidden = true; document.body.classList.remove("settings-active"); },
     destroy() { active = false; clearTimeout(preparationTimer); clearTimeout(authTimer); clearSecrets(); window.removeEventListener("beforeunload", unload); document.removeEventListener("pointerdown", outside, true); window.removeEventListener("reader:closemenus", closeMenus); configureSettingsAccount(null); root.replaceChildren(); },
   };
 }

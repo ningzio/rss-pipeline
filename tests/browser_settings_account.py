@@ -34,6 +34,22 @@ def run(base, output):
             page.get_by_role("link", name="受邀读者", exact=True).click()
             expect(page).to_have_url(base + "/reader/settings?tab=account")
             expect(page.locator(".settings-account-panel")).to_contain_text("林间")
+            # Browser Back suspends the embedded settings shell. Re-entering from
+            # the reader menu must reopen it through the reader's navigation hook.
+            page.locator(".settings-brand").click()
+            expect(page.locator(".entry").first).to_be_visible()
+            for returning in (False, True):
+                page.locator("#reader-account").click()
+                page.locator("dialog.ac-menu").get_by_role("link", name="账户与登录", exact=True).click()
+                expect(page.locator("#settings-root")).to_be_visible()
+                expect(page).to_have_url(base + "/reader/settings?tab=account")
+                expect(page.locator(".settings-account-panel")).to_contain_text("林间")
+                if not returning:
+                    page.go_back()
+                    expect(page.locator("#settings-root")).not_to_be_visible()
+                    expect(page.locator(".entry").first).to_be_visible()
+            page.screenshot(path=str(output / f"account-{width}-{theme}-history-reentry.png"))
+            result["checks"].append(f"{width}px/{theme}: reader menu reopens account after browser Back")
             google = page.locator(".settings-account-panel .ac-row", has_text="Google")
             expect(google).to_contain_text("已绑定")
             expect(google.get_by_role("button", name="解绑", exact=True)).to_be_disabled()
