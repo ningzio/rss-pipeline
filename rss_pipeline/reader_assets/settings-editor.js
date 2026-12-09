@@ -307,7 +307,7 @@ export class SettingsEditor extends VisualEditor {
       if (index < 0) workflow.sources.push(draft); else workflow.sources[index] = draft;
       dialog.close(); this.redrawKeepingPlace("source", index);
     });
-    dialog.showModal(); url.focus();
+    dialog.showModal();
   }
 
   actions(workflow) {
@@ -387,12 +387,13 @@ export class SettingsEditor extends VisualEditor {
       } catch (failure) { error.textContent = [failure.message, ...(failure.details || []).map((issue) => typeof issue === "string" ? issue : issue.msg)].filter(Boolean).join("；"); }
       finally { save.disabled = false; }
     });
-    dialog.showModal(); type.focus();
+    dialog.showModal();
   }
 
   optimizePrompt(control, preferred) {
     const parent = control.closest(".settings-dialog-body");
     if (!parent) return super.optimizePrompt(control, preferred);
+    const trigger = control.closest(".field")?.querySelector(".prompt-tools button:last-child");
     parent.querySelector(".settings-inline-optimizer")?.remove();
     const panel = element("section", "settings-inline-optimizer");
     const nonChat = new RegExp(this.schemas.non_chat_model_pattern || "^$", "i");
@@ -409,7 +410,7 @@ export class SettingsEditor extends VisualEditor {
     }, "优化提供商");
     const modelSelect = select(model, (provider?.models || []).map((entry) => [entry.id, entry.name || entry.id]), (value) => { model = value; result.value = ""; adopt.disabled = true; }, "优化模型");
     const adopt = button("采用优化结果", () => {
-      control.value = result.value; control.dispatchEvent(new Event("input", { bubbles: true })); panel.remove(); control.focus();
+      control.value = result.value; control.dispatchEvent(new Event("input", { bubbles: true })); panel.remove(); trigger?.focus({ preventScroll: true });
     }, { style: "primary" }); adopt.disabled = true;
     const optimize = button("开始优化", async () => {
       optimize.disabled = providerSelect.disabled = modelSelect.disabled = true; adopt.disabled = true; status.textContent = "正在优化，请稍候…";
@@ -426,7 +427,7 @@ export class SettingsEditor extends VisualEditor {
     });
     optimize.disabled = !provider || !model || !original.value.trim();
     const selectors = element("div", "form-grid"); selectors.append(field("提供商", providerSelect), field("模型", modelSelect));
-    const actions = element("div", "settings-row-tools"); actions.append(button("取消优化", () => { panel.remove(); control.focus(); }), adopt);
+    const actions = element("div", "settings-row-tools"); actions.append(button("取消优化", () => { panel.remove(); trigger?.focus({ preventScroll: true }); }), adopt);
     panel.append(element("h3", "", "AI 规则优化"), element("p", "field-hint", "仅使用已保存的对话模型；原规则在采用前保持不变。"), selectors, field("原规则", original), optimize, status, field("结果预览", result), actions);
     parent.append(panel); panel.scrollIntoView({ block: "nearest" });
   }
@@ -453,7 +454,7 @@ export class SettingsEditor extends VisualEditor {
       password.value = ""; dialog.close(); this.changed({ render: true });
     }, { style: "primary" }));
     dialog.append(field("新 API 密钥", password, { hint: "只接收新值。留空不改；保存配置后生效。" }), actions);
-    dialog.addEventListener("close", () => { password.value = ""; }); dialog.showModal(); password.focus();
+    dialog.addEventListener("close", () => { password.value = ""; }); dialog.showModal();
   }
 
   renderRuns(workflowID, target) {

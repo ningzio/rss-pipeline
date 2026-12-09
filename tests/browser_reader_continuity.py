@@ -407,7 +407,7 @@ def behavior(page, base, out, label):
     expect(page.locator(".continuity-source-row")).to_have_count(1)
     page.locator(".continuity-source-row").click()
     expect(page.locator(".entry")).to_have_count(18)
-    expect(page.locator("#timeline-heading")).to_have_text("小众软件")
+    expect(page.locator("#timeline-title")).to_have_text("小众软件")
     page.locator('[data-read-filter="unread"]').click()
     count = page.locator(".entry:visible").count()
     page.locator("#mark-workflow-read").click()
@@ -487,7 +487,9 @@ def history_and_edges(page, base):
     page.keyboard.press("Tab")
     page.locator("#back-to-list").click()
     expect(page.locator("#reader-layer")).to_be_hidden()
-    assert page.locator(".entry.read").count() >= 2
+    # Reload restores the list asynchronously. Keep the same read-count condition
+    # and wait for it, as the surrounding DOM assertions already do.
+    page.wait_for_function("() => document.querySelectorAll('.entry.read').length >= 2")
     # Empty-body article remains readable, with original/share correctly unavailable.
     page.locator(".entry", has_text="只有标题的夹具条目").click()
     expect(page.locator("#article-body-empty")).to_be_visible()
@@ -698,7 +700,8 @@ def mobile_navigation_refresh(page):
     # Foreground native dialogs retain their own Tab and Escape behavior.
     page.locator("#continuity-views").click()
     page.locator("#reader-account").click()
-    login = page.locator(".account-dialog")
+    page.locator("dialog.ac-menu").get_by_role("button", name="登录", exact=True).click()
+    login = page.locator(".account-dialog:not(.ac-menu)")
     expect(login).to_be_visible()
     login.locator("h1").focus()
     page.keyboard.press("Shift+Tab")

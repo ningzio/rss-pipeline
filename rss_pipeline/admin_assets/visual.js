@@ -671,7 +671,6 @@ export class VisualEditor {
     const add = button("添加来源", () => {
       workflow.sources.push({ url: "", full_text: "auto" });
       this.changed({ render: true });
-      this.form.querySelector(`[aria-label="来源 ${workflow.sources.length} URL"]`)?.focus();
     }, { glyph: "plus" });
     return section("订阅来源", list, add);
   }
@@ -1091,7 +1090,6 @@ export class VisualEditor {
     tools.append(fetch, button("添加模型", () => {
       provider.models.push({ id: "", name: "" });
       this.changed({ render: true });
-      this.form.querySelectorAll('[aria-label="模型 ID"]').item(provider.models.length - 1)?.focus();
     }, { glyph: "plus" }));
     const defaults = this.catalog(provider)?.default_models || [];
     if (defaults.length) tools.append(button("恢复默认模型", () => {

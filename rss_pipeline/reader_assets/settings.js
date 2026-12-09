@@ -544,7 +544,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
       } catch (failure) { error.textContent = failure.message; }
       finally { save.disabled = false; }
     });
-    dialog.showModal(); (entry ? title : url).focus();
+    dialog.showModal();
   }
 
   function deleteSubscription(entry) {
