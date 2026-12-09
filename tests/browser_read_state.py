@@ -177,7 +177,7 @@ def sync_contract(browser, base, output):
         "g=>rs.data.read_state.some(r=>r.namespace===rs.namespace && r.guid===g)", guest
     )
     load(page, base)
-    page.goto(base + "/reader/settings/preferences")
+    load(page, base, "/reader/settings/preferences")
     page.wait_for_timeout(300)
     context.set_offline(True)
     page.evaluate(
