@@ -200,7 +200,7 @@ export function createImageChrome(layer) {
 }
 
 // Invert the x component of cubic-bezier(.22,1,.36,1) for the idle completion only.
-function completionEase(x) {
+export function completionEase(x) {
   let lo = 0, hi = 1, u = x;
   for (let i = 0; i < 12; i++) {
     u = (lo + hi) / 2;
