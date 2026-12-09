@@ -177,12 +177,13 @@ def sync_contract(browser, base, output):
         "g=>rs.data.read_state.some(r=>r.namespace===rs.namespace && r.guid===g)", guest
     )
     load(page, base)
+    offline_item = page.evaluate("""()=>{const e=rs.entries.find(item=>!rs.isRead(item));
+      return e && {workflowId:e.workflowId,guid:e.guid,link:e.link,title:e.title,published:e.published,view:e.view};}""")
+    assert offline_item, "fixture must provide an unread item for offline replay"
     load(page, base, "/reader/settings/preferences")
     page.wait_for_timeout(300)
     context.set_offline(True)
-    page.evaluate(
-        "async()=>{window.offlineItem=rs.entries.find(e=>!rs.isRead(e)); await rs.mark(offlineItem);}"
-    )
+    page.evaluate("async entry=>{window.offlineItem=entry; await rs.mark(offlineItem);}", offline_item)
     assert page.evaluate("rs.status().pending") > 0
     offline_guid = page.evaluate("offlineItem.guid")
     offline_state = page.evaluate(
