@@ -711,12 +711,12 @@ def supplemental(context, base, out):
     page.evaluate("navigator.serviceWorker.ready")
     page.wait_for_function("() => navigator.serviceWorker.controller !== null")
     cached = page.evaluate("""async () => {
-      const cache = await caches.open('rss-reader-shell-20261210.001');
+      const cache = await caches.open('rss-reader-shell-20261210.002');
       return (await cache.keys()).map(r => r.url);
     }""")
     for asset in ("reader-chrome.js", "account.js", "identity.js", "account.css",
                   "reader-video.js", "reader-audio.js", "reader-audio.css"):
-        assert base + f"/reader/assets/{asset}?v=20261210.001" in cached, asset
+        assert base + f"/reader/assets/{asset}?v=20261210.002" in cached, asset
     context.set_offline(True)
     page.reload()
     expect(page.locator("#view-rail [data-view]")).to_have_count(6)

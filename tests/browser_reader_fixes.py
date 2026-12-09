@@ -20,7 +20,7 @@ from xml.etree import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 12, 6, 12, tzinfo=UTC)
-VERSION = "20261210.001"
+VERSION = "20261210.002"
 LONG_TITLE = "标题开头：长标题应完整换行 " + "NoSpacesInThisLongToken" * 16
 LONG_URL = "https://outside.example.org/" + "longpath" * 48
 SIGNED_URL = "https://outside.example.org/story?signature=" + "fixture" * 60 + "#section"

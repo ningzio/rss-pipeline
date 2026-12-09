@@ -135,7 +135,7 @@ def verify(base, output, phase, poster=None):
                     # The admin shares the versioned reader favicon.
                     page.goto(base + "/admin")
                     expect(page.locator('link[rel="icon"]')).to_have_attribute(
-                        "href", "/reader/assets/icon.svg?v=20261210.001",
+                        "href", "/reader/assets/icon.svg?v=20261210.002",
                     )
                 assert not errors, errors
                 context.close()
