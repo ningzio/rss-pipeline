@@ -684,7 +684,9 @@ def test_hot_apply_uses_new_source_actions_profiles_and_ai_key(config_files, mon
         assert original_task.cancelled()
         assert state.pollers["tech"].store is original_store
         feed = client.get("/feeds/tech.xml?token=feed-test-token")
-        assert "New summary" in feed.text and "Cached article" in feed.text
+        # Replacing the configured source hides its cached history from public
+        # output while the newly configured source remains visible.
+        assert "New summary" in feed.text and "Cached article" not in feed.text
         assert ET.fromstring(feed.content).findtext("channel/ttl") == "1"
 
 

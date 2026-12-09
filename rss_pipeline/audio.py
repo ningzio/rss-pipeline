@@ -18,6 +18,7 @@ from lxml import html
 from .ai import ResolvedAI
 from .audio_store import AudioStore
 from .config import AIReference
+from .entry_visibility import active_source_keys, source_is_visible
 from .items import Item, plain_text
 
 NORMALIZER_VERSION = "read-v1"
@@ -266,12 +267,19 @@ class AudioService:
         async with state.state_lock:
             snapshots = [(wf, state.pollers.get(wf.id)) for wf in state.workflows.values()
                          if not wf.token_env]
-            subscriptions = {sub.workflow_id for sub in state.subscriptions}
+            subscriptions = state.subscriptions
         def register():
+            subscribed = {sub.workflow_id for sub in subscriptions}
+            active_keys = {wf.id: active_source_keys(wf, subscriptions) for wf, _ in snapshots}
             for workflow, poller in snapshots:
-                if poller is None or workflow.id not in subscriptions:
+                if poller is None or workflow.id not in subscribed:
                     continue
-                for item in poller.store.latest(workflow.keep_latest):
+                for entry in poller.store.latest_entries(
+                    workflow.keep_latest, active_keys[workflow.id],
+                ):
+                    if not source_is_visible(entry.source_key, active_keys[workflow.id]):
+                        continue
+                    item = entry.item
                     if not item.audio:
                         continue
                     enclosure = next((a for a in item.audio if a.mime_type in {
@@ -290,9 +298,13 @@ class AudioService:
                             asset_id, mime=enclosure.mime_type, byte_length=enclosure.byte_length,
                             duration=item.podcast.duration_seconds if item.podcast else None,
                         )
-            allowed = {workflow.id for workflow, _ in snapshots} & subscriptions
+            allowed = {workflow.id for workflow, _ in snapshots} & subscribed
+            source_keys = self.store.source_keys()
             return [self.public_asset(asset) for asset in self.store.assets()
-                    if asset["workflow_id"] in allowed]
+                    if asset["workflow_id"] in allowed and source_is_visible(
+                        source_keys.get((asset["workflow_id"], asset["guid"])),
+                        active_keys[asset["workflow_id"]],
+                    )]
         return await asyncio.to_thread(register)
 
     def public_asset(self, asset: dict) -> dict:
