@@ -17,7 +17,7 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
     --on-accent:#1c1e1f;
   }
 }
-.continuity-only, .continuity-reader-only, .continuity-mark, .continuity-brand,
+.continuity-only, .continuity-reader-only, .continuity-brand,
 .continuity-refresh, .continuity-skip { display:none; }
 .continuity .continuity-only { display:flex; }
 .continuity-skip { position:fixed; z-index:120; top:8px; left:16px; padding:12px; background:#242625; color:#fff; transform:translateY(-180%); }
@@ -32,9 +32,8 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 }
 .continuity .rail { display:flex; flex-direction:row; align-items:center; gap:12px; padding:var(--safe-top) 40px 0; overflow:visible; border:0; border-bottom:1px solid var(--line); background:var(--page); }
 .continuity .rail-brand { display:flex; align-items:center; gap:12px; width:auto; height:44px; padding:0; margin-right:auto; font-size:18px; font-weight:650; letter-spacing:-.02em; white-space:nowrap; }
-.continuity .rail-brand .brand-icon { display:none; }
+.continuity .rail-brand .brand-icon { display:block; flex-shrink:0; }
 .continuity .continuity-brand { display:inline; }
-.continuity .continuity-mark { display:block; width:24px; height:24px; stroke-width:2.6; color:var(--accent); }
 .continuity .view-links { display:flex; flex-direction:row; gap:8px; margin:auto; }
 .continuity .rail-link { display:flex; width:auto; min-width:60px; height:44px; padding:12px; border:0; border-radius:6px; font-size:14px; line-height:20px; }
 .continuity .rail-link svg, .continuity .rail-link .count { display:none; }
@@ -185,7 +184,7 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
   .continuity .shell, .continuity.sources-collapsed .shell { grid-template-rows:calc(68px + var(--safe-top)) minmax(0,1fr); }
   .continuity .rail { display:flex; padding:var(--safe-top) 20px 0; gap:4px; }
   .continuity .rail-brand { font-size:16px; gap:8px; }
-  .continuity .continuity-mark { width:21px; height:21px; }
+  .continuity .rail-brand .brand-icon { width:24px; height:24px; }
   .continuity .view-links { display:none; }
   .continuity .rail-account { font-size:13px; padding:8px; margin-left:0; }
   .continuity .continuity-refresh { display:inline-flex; margin-left:auto; }
@@ -287,7 +286,6 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
 .reader-bar-actions { display:contents; }
 .continuity-reader [inert] { pointer-events:none; }
 .continuity #shell-root svg, .continuity-reader svg { stroke-width:1.65; }
-.continuity #shell-root .continuity-mark { stroke-width:2.6; }
 .continuity-reader .reader-tools .ai-slot { order:0; }
 .continuity-reader #listen-article { order:4; }
 /* A body control follows the article but does not alter its opening composition. */

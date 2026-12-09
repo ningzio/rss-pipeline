@@ -1,4 +1,4 @@
-@import url('/reader/assets/fonts.css?v=20261208.162');
+@import url('/reader/assets/fonts.css?v=20261209.168');
 .settings-root, #settings-root {
   --page:#f5f1e8;--paper:#faf7ef;--side:#eee9df;--ink:#37392f;--text:#37392f;--muted:#616557;--line:#d9d6cb;--edge:#808373;--hover:#eae5da;--selected:#eae6db;--accent:#78634b;--on-accent:#faf7ef;--focus:#78634b;--danger:#973f35;--danger-bg:#f5e9e1;--warning:#785a28;--success:#4c6550;--field:#fcfaf5;--mono:ui-monospace,SFMono-Regular,Consolas,monospace;--song:'Reader Song','Songti SC',serif;--sans:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Noto Sans CJK SC','Microsoft YaHei',sans-serif;
   position:fixed;inset:0;z-index:50;overflow:auto;overscroll-behavior:contain;color:var(--ink);background:var(--page);font:14px/1.6 var(--sans);font-synthesis:none;color-scheme:light;scrollbar-width:thin;scrollbar-color:var(--edge) var(--page);-webkit-font-smoothing:antialiased;
@@ -334,7 +334,7 @@ body.settings-active dialog.provider-dialog .settings-inline-optimizer .settings
 #settings-root h2 {font-size:20px;line-height:1.5}
 #settings-root .settings-rail {display:flex;position:sticky;inset:auto;top:0;z-index:52;flex-direction:row;justify-content:flex-start;gap:18px;width:100%;height:calc(80px + env(safe-area-inset-top));padding:env(safe-area-inset-top) 40px 0;border:0;border-bottom:1px solid var(--line);background:var(--page)}
 #settings-root .settings-brand {display:flex;align-items:center;gap:12px;width:auto;height:44px;margin:0 auto 0 0;white-space:nowrap;text-decoration:none;font:650 18px/1.5 var(--ui);letter-spacing:-.02em}
-#settings-root .settings-brand svg {width:24px;height:24px;stroke-width:2.6;color:var(--accent)}
+#settings-root .settings-brand img {display:block;flex-shrink:0;width:28px;height:28px}
 #settings-root .settings-reader-views {display:flex;gap:8px;margin:auto}
 #settings-root .settings-rail-link {width:auto;min-width:60px;min-height:44px;flex-direction:row;padding:8px 12px;font-size:14px;border-radius:6px}
 #settings-root .settings-rail-account {margin-left:auto;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -403,7 +403,7 @@ body.settings-active dialog.provider-dialog {border-radius:8px}
 @media(max-width:767px) {
   #settings-root .settings-rail {height:calc(68px + env(safe-area-inset-top));padding-inline:20px;gap:8px}
   #settings-root .settings-brand {font-size:16px;gap:8px}
-  #settings-root .settings-brand svg {width:21px;height:21px}
+  #settings-root .settings-brand img {width:24px;height:24px}
   #settings-root .settings-reader-views {display:none}
   #settings-root .settings-rail-account {max-width:100px}
   #settings-root .settings-workspace, #settings-root .settings-auth-wall:has(.settings-frame) {width:auto;margin:0;padding:32px 20px calc(100px + env(safe-area-inset-bottom))}

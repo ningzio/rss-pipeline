@@ -195,7 +195,7 @@ def test_reader_page_and_shell_routes_are_public(tmp_path, monkeypatch):
         versions = {asset.rsplit("?v=", 1)[1] for asset in assets}
         assert len(versions) == 1
         version = versions.pop()
-        assert version == "20261208.162"
+        assert version == "20261209.168"
         assert f'"rss-reader-shell-{version}"' in worker.text
         manifest_url = f"/reader/manifest.webmanifest?v={version}"
         assert f'href="{manifest_url}"' in page.text
@@ -243,7 +243,11 @@ def test_page_favicons_share_reader_brand_asset(tmp_path):
         reader = fromstring(client.get("/reader").text)
         logo_url, = reader.xpath('//img[@class="brand-icon"]/@src')
         assert "?v=" in logo_url
-        for path in ("/reader", "/reader/", "/admin", "/admin/"):
+        brand, = reader.xpath('//a[@class="rail-brand"]')
+        assert len(brand.xpath('./img')) == 1
+        assert not brand.xpath('.//*[local-name()="svg"]')
+        assert reader.xpath('//span[@class="mobile-brand-label"]/img/@src') == [logo_url]
+        for path in ("/reader", "/reader/", "/reader/settings", "/admin", "/admin/"):
             page = client.get(path)
             assert page.status_code == 200
             assert page.headers["cache-control"] == "no-store"
