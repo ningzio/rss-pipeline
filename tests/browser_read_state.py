@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-VERSION = "20261209.199"
+VERSION = "20261210.002"
 MODULE = f"/reader/assets/read-state.js?v={VERSION}"
 
 
@@ -406,7 +406,10 @@ def ui_contract(browser, base, output):
             page.on("pageerror", lambda e: errors.append(str(e)))
             load(page, base, "/reader/settings/preferences")
             expect(page.locator('[name="read-mode"]')).to_have_count(3)
-            expect(page.locator('a[data-route="preferences"][aria-current="page"]')).to_be_visible()
+            expect(page.locator('#settings-root[data-tab="account"]')).to_be_visible()
+            expect(page.locator(".settings-topbar")).to_be_visible()
+            expect(page.locator(".settings-nav-link[data-tab]")).to_have_count(5)
+            expect(page.locator('.settings-nav-link[data-tab="account"]')).to_have_attribute("aria-current", "page")
             page.locator('[name="read-mode"][value="scroll_center"]').check()
             page.reload()
             load_after_reload_preferences(page)
@@ -414,16 +417,18 @@ def ui_contract(browser, base, output):
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert page.locator("#settings-root").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
             page.screenshot(path=str(output / f"preferences-{width}-{theme}.png"))
-            page.locator('a[data-route="subscriptions"]').click()
+            if width < 960:
+                page.get_by_role("button", name="设置分区", exact=True).click()
+            page.locator('a[data-tab="subscriptions"]').click()
             expect(page.locator('[name="read-mode"]')).to_have_count(0)
-            page.locator('a[data-route="preferences"]').click()
+            page.goto(base + "/reader/settings/preferences")
             expect(page.locator('[name="read-mode"][value="scroll_center"]')).to_be_checked()
             assert not errors, errors
             results.append(
                 {
                     "width": width,
                     "theme": theme,
-                    "fourthCategory": True,
+                    "settingsShellPreserved": True,
                     "publicPreferences": True,
                     "modePersists": True,
                     "errors": errors,
