@@ -1,4 +1,4 @@
-import { fullTextStatus } from "./full_text.js?v=20261209.170";
+import { fullTextStatus } from "./full_text.js?v=20261209.174";
 
 const statuses = { running: "运行中", ok: "成功", partial: "部分失败", error: "失败" };
 const outcomes = { completed: "完成", dropped: "已过滤", failed: "失败", interrupted: "中断" };

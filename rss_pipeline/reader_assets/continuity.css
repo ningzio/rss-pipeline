@@ -149,14 +149,12 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 .continuity-reader .article-tail { display:flex; justify-content:space-between; gap:24px; margin-top:48px; padding-top:24px; border-top:1px solid var(--line); font:14px/1.5 var(--ui); color:var(--muted); }
 .continuity-reader .article-tail a { display:flex; align-items:center; gap:12px; min-height:44px; padding:8px 0; }
 .continuity-reader .reader-tools { position:absolute; right:32px; bottom:32px; z-index:20; display:flex; flex-direction:column; gap:8px; padding:0; border:0; background:none; }
-.continuity-reader .reader-tool, .continuity-reader .ai-slot { display:grid; place-items:center; width:48px; min-height:48px; height:48px; border:1px solid var(--line); border-radius:6px; background:var(--surface); color:var(--muted); }
-.continuity-reader .ai-slot { background:none; border:1px dashed var(--strong); font:12px/1.5 var(--ui); }
+.continuity-reader .reader-tool { display:grid; place-items:center; width:48px; min-height:48px; height:48px; border:1px solid var(--line); border-radius:6px; background:var(--surface); color:var(--muted); }
 .continuity-reader .reader-bottom { display:none; }
 .continuity-reader.loading .reader-tools, .continuity-reader.loading .reader-bottom { display:none; }
 .continuity-reader .reader-bar, .continuity-reader .reader-bottom, .continuity-reader .reader-tools { will-change:transform,opacity; transition:none!important; }
 .continuity-reader .share-toast { bottom:32px; right:96px; border-radius:6px; background:var(--paper); font-size:13px; }
 .continuity-reader .reader-tool .tooltip { right:60px; left:auto; bottom:auto; font:13px/1.5 var(--ui); padding:6px 10px; background:var(--ink); color:var(--page); border-radius:4px; }
-.continuity-reader .article-audio-state { font:12px/1.8 var(--ui); }
 .continuity.has-audio-player .audio-bar:not(.audio-reader-bar) { left:0; }
 .has-audio-player .continuity-reader .reader-scroller { padding:var(--chrome-height) 0 0; }
 .has-audio-player .continuity-reader .reader-article { padding-bottom:240px; }
@@ -286,10 +284,6 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
 .reader-bar-actions { display:contents; }
 .continuity-reader [inert] { pointer-events:none; }
 .continuity #shell-root svg, .continuity-reader svg { stroke-width:1.65; }
-.continuity-reader .reader-tools .ai-slot { order:0; }
-.continuity-reader #listen-article { order:4; }
-/* A body control follows the article but does not alter its opening composition. */
-.continuity-reader .article-audio-state { margin-top:32px; margin-bottom:0; }
 
 /* T-160: content-specific layouts inside the same 1040px plane. */
 .continuity :is(.social-list,.picture-list,.video-list,.notification-list,.podcast-list) { padding-top:0; }

@@ -1,8 +1,8 @@
-import { openLogin, showAccount } from "./account.js?v=20261209.170";
-import { refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261209.170";
-import { icon, element, button, input, select, field, modal } from "/admin/assets/visual.js?v=20261209.170";
-import { settingsIcon } from "./settings-icons.js?v=20261209.170";
-import { SettingsEditor, VIEWS } from "./settings-editor.js?v=20261209.170";
+import { openLogin, showAccount } from "./account.js?v=20261209.174";
+import { refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261209.174";
+import { icon, element, button, input, select, field, modal } from "/admin/assets/visual.js?v=20261209.174";
+import { settingsIcon } from "./settings-icons.js?v=20261209.174";
+import { SettingsEditor, VIEWS } from "./settings-editor.js?v=20261209.174";
 
 const SETTINGS = [["subscriptions", "订阅", "rss", "添加 RSS，安排阅读样式"], ["aggregations", "聚合", "layers", "组合来源与处理动作"], ["keys", "密钥", "key", "管理提供商、模型与密钥"]];
 const BASE = "/reader/settings";
@@ -228,7 +228,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
   function readerRail() {
     const rail = element("aside", "settings-rail"); rail.setAttribute("aria-label", "阅读视图");
     const brand = element("a", "settings-brand"); brand.href = "/reader"; brand.dataset.return = "";
-    brand.setAttribute("aria-label", "返回阅读"); brand.innerHTML = '<img src="/reader/assets/icon.svg?v=20261209.170" width="28" height="28" alt=""><span>漫读</span>';
+    brand.setAttribute("aria-label", "返回阅读"); brand.innerHTML = '<img src="/reader/assets/icon.svg?v=20261209.174" width="28" height="28" alt=""><span>漫读</span>';
     rail.append(brand);
     const views = element("nav", "settings-reader-views"); views.setAttribute("aria-label", "阅读视图");
     VIEWS.forEach(([view, label]) => {
