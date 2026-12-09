@@ -20,7 +20,7 @@ from xml.sax.saxutils import escape
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "20261209.175"
+VERSION = "20261209.176"
 
 
 def chrome_state(page):

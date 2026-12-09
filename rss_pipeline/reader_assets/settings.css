@@ -1,4 +1,4 @@
-@import url('/reader/assets/fonts.css?v=20261209.175');
+@import url('/reader/assets/fonts.css?v=20261209.176');
 .settings-root, #settings-root {
   --page:#f5f1e8;--paper:#faf7ef;--side:#eee9df;--ink:#37392f;--text:#37392f;--muted:#616557;--line:#d9d6cb;--edge:#808373;--hover:#eae5da;--selected:#eae6db;--accent:#78634b;--on-accent:#faf7ef;--focus:#78634b;--danger:#973f35;--danger-bg:#f5e9e1;--warning:#785a28;--success:#4c6550;--field:#fcfaf5;--mono:ui-monospace,SFMono-Regular,Consolas,monospace;--song:'Reader Song','Songti SC',serif;--sans:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Noto Sans CJK SC','Microsoft YaHei',sans-serif;
   position:fixed;inset:0;z-index:50;overflow:auto;overscroll-behavior:contain;color:var(--ink);background:var(--page);font:14px/1.6 var(--sans);font-synthesis:none;color-scheme:light;scrollbar-width:thin;scrollbar-color:var(--edge) var(--page);-webkit-font-smoothing:antialiased;
