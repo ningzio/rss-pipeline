@@ -38,9 +38,9 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 .continuity .rail-link { display:flex; width:auto; min-width:60px; height:44px; padding:12px; border:0; border-radius:6px; font-size:14px; line-height:20px; }
 .continuity .rail-link svg, .continuity .rail-link .count { display:none; }
 .continuity .rail-link.active { background:var(--selected); color:var(--accent); font-weight:650; }
-.continuity .rail-settings { position:static; flex:none; width:44px; min-height:44px; height:44px; opacity:1; margin:0; padding:0; order:3; }
+.continuity .rail-settings { position:static; flex:none; width:44px; min-height:44px; height:44px; opacity:1; margin:0 0 0 auto; padding:0; }
 .continuity .rail-settings span { display:none; }
-.continuity .rail-account { display:flex; flex-direction:row; align-items:center; justify-content:center; gap:8px; width:auto; min-width:44px; min-height:44px; height:44px; margin:0 0 0 auto; padding:8px 12px; border:0; border-radius:6px; background:none; color:var(--ink); font-size:14px; }
+.continuity .rail-account { display:flex; flex-direction:row; align-items:center; justify-content:center; gap:8px; width:auto; min-width:44px; min-height:44px; height:44px; margin:0; padding:8px 12px; border:0; border-radius:6px; background:none; color:var(--ink); font-size:14px; }
 .continuity .rail-account .ac-avatar { flex:none; width:28px; height:28px; border:0; border-radius:50%; background:var(--surface); }
 .continuity .sources, .continuity .source-resizer, .continuity #source-scrim,
 .continuity #expand-sources, .continuity .mobile-brand-label, .continuity .mobile-settings,
@@ -179,6 +179,7 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
   .continuity .rail-brand { font-size:16px; gap:8px; }
   .continuity .rail-brand .brand-icon { width:24px; height:24px; }
   .continuity .view-links { display:none; }
+  .continuity .rail-settings { margin-left:0; }
   .continuity .rail-account { font-size:13px; padding:8px; margin-left:0; }
   .continuity .continuity-refresh { display:inline-flex; margin-left:auto; }
   .continuity .list-scroll { padding:32px 20px 88px; }
