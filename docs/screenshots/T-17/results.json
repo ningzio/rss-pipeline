@@ -1,0 +1,423 @@
+{
+  "clock_utc": "2026-12-06T12:00:00+00:00",
+  "timezone": "Asia/Shanghai",
+  "asset_version": "20261207.2",
+  "rss_samples": [
+    {
+      "guid": "now",
+      "pubDate": "Sun, 06 Dec 2026 11:59:40 GMT",
+      "label": "刚刚",
+      "tooltip": "2026年12月6日 19:59:40",
+      "datetime": "2026-12-06T11:59:40.000Z"
+    },
+    {
+      "guid": "minute",
+      "pubDate": "Sun, 06 Dec 2026 11:59:00 GMT",
+      "label": "1分钟前",
+      "tooltip": "2026年12月6日 19:59:00",
+      "datetime": "2026-12-06T11:59:00.000Z"
+    },
+    {
+      "guid": "minutes",
+      "pubDate": "Sun, 06 Dec 2026 11:00:01 GMT",
+      "label": "59分钟前",
+      "tooltip": "2026年12月6日 19:00:01",
+      "datetime": "2026-12-06T11:00:01.000Z"
+    },
+    {
+      "guid": "hour",
+      "pubDate": "Sun, 06 Dec 2026 11:00:00 GMT",
+      "label": "1小时前",
+      "tooltip": "2026年12月6日 19:00:00",
+      "datetime": "2026-12-06T11:00:00.000Z"
+    },
+    {
+      "guid": "hours",
+      "pubDate": "Sat, 05 Dec 2026 12:00:01 GMT",
+      "label": "23小时前",
+      "tooltip": "2026年12月5日 20:00:01",
+      "datetime": "2026-12-05T12:00:01.000Z"
+    },
+    {
+      "guid": "day",
+      "pubDate": "Sat, 05 Dec 2026 12:00:00 GMT",
+      "label": "1天前",
+      "tooltip": "2026年12月5日 20:00:00",
+      "datetime": "2026-12-05T12:00:00.000Z"
+    },
+    {
+      "guid": "27-hours",
+      "pubDate": "Sat, 05 Dec 2026 09:00:00 GMT",
+      "label": "1天前",
+      "tooltip": "2026年12月5日 17:00:00",
+      "datetime": "2026-12-05T09:00:00.000Z"
+    },
+    {
+      "guid": "days",
+      "pubDate": "Sun, 29 Nov 2026 12:00:01 GMT",
+      "label": "6天前",
+      "tooltip": "2026年11月29日 20:00:01",
+      "datetime": "2026-11-29T12:00:01.000Z"
+    },
+    {
+      "guid": "week",
+      "pubDate": "Sun, 29 Nov 2026 12:00:00 GMT",
+      "label": "11月29日 20:00",
+      "tooltip": "2026年11月29日 20:00:00",
+      "datetime": "2026-11-29T12:00:00.000Z"
+    },
+    {
+      "guid": "month",
+      "pubDate": "Fri, 06 Nov 2026 12:00:00 GMT",
+      "label": "11月6日 20:00",
+      "tooltip": "2026年11月6日 20:00:00",
+      "datetime": "2026-11-06T12:00:00.000Z"
+    },
+    {
+      "guid": "year",
+      "pubDate": "Sat, 06 Dec 2025 12:00:00 GMT",
+      "label": "2025年12月6日",
+      "tooltip": "2025年12月6日 20:00:00",
+      "datetime": "2025-12-06T12:00:00.000Z"
+    },
+    {
+      "guid": "year-boundary",
+      "pubDate": "Wed, 31 Dec 2025 18:05:00 GMT",
+      "label": "1月1日 02:05",
+      "tooltip": "2026年1月1日 02:05:00",
+      "datetime": "2025-12-31T18:05:00.000Z"
+    },
+    {
+      "guid": "previous-year",
+      "pubDate": "Wed, 31 Dec 2025 12:34:56 GMT",
+      "label": "2025年12月31日",
+      "tooltip": "2025年12月31日 20:34:56",
+      "datetime": "2025-12-31T12:34:56.000Z"
+    },
+    {
+      "guid": "future",
+      "pubDate": "Sun, 06 Dec 2026 13:00:00 GMT",
+      "label": "1小时后",
+      "tooltip": "2026年12月6日 21:00:00",
+      "datetime": "2026-12-06T13:00:00.000Z"
+    },
+    {
+      "guid": "future-seconds",
+      "pubDate": "Sun, 06 Dec 2026 12:00:20 GMT",
+      "label": "刚刚",
+      "tooltip": "2026年12月6日 20:00:20",
+      "datetime": "2026-12-06T12:00:20.000Z"
+    },
+    {
+      "guid": "future-minute",
+      "pubDate": "Sun, 06 Dec 2026 12:01:00 GMT",
+      "label": "1分钟后",
+      "tooltip": "2026年12月6日 20:01:00",
+      "datetime": "2026-12-06T12:01:00.000Z"
+    },
+    {
+      "guid": "future-day",
+      "pubDate": "Mon, 07 Dec 2026 15:00:00 GMT",
+      "label": "1天后",
+      "tooltip": "2026年12月7日 23:00:00",
+      "datetime": "2026-12-07T15:00:00.000Z"
+    },
+    {
+      "guid": "future-week",
+      "pubDate": "Sun, 13 Dec 2026 12:00:00 GMT",
+      "label": "12月13日 20:00",
+      "tooltip": "2026年12月13日 20:00:00",
+      "datetime": "2026-12-13T12:00:00.000Z"
+    },
+    {
+      "guid": "future-month",
+      "pubDate": "Tue, 05 Jan 2027 12:00:00 GMT",
+      "label": "2027年1月5日",
+      "tooltip": "2027年1月5日 20:00:00",
+      "datetime": "2027-01-05T12:00:00.000Z"
+    },
+    {
+      "guid": "future-year",
+      "pubDate": "Mon, 06 Dec 2027 12:00:00 GMT",
+      "label": "2027年12月6日",
+      "tooltip": "2027年12月6日 20:00:00",
+      "datetime": "2027-12-06T12:00:00.000Z"
+    },
+    {
+      "guid": "unknown",
+      "pubDate": null,
+      "label": "时间未知",
+      "tooltip": null,
+      "datetime": ""
+    }
+  ],
+  "runs": {
+    "local": [
+      {
+        "width": 390,
+        "color": "light",
+        "date_samples": 21,
+        "boundary_checks": 34,
+        "invalid_date": "passed",
+        "console_errors": [],
+        "pwa_cache_version": "20261207.2"
+      },
+      {
+        "width": 390,
+        "color": "dark",
+        "date_samples": 21,
+        "boundary_checks": 34,
+        "invalid_date": "passed",
+        "console_errors": [],
+        "pwa_cache_version": "20261207.2"
+      },
+      {
+        "width": 450,
+        "color": "light",
+        "date_samples": 21,
+        "boundary_checks": 34,
+        "invalid_date": "passed",
+        "console_errors": [],
+        "pwa_cache_version": "20261207.2"
+      },
+      {
+        "width": 450,
+        "color": "dark",
+        "date_samples": 21,
+        "boundary_checks": 34,
+        "invalid_date": "passed",
+        "console_errors": [],
+        "pwa_cache_version": "20261207.2"
+      },
+      {
+        "width": 1440,
+        "color": "light",
+        "date_samples": 21,
+        "boundary_checks": 34,
+        "invalid_date": "passed",
+        "console_errors": [],
+        "pwa_cache_version": "20261207.2"
+      },
+      {
+        "width": 1440,
+        "color": "dark",
+        "date_samples": 21,
+        "boundary_checks": 34,
+        "invalid_date": "passed",
+        "console_errors": [],
+        "pwa_cache_version": "20261207.2"
+      }
+    ],
+    "staging": [
+      {
+        "width": 390,
+        "color": "light",
+        "date_samples": 21,
+        "boundary_checks": 34,
+        "invalid_date": "passed",
+        "console_errors": [],
+        "pwa_cache_version": "20261207.2"
+      },
+      {
+        "width": 390,
+        "color": "dark",
+        "date_samples": 21,
+        "boundary_checks": 34,
+        "invalid_date": "passed",
+        "console_errors": [],
+        "pwa_cache_version": "20261207.2"
+      },
+      {
+        "width": 450,
+        "color": "light",
+        "date_samples": 21,
+        "boundary_checks": 34,
+        "invalid_date": "passed",
+        "console_errors": [],
+        "pwa_cache_version": "20261207.2"
+      },
+      {
+        "width": 450,
+        "color": "dark",
+        "date_samples": 21,
+        "boundary_checks": 34,
+        "invalid_date": "passed",
+        "console_errors": [],
+        "pwa_cache_version": "20261207.2"
+      },
+      {
+        "width": 1440,
+        "color": "light",
+        "date_samples": 21,
+        "boundary_checks": 34,
+        "invalid_date": "passed",
+        "console_errors": [],
+        "pwa_cache_version": "20261207.2"
+      },
+      {
+        "width": 1440,
+        "color": "dark",
+        "date_samples": 21,
+        "boundary_checks": 34,
+        "invalid_date": "passed",
+        "console_errors": [],
+        "pwa_cache_version": "20261207.2"
+      }
+    ]
+  },
+  "mismatched_units_mutation": "caught by assert_time_boundaries",
+  "chromium": "159.0.8154.6",
+  "time_boundaries": [
+    {
+      "age_ms": 0,
+      "label": "刚刚"
+    },
+    {
+      "age_ms": 1,
+      "label": "刚刚"
+    },
+    {
+      "age_ms": 1000,
+      "label": "刚刚"
+    },
+    {
+      "age_ms": 59999,
+      "label": "刚刚"
+    },
+    {
+      "age_ms": 60000,
+      "label": "1分钟前"
+    },
+    {
+      "age_ms": 60001,
+      "label": "1分钟前"
+    },
+    {
+      "age_ms": 119999,
+      "label": "1分钟前"
+    },
+    {
+      "age_ms": 120000,
+      "label": "2分钟前"
+    },
+    {
+      "age_ms": 3599999,
+      "label": "59分钟前"
+    },
+    {
+      "age_ms": 3600000,
+      "label": "1小时前"
+    },
+    {
+      "age_ms": 3600001,
+      "label": "1小时前"
+    },
+    {
+      "age_ms": 86399999,
+      "label": "23小时前"
+    },
+    {
+      "age_ms": 86400000,
+      "label": "1天前"
+    },
+    {
+      "age_ms": 86400001,
+      "label": "1天前"
+    },
+    {
+      "age_ms": 604799999,
+      "label": "6天前"
+    },
+    {
+      "age_ms": 604800000,
+      "label": "12月6日 20:00"
+    },
+    {
+      "age_ms": 604800001,
+      "label": "12月6日 20:00"
+    },
+    {
+      "age_ms": 0,
+      "label": "刚刚"
+    },
+    {
+      "age_ms": -1,
+      "label": "刚刚"
+    },
+    {
+      "age_ms": -1000,
+      "label": "刚刚"
+    },
+    {
+      "age_ms": -59999,
+      "label": "刚刚"
+    },
+    {
+      "age_ms": -60000,
+      "label": "1分钟后"
+    },
+    {
+      "age_ms": -60001,
+      "label": "1分钟后"
+    },
+    {
+      "age_ms": -119999,
+      "label": "1分钟后"
+    },
+    {
+      "age_ms": -120000,
+      "label": "2分钟后"
+    },
+    {
+      "age_ms": -3599999,
+      "label": "59分钟后"
+    },
+    {
+      "age_ms": -3600000,
+      "label": "1小时后"
+    },
+    {
+      "age_ms": -3600001,
+      "label": "1小时后"
+    },
+    {
+      "age_ms": -86399999,
+      "label": "23小时后"
+    },
+    {
+      "age_ms": -86400000,
+      "label": "1天后"
+    },
+    {
+      "age_ms": -86400001,
+      "label": "1天后"
+    },
+    {
+      "age_ms": -604799999,
+      "label": "6天后"
+    },
+    {
+      "age_ms": -604800000,
+      "label": "12月6日 20:00"
+    },
+    {
+      "age_ms": -604800001,
+      "label": "12月6日 20:00"
+    }
+  ],
+  "staging_isolation": {
+    "container": "staging-rss-pipeline-1",
+    "sha256": {
+      "reader.css": "97cce21341e40698c892c03897090d81b8681b50086f7b13f184b37d13c881e4",
+      "reader.js": "f49b5ea5716edb834b17a1f155b58d0b022151a2943229c6704607443b165ba8"
+    },
+    "isolated_config_and_database": true,
+    "secure_origin_via_local_forwarder": true
+  },
+  "pytest": {
+    "passed": 290,
+    "failed": 1,
+    "known_failure": "tests/test_pipeline.py::test_rss_output_carries_workflow_ttl"
+  },
+  "ruff": "passed"
+}

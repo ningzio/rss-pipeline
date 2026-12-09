@@ -1,4 +1,4 @@
-import { ChromeIntent, chromeOpacity, completionEase, createContinuityChrome } from "./reader-continuity.js?v=20261209.195";
+import { ChromeIntent, chromeOpacity, completionEase, createContinuityChrome } from "./reader-continuity.js?v=20261209.196";
 
 // The list header and legacy meta row share one scroll listener.
 export function createListMeta({ meta, scroller, header, isProtected }) {
