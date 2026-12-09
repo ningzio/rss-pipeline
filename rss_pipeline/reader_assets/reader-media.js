@@ -1,5 +1,17 @@
 import { createVideoPlayer } from "./reader-video.js?v=20261209.198";
 
+const IMAGE_REFERRER_POLICIES = new Map([
+  // Verified CDN behavior: no Referer returns 403; an origin Referer returns the image.
+  ["cdnfile.sspai.com", "strict-origin-when-cross-origin"],
+]);
+
+export function setReaderImageSource(image, src) {
+  // Choose before src starts a request, and reset when a shared viewer changes hosts.
+  // Other hosts (including mmbiz.qpic.cn) retain the reader's no-referrer behavior.
+  image.referrerPolicy = IMAGE_REFERRER_POLICIES.get(new URL(src, location.href).hostname) || "no-referrer";
+  image.src = src;
+}
+
 const node = (tag, cls, text = "") => {
   const element = document.createElement(tag);
   element.className = cls;
@@ -29,7 +41,7 @@ export function createMediaRenderer({ safeFragment, title, source, relativeTime,
     });
     if (!result.length && entry.thumbnail) {
       const image = document.createElement("img");
-      image.src = entry.thumbnail;
+      setReaderImageSource(image, entry.thumbnail);
       image.alt = title(entry);
       result.push({ image, src: image.src, preview: image.src, caption: image.alt });
     }
@@ -55,7 +67,7 @@ export function createMediaRenderer({ safeFragment, title, source, relativeTime,
     button.setAttribute("aria-label", title(entry) + (photo ? "，查看大图" : "，查看图文"));
     if (photo) {
       const image = node("img", "");
-      image.src = photo.preview;
+      setReaderImageSource(image, photo.preview);
       image.alt = photo.image.alt || title(entry);
       image.loading = "lazy";
       image.decoding = "async";
