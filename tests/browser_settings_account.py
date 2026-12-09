@@ -1,0 +1,74 @@
+"""Account tab OAuth saves on the isolated synthetic account fixture."""
+
+import argparse
+import json
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+
+def run(base, output):
+    output.mkdir(parents=True, exist_ok=True)
+    result = {"checks": [], "js_errors": [], "console_errors": []}
+    with sync_playwright() as driver:
+        browser = driver.chromium.launch()
+        for width in (1440, 390):
+            context = browser.new_context(ignore_https_errors=True, service_workers="block",
+                viewport={"width": width, "height": 1000 if width == 1440 else 844})
+            page = context.new_page()
+            page.on("pageerror", lambda error: result["js_errors"].append(str(error)))
+            page.on("console", lambda message: result["console_errors"].append(message.text)
+                    if message.type == "error" else None)
+            page.goto(base + "/reader/settings?tab=account")
+            expect(page.locator(".settings-account-panel")).to_contain_text("账户与登录")
+            expect(page.locator(".settings-account-panel")).to_contain_text("公开阅读可以继续")
+            page.locator(".settings-account-panel").get_by_role("button", name="登录", exact=True).click()
+            login = page.locator("dialog.account-dialog").last
+            expect(login.get_by_role("button", name="使用 Google 登录", exact=True)).to_be_visible()
+            expect(login.get_by_role("button", name="使用 GitHub 登录", exact=True)).to_have_count(0)
+            login.get_by_role("button", name="使用 Google 登录", exact=True).click()
+            page.get_by_role("link", name="受邀读者", exact=True).click()
+            expect(page).to_have_url(base + "/reader/settings?tab=account")
+            expect(page.locator(".settings-account-panel")).to_contain_text("林间")
+            google = page.locator(".settings-account-panel .ac-row", has_text="Google")
+            expect(google).to_contain_text("已绑定")
+            expect(google.get_by_role("button", name="解绑", exact=True)).to_be_disabled()
+
+            identities = page.request.get(base + "/reader/api/auth/identities").json()["identities"]
+            assert [item["provider"] for item in identities] == ["google"], identities
+            page.screenshot(path=str(output / f"account-{width}-identity.png"))
+            assert page.request.post(base + "/fixtures/another-session", headers={"Origin": base}).ok
+            page.locator(".settings-account-panel").get_by_role("button", name="管理活跃会话", exact=True).click()
+            expect(page).to_have_url(base + "/reader/settings?tab=account&section=sessions")
+            expect(page.locator(".settings-account-panel")).to_contain_text("当前设备")
+            sessions = page.request.get(base + "/reader/api/auth/sessions").json()["sessions"]
+            before = len(sessions)
+            before_rows = page.locator(".settings-account-panel .ac-row").count()
+            assert before >= 2 and sum(item["current"] for item in sessions) == 1, sessions
+            page.get_by_role("button", name="退出此设备", exact=True).first.click()
+            page.locator("dialog.ac-confirm").get_by_role("button", name="确认退出", exact=True).click()
+            expect(page.locator(".settings-account-panel .ac-row")).to_have_count(before_rows - 1)
+            sessions = page.request.get(base + "/reader/api/auth/sessions").json()["sessions"]
+            assert len(sessions) == before - 1 and sum(item["current"] for item in sessions) == 1, sessions
+            page.screenshot(path=str(output / f"account-{width}-sessions.png"))
+            page.reload()
+            expect(page.locator(".settings-account-panel")).to_contain_text("当前设备")
+            page.get_by_role("button", name="退出当前设备", exact=True).click()
+            page.locator("dialog.ac-confirm").get_by_role("button", name="确认退出", exact=True).click()
+            expect(page.locator(".settings-account-panel").get_by_role("button", name="登录", exact=True)).to_be_visible()
+            assert not page.request.get(base + "/reader/api/auth/session").json()["authenticated"]
+            result["checks"].append(f"{width}px: login, last-identity protection, identity read, session revoke/save roundtrip, sessions deep link/reload and current-session logout")
+            context.close()
+        browser.close()
+    (output / "results.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))
+    assert not result["js_errors"], result["js_errors"]
+    assert not result["console_errors"], result["console_errors"]
+    print(json.dumps(result, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base", required=True)
+    parser.add_argument("--artifacts", type=Path, required=True)
+    args = parser.parse_args()
+    run(args.base.rstrip("/"), args.artifacts)

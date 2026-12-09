@@ -1,4 +1,4 @@
-import { accountAvatar, openLogin, openAccountMenu, configureSettingsAccount, showAccount } from "./account.js?v=20261209.201";
+import { accountAvatar, openLogin, openAccountMenu, configureSettingsAccount, accountHasChanges, discardAccountDraft, refreshAccessVersion, renderSettingsAccount, showAccount } from "./account.js?v=20261209.201";
 import { refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261209.201";
 import { icon, element, button, input, select, field, modal } from "/admin/assets/visual.js?v=20261209.201";
 import { settingsIcon } from "./settings-icons.js?v=20261209.201";
@@ -78,10 +78,32 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     }
   }
 
-  configureSettingsAccount({ navigate: url => route(url), beforeExternal: () => {
-    if ((dirty || yamlDirty) && !window.confirm("此操作将离开设置。放弃未保存的更改后继续？")) return false;
-    dirty = yamlDirty = false; clearSecrets(); return true;
-  } });
+  function discardSharedDrafts() {
+    dirty = yamlDirty = false; clearSecrets();
+    if (lastSaved && editor) editor.load(clone(lastSaved));
+    if (savedYaml) yamlDraft = savedYaml;
+    updateControls();
+  }
+
+  function configureAccountHooks() { configureSettingsAccount({
+    navigate: url => route(url), changed: () => { updateControls(); root.dataset.accountDirty = String(accountHasChanges()); },
+    returnTo: "/reader/settings?tab=account", beforeExternal: () => {
+      if (!(dirty || yamlDirty || accountHasChanges())) return true;
+      if (!window.confirm("此操作将离开设置。放弃未保存的配置和白名单草稿后继续？")) return false;
+      discardSharedDrafts(); discardAccountDraft(); return true;
+    },
+    beforeWrite: () => {
+      if (dirty || yamlDirty) throw new Error("请先保存聚合或密钥配置，再保存白名单。当前草稿已保留。");
+      return true;
+    },
+    afterWrite: async revision => {
+      refreshAccessVersion(revision);
+      await loadConfiguration();
+      await refreshSubscriptions();
+    },
+    saved: message => showNotice(message),
+  }); }
+  configureAccountHooks();
 
   function showNotice(message, kind = "info", details = []) {
     if (!notice) return;
@@ -132,12 +154,17 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
   function changed() { dirty = true; if (notice) notice.hidden = true; updateControls(); }
   function updateControls() {
     if (!controls || !editor) return;
+    if (["account", "account/sessions", "access"].includes(path)) {
+      savebar.hidden = true;
+      controls.status.textContent = accountHasChanges() ? "白名单有未保存的更改" : "所有更改已保存";
+      return;
+    }
     const isYaml = path.endsWith("/advanced");
     const runs = path.endsWith("/runs");
     controls.save.disabled = busy || !(isYaml ? yamlDirty : dirty);
     controls.save.textContent = busy ? "正在保存…" : isYaml ? "保存高级配置" : path.startsWith("keys") ? "保存密钥配置" : "保存聚合";
     controls.validate.disabled = controls.reload.disabled = busy;
-    controls.status.textContent = dirty || yamlDirty ? "有未保存的更改" : "所有更改已保存";
+    controls.status.textContent = dirty || yamlDirty ? "有未保存的更改" : accountHasChanges() ? "白名单有未保存的更改" : "所有更改已保存";
     savebar.hidden = runs || !path || path === "subscriptions" || path === "keys" || path === "aggregations" && !dirty;
     editor.setBusy(busy);
   }
@@ -226,6 +253,10 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
 
   function returnReading(view) {
     if (typeof view === "string") returnView = view;
+    if (accountHasChanges()) {
+      if (!window.confirm("白名单草稿尚未保存。放弃白名单草稿并返回阅读？")) return;
+      discardAccountDraft();
+    }
     if (!dirty && !yamlDirty) { close(); return; }
     const dialog = modal("返回阅读");
     dialog.append(element("p", "", "有未保存的更改。请先保存，或放弃本次编辑。"));
@@ -286,7 +317,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     brand.innerHTML = '<img src="/reader/assets/icon.svg?v=20261209.201" width="28" height="28" alt=""><span>漫读</span>';
     const tools = element("div", "settings-topbar-tools");
     const refresh = button("", () => {
-      if ((dirty || yamlDirty) && !window.confirm("刷新会丢弃未保存的更改。继续？")) return;
+      if ((dirty || yamlDirty || accountHasChanges()) && !window.confirm("刷新会丢弃未保存的设置和账户草稿。继续？")) return;
       location.reload();
     }, { style: "quiet", glyph: "refresh" });
     refresh.setAttribute("aria-label", "刷新");
@@ -356,7 +387,11 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     editorShell.hidden = true;
     notice.hidden = true;
     if (["account", "account/sessions", "access"].includes(path)) {
-      stage.append(intro(state.tab === "access" ? "用户与访问" : "账户与登录", ""), button("打开现有账户管理", () => void showAccount(path === "access" ? "/reader/settings/access" : `/reader/${path}`)));
+      const host = element("div", "settings-account-host"); stage.append(host);
+      const accountPath = path === "access" ? "/reader/settings/access" : path.endsWith("sessions") ? "/reader/account/sessions" : "/reader/account";
+      void renderSettingsAccount(host, accountPath, { bootstrap: new URLSearchParams(location.search).get("bootstrap") || undefined }).then(() => {
+        if (state.section === "reading-info" && host.isConnected) host.querySelector("#reading-info")?.scrollIntoView({ block: "start" });
+      });
       savebar.hidden = true; return;
     }
     if (!path) {
@@ -521,33 +556,6 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
   }
 
 
-  function accountSummary() {
-    const summary = element("div", "settings-account-summary");
-    const identity = IdentityAdapter.current();
-    if (identity.status === "authenticated") {
-      const profile = element("div", "settings-session-profile");
-      const copy = element("div");
-      const state = element("small", "field-hint", "已登录" + (identity.session.admin_authenticated ? " · 管理员" : ""));
-      copy.append(element("strong", "", identity.session.user.display_name), state);
-      void request("/reader/api/auth/identities").then(({ data }) => {
-        if (!summary.isConnected) return;
-        const names = { google:"Google", github:"GitHub", linuxdo:"Linux.do" };
-        const providers = (data.identities || []).map(entry => names[entry.provider]).filter(Boolean);
-        state.textContent = "已登录" + (providers.length ? " · " + providers.join(" / ") : "") + (identity.session.admin_authenticated ? " · 管理员" : "");
-      }).catch(() => { /* The account page retains its own retry and error state. */ });
-      profile.append(accountAvatar(identity.session.user, "settings-session-avatar"), copy);
-      summary.append(profile, button("账户与登录方式", () => void showAccount("/reader/account"), { style: "quiet" }));
-    } else if (identity.session?.kind === "admin_emergency") {
-      const copy = element("div"); copy.append(element("strong", "", "令牌应急管理"), element("small", "field-hint", "管理员 · 当前浏览器会话"));
-      summary.append(copy, button("绑定管理员登录方式", () => void showAccount("/reader/account"), { style: "quiet" }));
-    } else {
-      const copy = element("div"); copy.append(element("strong", "", "尚未登录"), element("p", "field-hint", "公开阅读可继续。管理订阅与连接需要管理员权限。"));
-      summary.append(copy, button("登录", () => openLogin({ admin: true, returnTo: "/reader/settings" }), { style: "quiet" }));
-    }
-    if (authenticated) summary.append(button("退出登录", () => void logout(), { style:"quiet" }));
-    return summary;
-  }
-
   function renderPublic() {
     root.dataset.auth = "public"; updateNavigation();
     const stage = root.querySelector("#settings-stage");
@@ -555,7 +563,11 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     stage.querySelector(".settings-editor-shell").hidden = true; savebar.hidden = true;
     const main = element("div", "settings-public-directory"); stage.append(main);
     if (state.tab === "account") {
-      main.append(accountSummary(), button("打开现有账户管理", () => void showAccount(path.endsWith("sessions") ? "/reader/account/sessions" : "/reader/account")));
+      const host = element("div", "settings-account-host"); main.append(host);
+      const accountPath = path.endsWith("sessions") ? "/reader/account/sessions" : "/reader/account";
+      void renderSettingsAccount(host, accountPath, { bootstrap: new URLSearchParams(location.search).get("bootstrap") || undefined }).then(() => {
+        if (state.section === "reading-info" && host.isConnected) host.querySelector("#reading-info")?.scrollIntoView({ block: "start" });
+      });
     } else {
       main.append(intro(SETTINGS_TABS.find(([id]) => id === state.tab)[1], "需要管理员权限。"));
       const directory = element("div", "settings-directory");
@@ -565,7 +577,16 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     }
     requestAnimationFrame(() => { root.scrollTop = frames.get(settingsURL(state)) || 0; });
   }
-  window.addEventListener("reader:identitychange", () => { updateNavigation(); if (active && authenticated && !IdentityAdapter.current().session?.admin_authenticated) lock(true); });
+  window.addEventListener("reader:identitychange", () => {
+    updateNavigation();
+    if (!active) return;
+    window.dispatchEvent(new Event("reader:closemenus"));
+    if (!IdentityAdapter.current().session?.admin_authenticated) {
+      discardAccountDraft();
+      if (authenticated) lock(true);
+      else renderPublic();
+    }
+  });
   window.addEventListener("focus", () => {
     if (!active || authenticated) return;
     void refreshIdentity().then(identity => { if (identity.session?.admin_authenticated) void unlock(); }).catch(() => {});
@@ -609,7 +630,10 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
         const result = await request(`${AUTH}/login`, json("POST", { token: password.value }));
         password.value = ""; password.removeAttribute("aria-invalid");
         csrf = result.data.csrf_token || result.data.csrf || "";
-        await identityChanged(); await unlock();
+        await identityChanged();
+        state = settingsLocation(location.href, true); path = settingsPath(state);
+        onNavigate(settingsURL(state), { replace: true });
+        await unlock();
       } catch (failure) {
         password.value = ""; password.setAttribute("aria-invalid", "true");
         error.textContent = failure.status === 401 ? "令牌不正确，请重新输入。" : failure.status === 429 ? "尝试次数过多，请稍后重试。" : failure.message || "连接失败，请重试。"; error.hidden = false;
@@ -644,7 +668,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     if ((dirty || yamlDirty) && !window.confirm("放弃未保存的更改并退出登录？")) return;
     try { await request(`${AUTH}/logout`, { method: "POST" }); }
     catch (failure) { if (failure.status !== 401) { showNotice(failure.message, "error"); return; } }
-    clearSecrets(); dirty = yamlDirty = false; initialized = false; etag = yamlETag = null; lastSaved = null;
+    clearSecrets(); discardAccountDraft(); dirty = yamlDirty = false; initialized = false; etag = yamlETag = null; lastSaved = null;
     lock(false);
   }
 
@@ -661,7 +685,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
   const closeMenus = () => closeNav();
   document.addEventListener("pointerdown", outside, true);
   window.addEventListener("reader:closemenus", closeMenus);
-  const unload = (event) => { if (active && (dirty || yamlDirty)) { event.preventDefault(); event.returnValue = ""; } };
+  const unload = (event) => { if (active && (dirty || yamlDirty || accountHasChanges())) { event.preventDefault(); event.returnValue = ""; } };
   window.addEventListener("beforeunload", unload);
 
   buildShell();
@@ -669,13 +693,13 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
   void (async () => {
     root.querySelector("#settings-stage").append(element("p", "field-hint", "正在读取设置…"));
     try { const result = await request(`${AUTH}/session`); csrf = result.data.csrf_token || result.data.csrf || ""; await refreshIdentity(); state = settingsLocation(entryURL, result.data.admin_authenticated); path = settingsPath(state); onNavigate(settingsURL(state), { replace: true }); if (result.data.admin_authenticated) await unlock(); else if (!new URLSearchParams(location.search).has("emergency")) renderPublic(); else lock(false); }
-    catch (failure) { if (failure.status !== 401) renderWall(failure.message || "暂时无法连接认证服务，请重试。"); }
+    catch (failure) { renderWall(failure.status === 401 ? "" : failure.message || "暂时无法连接认证服务，请重试。"); }
   })();
 
   return {
     navigate(nextPath) {
       const reopening = !active; active = true; root.hidden = false; document.body.classList.add("settings-active");
-      configureSettingsAccount({ navigate: url => route(url) });
+      configureAccountHooks();
       if (!reopening) { route(nextPath, { external: false }); return; }
       state = settingsLocation(nextPath, IdentityAdapter.current().session?.admin_authenticated); path = settingsPath(state);
       renderWall();
@@ -685,7 +709,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
       })();
     },
     returnReading,
-    hasChanges() { return dirty || yamlDirty; },
+    hasChanges() { return dirty || yamlDirty || accountHasChanges(); },
     suspend() { active = false; clearTimeout(preparationTimer); clearTimeout(authTimer); clearSecrets(); root.hidden = true; document.body.classList.remove("settings-active"); },
     destroy() { active = false; clearTimeout(preparationTimer); clearTimeout(authTimer); clearSecrets(); window.removeEventListener("beforeunload", unload); document.removeEventListener("pointerdown", outside, true); window.removeEventListener("reader:closemenus", closeMenus); configureSettingsAccount(null); root.replaceChildren(); },
   };

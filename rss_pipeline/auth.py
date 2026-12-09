@@ -483,6 +483,11 @@ def safe_return(value):
     if not isinstance(value, str) or len(value) > 512:
         return "/reader"
     decoded = unquote(value)
+    if decoded in {
+        "/reader/settings?tab=account",
+        "/reader/settings?tab=account&section=sessions",
+    }:
+        return decoded
     if any(ord(ch) < 32 for ch in decoded) or "\\" in decoded or "?" in decoded or "#" in decoded:
         return "/reader"
     if decoded in {
@@ -658,8 +663,9 @@ async def oauth_callback(provider: str, request: Request):
         # No upstream response, profile or credential enters a browser URL or log.
         result = "login_failed"
     if result in {"success", "linked", "reauthenticated"}:
+        separator = "&" if "?" in target else "?"
         response = RedirectResponse(
-            target + "?auth_result=" + result, status_code=303, headers=NO_STORE
+            target + separator + "auth_result=" + result, status_code=303, headers=NO_STORE
         )
         if value:
             issue_login(response, value)

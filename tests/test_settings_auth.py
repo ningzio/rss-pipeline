@@ -13,6 +13,23 @@ TOKEN = "settings-test-token"
 ORIGIN = {"Origin": "https://testserver"}
 
 
+@pytest.mark.parametrize("target", [
+    "/reader/settings?tab=account",
+    "/reader/settings?tab=account&section=sessions",
+])
+def test_safe_return_allows_only_account_tab_deep_links(target):
+    assert auth.safe_return(target) == target
+
+
+@pytest.mark.parametrize("target", [
+    "/reader/settings?tab=ai",
+    "/reader/settings?tab=account&next=https://attacker.example",
+    "/reader/settings?tab=account#sessions",
+])
+def test_safe_return_rejects_other_settings_queries(target):
+    assert auth.safe_return(target) == "/reader"
+
+
 @pytest.fixture
 def auth_client(monkeypatch):
     monkeypatch.setenv("RSS_PIPELINE_ADMIN_TOKEN", TOKEN)

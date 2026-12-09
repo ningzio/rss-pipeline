@@ -1,4 +1,4 @@
-import { SETTINGS_TABS, settingsURL } from "./settings-routing.js?v=20261209.201";
+import { SETTINGS_TABS, settingsLocation, settingsURL } from "./settings-routing.js?v=20261209.201";
 import { settingsIcon } from "./settings-icons.js?v=20261209.201";
 import { authRequest, refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261209.201";
 const AUTH = "/reader/api/auth";
@@ -7,9 +7,12 @@ const KEY = "rss-reader:auth-position:v1";
 const element = (tag, text, cls) => { const node = document.createElement(tag); if (text) node.textContent = text; if (cls) node.className = cls; return node; };
 const button = (text, action, cls = "") => { const node = element("button", text, cls); node.type = "button"; node.onclick = action; return node; };
 const json = (method, data, headers) => ({ method, ...(data ? { body: JSON.stringify(data) } : {}), headers });
-let readerHooks = {}, page, pagePath = "", pageReturnPath = "/reader", previousFocus, pageBookmark, providers = [], accessDraft, accessETag, dirty = false;
+let readerHooks = {}, page, pagePath = "", pageReturnPath = "/reader", previousFocus, pageBookmark, providers = [], accessDraft, accessETag, accessEntry = "", dirty = false;
 let settingsHost = null;
 export function configureSettingsAccount(hooks) { settingsHost = hooks; }
+export function accountHasChanges() { return dirty || Boolean(accessEntry); }
+export function discardAccountDraft() { dirty = false; accessDraft = null; accessETag = null; accessEntry = ""; settingsHost?.changed?.(); }
+export function refreshAccessVersion(etag) { if (etag) accessETag = etag; }
 function navigateSettings(url) {
   if (settingsHost) return settingsHost.navigate(url);
   if (readerHooks.openSettings) return readerHooks.openSettings(url);
@@ -79,7 +82,8 @@ async function begin(provider, intent, returnTo, parent, control) {
   try {
     if (settingsHost?.beforeExternal && !await settingsHost.beforeExternal()) { control.disabled = false; return; }
     checkpoint();
-    const { data } = await authRequest(`/oauth/${provider}/start`, json("POST", { intent, return_to: returnTo }));
+    const destination = settingsHost?.returnTo || returnTo;
+    const { data } = await authRequest(`/oauth/${provider}/start`, json("POST", { intent, return_to: destination }));
     location.assign(data.authorization_url);
   } catch (error) {
     const box = parent.querySelector(".ac-error") || errorBox(parent); box.textContent = message(error); box.hidden = false;
@@ -184,7 +188,7 @@ export function openAccountMenu(event) {
   };
   if (identity.status !== "authenticated" && !identity.session?.admin_authenticated) {
     node.append(element("p", "公开阅读可以继续，登录后同步已读与收藏。", "ac-muted"), button("登录", () => {
-      close(); openLogin({ admin: location.pathname.startsWith("/reader/settings"), returnTo: location.pathname.startsWith("/reader/settings") ? "/reader/settings" : "/reader" });
+      close(); openLogin({ admin: location.pathname.startsWith("/reader/settings"), returnTo: location.pathname.startsWith("/reader/settings") ? "/reader/settings?tab=account" : "/reader" });
     }, "ac-primary"));
   } else {
     const profile = element("div", "", "ac-profile");
@@ -233,6 +237,7 @@ function navigateAccount(path) {
   void showAccount(path);
 }
 export function closeAccount() {
+  if (settingsHost) return;
   if (dirty && !window.confirm("放弃未保存的白名单草稿？")) return;
   dirty = false; accessDraft = null; page?.remove(); page = null;
   if (pageBookmark) { readerHooks.resume?.(pageBookmark); pageBookmark = null; }
@@ -251,6 +256,9 @@ function row(title, description, action) {
 function section(parent, title, copy) { const node = element("section", "", "ac-section"); node.append(element("h2", title)); if (copy) node.append(element("p", copy, "ac-muted")); parent.append(node); return node; }
 function heading(parent, title, copy) { const h = element("h1", title); h.tabIndex = -1; parent.append(h); if (copy) parent.append(element("p", copy, "ac-muted")); return h; }
 export async function showAccount(path = "/reader/account") {
+  if (settingsHost) {
+    return navigateSettings(settingsURL(settingsLocation(path, Boolean(IdentityAdapter.current().session?.admin_authenticated))));
+  }
   if (dirty && pagePath !== path && !window.confirm("放弃未保存的白名单草稿？")) return;
   if (!page) {
     previousFocus = document.activeElement;
@@ -290,6 +298,46 @@ export async function showAccount(path = "/reader/account") {
     main.querySelector("h1")?.focus();
   } catch (failure) { main.replaceChildren(error); error.textContent = message(failure); error.hidden = false; main.append(button("重新读取", () => void showAccount(path))); }
 }
+export async function renderSettingsAccount(main, path = "/reader/account", { bootstrap } = {}) {
+  pagePath = path;
+  main.classList.add("account-surface", "settings-account-panel");
+  const error = errorBox(main);
+  main.append(element("p", "正在读取账户…", "ac-muted"));
+  try {
+    const identity = IdentityAdapter.current();
+    main.replaceChildren(error);
+    if (path.endsWith("access")) {
+      if (!identity.session?.admin_authenticated) {
+        heading(main, "需要管理员权限", "此账号没有管理权限。公开阅读和个人账户不受影响。");
+        main.append(button("管理员登录", () => openLogin({ admin: true, returnTo: "/reader/settings?tab=access" })));
+        return;
+      }
+      await renderAccess(main);
+      return;
+    }
+    if (identity.session?.kind === "admin_emergency") {
+      heading(main, "应急管理", "你正使用管理员令牌。绑定登录方式后，可建立独立的管理员账户。");
+      if (bootstrap) main.append(button("确认授予此登录身份管理员权限", () => confirmAction(
+        "授予管理员权限？", "刚验证的第三方身份将获得本站全局管理权限。若它已有本站账户，会提升该账户；不会合并其他身份。", "确认绑定管理员", async () => {
+          await authRequest("/bootstrap/confirm", json("POST", { confirmation: bootstrap }));
+          await identityChanged(); await showAccount(path);
+        }), "ac-primary"));
+      else main.append(button("绑定管理员登录方式", () => openLogin({ intent: "bootstrap", returnTo: "/reader/account" }), "ac-primary"));
+      main.append(button("退出应急管理", () => confirmLogout(), "ac-quiet ac-danger"));
+      return;
+    }
+    if (identity.status !== "authenticated") {
+      heading(main, "账户与登录", "公开阅读可以继续，登录后同步已读与收藏。");
+      main.append(button("登录", () => openLogin({ returnTo: "/reader/settings?tab=account" }), "ac-primary"));
+      return;
+    }
+    if (path.endsWith("sessions")) await renderSessions(main);
+    else await renderIdentities(main, identity);
+  } catch (failure) {
+    main.replaceChildren(error); error.textContent = message(failure); error.hidden = false;
+    main.append(button("重新读取", () => void showAccount(path)));
+  }
+}
 async function renderIdentities(main, identity) {
   heading(main, "账户与登录方式", "管理登录方式。至少保留一种，以便下次登录。");
   const profile = element("div", "", "ac-profile");
@@ -302,7 +350,7 @@ async function renderIdentities(main, identity) {
     if (bound) {
       const unlink = button("解绑", () => confirmAction(`解绑 ${name}？`, `将撤销通过 ${name} 登录的本站会话。若包含当前设备，完成后需要用其他方式重新登录。`, "确认解绑", async () => {
         const result = await authRequest(`/identities/${id}`, { method: "DELETE" });
-        await identityChanged(); await showAccount(pagePath); if (result.data.signed_out) openLogin({ returnTo: "/reader/account" });
+        await identityChanged(); await showAccount(pagePath); if (result.data.signed_out) openLogin({ returnTo: settingsHost ? "/reader/settings?tab=account" : "/reader/account" });
       }), "ac-quiet ac-danger");
       unlink.disabled = rows.length <= 1;
       const node = row(name, `已绑定 · ${bound.provider_email || bound.provider_username || bound.display_name || "阅读账户"}`, unlink);
@@ -314,6 +362,7 @@ async function renderIdentities(main, identity) {
     }
   }
   const sessions = section(main, "活跃会话", "查看已登录设备，或让其他设备退出本站。"); sessions.append(button("管理活跃会话", () => navigateAccount("/reader/account/sessions")));
+  const local = section(main, "本机阅读", "本机已读仍可使用；明暗主题跟随系统设置。"); local.id = "reading-info";
   main.append(button("退出登录", () => confirmLogout(), "ac-quiet ac-danger"));
 }
 async function renderSessions(main) {
@@ -338,7 +387,7 @@ async function renderAccess(main) {
   for (const value of accessDraft) list.append(row(value, "仅用于首次准入", button("移除", () => confirmAction("从白名单草稿移除？", "保存后将停止此身份的首次准入。已经注册的用户仍可登录，若需撤销访问，请单独停用用户。", "移除条目", async () => { accessDraft = accessDraft.filter(item => item !== value); dirty = true; await showAccount(pagePath); }), "ac-quiet ac-danger")));
   if (!accessDraft.length) list.append(element("p", "暂无首次准入条目。已注册且启用的用户仍可登录。", "ac-muted"));
   const form = element("form"); const label = element("label", "添加邮箱或稳定标识"); label.htmlFor = "access-identity";
-  const entry = element("input"); entry.id = "access-identity"; entry.autocomplete = "off"; entry.placeholder = "google_email:reader@example.com"; entry.setAttribute("aria-describedby", "access-hint access-error");
+  const entry = element("input"); entry.value = accessEntry; entry.addEventListener("input", () => { accessEntry = entry.value; settingsHost?.changed?.(); }); entry.id = "access-identity"; entry.autocomplete = "off"; entry.placeholder = "google_email:reader@example.com"; entry.setAttribute("aria-describedby", "access-hint access-error");
   const add = button("添加到草稿", () => {}); add.type = "submit"; const line = element("div", "", "ac-allow-add"); line.append(entry, add);
   const hint = element("p", "支持 google_email:邮箱、google:sub、github:数字ID、linuxdo:稳定ID。只去两端空格，精确匹配；不支持用户名或通配符。", "ac-form-hint"); hint.id = "access-hint";
   const error = errorBox(form); error.id = "access-error"; form.append(label, line, hint, error); list.append(form);
@@ -347,16 +396,17 @@ async function renderAccess(main) {
     if (!/^(google_email:[^\s@:*]+@[^\s@:*]+\.[^\s@:*]+|google:[A-Za-z0-9_-]{1,255}|(?:github|linuxdo):[0-9]{1,64})$/.test(value) || accessDraft.includes(value)) {
       error.textContent = accessDraft.includes(value) ? "该条目已在草稿中。" : "格式有误，请填写精确的邮箱或稳定 ID。"; error.hidden = false; entry.setAttribute("aria-invalid", "true"); return;
     }
-    accessDraft.push(value); dirty = true; void showAccount(pagePath);
+    accessDraft.push(value); accessEntry = ""; dirty = true; settingsHost?.changed?.(); void showAccount(pagePath);
   };
   const actions = element("div", "", "ac-actions"); const save = button("保存白名单", () => void perform(main, async () => {
+    if (settingsHost?.beforeWrite && !await settingsHost.beforeWrite()) return;
     const controls = [...list.querySelectorAll("button,input")].map(control => [control, control.disabled]);
     controls.forEach(([control]) => { control.disabled = true; }); list.setAttribute("aria-busy", "true");
-    try { const response = await authRequest("/reader/api/settings/access", json("PUT", { allowlist: accessDraft }, { "If-Match": accessETag })); accessETag = response.etag; dirty = false; if (response.data.applied === false) throw new Error("配置已保存，热应用未完成，请重新读取并核对。"); await showAccount(pagePath); }
+    try { const response = await authRequest("/reader/api/settings/access", json("PUT", { allowlist: accessDraft }, { "If-Match": accessETag })); accessETag = response.etag; dirty = false; await settingsHost?.afterWrite?.(response.etag); settingsHost?.changed?.(); if (response.data.applied === false) throw new Error("配置已保存，热应用未完成，请重新读取并核对。"); await showAccount(pagePath); }
     catch (failure) { if (failure.status === 412) throw new Error("配置已被修改。你的草稿已保留，请重新读取后核对，再确认保存。"); throw failure; }
     finally { controls.forEach(([control, disabled]) => { control.disabled = disabled; }); list.removeAttribute("aria-busy"); save.disabled = !dirty; }
   }), "ac-primary"); save.disabled = !dirty;
-  actions.append(button("重新读取", () => { if (dirty && !window.confirm("放弃当前白名单草稿，重新读取？")) return; accessDraft = null; dirty = false; void showAccount(pagePath); }), save); list.append(actions);
+  actions.append(button("重新读取", () => { if ((dirty || accessEntry) && !window.confirm("放弃当前白名单草稿，重新读取？")) return; discardAccountDraft(); void showAccount(pagePath); }), save); list.append(actions);
   const users = section(main, "已注册用户", "停用会立即撤销该用户全部会话；不删除收藏或外部保存的内容。不能停用自己或最后一个管理员。");
   const currentId = IdentityAdapter.current().subject;
   for (const user of (await authRequest("/reader/api/settings/users")).data.users) {
@@ -369,7 +419,7 @@ async function renderAccess(main) {
 function updateChrome() {
   if (IdentityAdapter.current().status === "authenticated") document.getElementById("account-expired")?.remove();
   const identity = IdentityAdapter.current(), control = document.getElementById("reader-account");
-  if (control) { control.replaceChildren(); const logged = identity.status === "authenticated"; if (logged) control.append(accountAvatar(identity.session.user)); else control.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="6" r="3"/><path d="M3 18v-3a7 7 0 0 1 14 0v3"/></svg>'; control.append(element("span", logged ? "账户" : "登录")); control.setAttribute("aria-label", logged ? "账户菜单" : "登录"); control.setAttribute("aria-haspopup", "dialog"); control.setAttribute("aria-expanded", "false"); }
+  if (control) { control.replaceChildren(); const logged = identity.status === "authenticated" || identity.session?.admin_authenticated; if (logged) control.append(accountAvatar(identity.session.user)); else control.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="6" r="3"/><path d="M3 18v-3a7 7 0 0 1 14 0v3"/></svg>'; control.append(element("span", logged ? "账户" : "登录")); control.setAttribute("aria-label", logged ? "账户菜单" : "登录"); control.setAttribute("aria-haspopup", "dialog"); control.setAttribute("aria-expanded", "false"); }
   document.querySelectorAll(".source-login").forEach(node => { node.textContent = identity.status === "authenticated" ? "管理阅读账户" : "登录以同步已读"; });
 }
 window.addEventListener("reader:identitychange", () => { updateChrome(); if (page && IdentityAdapter.current().status !== "authenticated") { page.querySelectorAll("input").forEach(input => { input.value = ""; }); if (IdentityAdapter.current().session?.kind !== "admin_emergency") { accessDraft = null; dirty = false; void showAccount(pagePath); } } });
@@ -389,5 +439,12 @@ export async function initAccount() {
   if (location.pathname === "/reader/login" || location.pathname === "/reader/auth/result") {
     history.replaceState(history.state, "", "/reader"); openLogin({ result: result || "", returnTo: params.get("return_to") || "/reader" });
   } else if (location.pathname.startsWith("/reader/account") || location.pathname.endsWith("/settings/access")) await showAccount(location.pathname);
-  if (params.has("auth_result")) { history.replaceState(history.state, "", location.pathname); notifyChannel?.postMessage("check"); const note = element("p", params.get("auth_result") === "reauthenticated" ? "身份已验证。请再次确认刚才的操作。" : params.get("auth_result") === "linked" ? "登录方式已绑定。" : "已登录。", "account-surface ac-expired"); note.role = "status"; note.append(button("关闭", () => note.remove(), "ac-quiet")); document.body.append(note); }
+  if (params.has("auth_result")) {
+    const result = params.get("auth_result"), url = new URL(location.href);
+    url.searchParams.delete("auth_result");
+    history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+    notifyChannel?.postMessage("check");
+    const note = element("p", result === "reauthenticated" ? "身份已验证。请再次确认刚才的操作。" : result === "linked" ? "登录方式已绑定。" : "已登录。", "account-surface ac-expired");
+    note.role = "status"; note.append(button("关闭", () => note.remove(), "ac-quiet")); document.body.append(note);
+  }
 }

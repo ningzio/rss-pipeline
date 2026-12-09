@@ -100,3 +100,9 @@
 .ac-menu .ac-menu-footer button {justify-content:flex-start;border:0;padding:10px;font-size:13px}
 .ac-menu>.ac-muted {margin:6px 4px 16px}
 .ac-menu>.ac-primary {width:100%}
+
+#settings-root .settings-account-panel {max-width:860px;min-width:0;color:var(--ink);background:transparent}
+#settings-root .settings-account-panel .ac-section {border-color:var(--line)}
+#settings-root .settings-account-panel .ac-row {border-color:var(--line)}
+#settings-root .settings-account-panel .ac-error {border-color:var(--error);color:var(--error)}
+#settings-root .settings-account-panel .ac-avatar {background:var(--surface);border-color:var(--line)}
