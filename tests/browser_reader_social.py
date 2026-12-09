@@ -388,6 +388,70 @@ def settings_view_changes(page, base, out, prefix):
             "article_origin_restored": True}
 
 
+def reading_pointer_targets(page, base, out, prefix):
+    """Only visible reading tools may intercept clicks over a social post."""
+    destination = "https://example.org/social-reading-link"
+    body = (f'<p><a href="{destination}">' + "正文链接可以点击。" * 30 + "</a></p>") * 12
+    page.route("**/feeds/x-subscriptions.xml", lambda route: route.fulfill(
+        content_type="application/rss+xml",
+        body=feed_xml([item("pointer-targets", "[测试作者] 点击区域验证", body)]),
+    ))
+    page.goto(base + "/reader")
+    expect(page.locator("#refresh")).to_be_enabled()
+    if page.viewport_size["width"] < 768:
+        page.locator("#continuity-views").click()
+    nav = "#view-bottom" if page.viewport_size["width"] < 768 else "#view-rail"
+    page.locator(nav + ' [data-view="social"]').click()
+    row(page, "pointer-targets").locator(".social-byline").click()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    page.locator("[data-reader-pin]").click()
+    expect(page.locator("#back-to-top")).to_be_hidden()
+    slot = page.locator("#back-to-top").evaluate("e => e.getBoundingClientRect().toJSON()")
+    x, y = slot["x"] + slot["width"] / 2, slot["y"] + slot["height"] / 2
+    if page.viewport_size["width"] < 768:
+        # Align a real line of the published link with the reserved hidden slot.
+        offset = page.locator("#article-content a").evaluate_all("""(anchors, point) => {
+          const viewport = document.querySelector('#article-view').clientHeight;
+          for (const anchor of anchors) for (const r of anchor.getClientRects()) {
+            const offset = r.y + r.height / 2 - point.y;
+            if (r.left <= point.x && r.right > point.x && offset > 40 && offset < viewport) return offset;
+          }
+          throw Error('No link line under the reserved slot');
+        }""", {"x": x, "y": y})
+        page.locator("#article-view").evaluate("(e, offset) => e.scrollTop = offset", offset)
+        page.wait_for_timeout(100)
+    page.screenshot(path=str(out / f"reader-pointer-targets-{prefix}.png"))
+    hit = page.evaluate("""point => {
+      const at = document.elementFromPoint(point.x, point.y);
+      return {tool: Boolean(at?.closest('#reader-tools')), href: at?.closest('a')?.href};
+    }""", {"x": x, "y": y})
+    assert not hit["tool"], hit
+    if page.viewport_size["width"] < 768:
+        assert hit["href"] == destination, hit
+        with page.expect_popup() as popup:
+            page.mouse.click(x, y)
+        assert popup.value.url == destination
+        popup.value.close()
+    # The visible original control stays clickable and in its original position.
+    with page.expect_popup() as popup:
+        page.locator("#original-link").click()
+    assert popup.value.url == "https://x.com/fixture/status/pointer-targets"
+    popup.value.close()
+    page.locator("[data-reader-pin]").click()
+    page.locator("#article-view").focus()
+    page.mouse.move(page.viewport_size["width"] / 2, page.viewport_size["height"] / 2)
+    for _ in range(4):
+        page.mouse.wheel(0, 120)
+        page.wait_for_timeout(30)
+    expect(page.locator("#reader-tools")).to_have_attribute("aria-hidden", "true")
+    assert page.locator("#reader-tools").evaluate("""tools => [...tools.querySelectorAll('.reader-tool')].every(button => {
+      const r = button.getBoundingClientRect();
+      return !tools.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    })"""), "Hidden chrome must not intercept clicks"
+    return {"reserved_slot_passes_clicks": True, "body_link_click": page.viewport_size["width"] < 768,
+            "visible_original_link_works": True, "hidden_chrome_not_clickable": True}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", required=True)
@@ -420,6 +484,7 @@ def main():
                 print(f"Testing {width}-{theme}", flush=True)
                 result[f"{width}-{theme}"] = walk(page, context, args.base_url, out, width, theme)
                 result[f"{width}-{theme}"]["settings_view_changes"] = settings_view_changes(page, args.base_url, out, f"{width}-{theme}")
+                result[f"{width}-{theme}"]["reading_pointer_targets"] = reading_pointer_targets(page, args.base_url, out, f"{width}-{theme}")
                 context.close()
         browser.close()
     assert not errors, errors

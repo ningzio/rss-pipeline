@@ -162,6 +162,9 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 .continuity-reader .reader-tool { display:grid; place-items:center; width:48px; min-height:48px; height:48px; border:1px solid var(--line); border-radius:6px; background:var(--surface); color:var(--muted); }
 /* Reserve the top button's slot so availability never shifts the chrome. */
 .continuity-reader #back-to-top[hidden] { display:grid!important; visibility:hidden; }
+/* Social prose may sit beneath the reserved slot and the gaps between tools. */
+.continuity-reader.reading-social .reader-tools { pointer-events:none; }
+.continuity-reader.reading-social .reader-tools:not([inert]) > .reader-tool:not([hidden]) { pointer-events:auto; }
 .continuity-reader.loading .reader-tools { display:none; }
 .continuity-reader .reader-bar, .continuity-reader .reader-tools { will-change:transform,opacity; transition:none!important; }
 .continuity-reader .share-toast { bottom:32px; right:96px; border-radius:6px; background:var(--paper); font-size:13px; }
