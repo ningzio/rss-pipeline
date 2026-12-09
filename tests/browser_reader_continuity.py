@@ -215,11 +215,13 @@ def reader_entry_points(page, out, label):
     assert tools.evaluate("e => [...e.children].map(n => n.id)") == [
         "share-article", "original-link", "back-to-top",
     ]
-    for name in ("分享文章", "阅读原文", "回到顶部"):
+    expect(page.locator("#back-to-top")).to_be_hidden()
+    for name in ("分享文章", "阅读原文"):
         expect(tools.get_by_role("link" if name == "阅读原文" else "button", name=name)).to_be_visible()
     page.screenshot(path=str(out / f"{label}-reader-tools.png"))
     page.keyboard.press("Tab")
     page.locator("#article-view").evaluate("e => e.scrollTop = e.scrollHeight")
+    expect(page.locator("#back-to-top")).to_be_visible()
     expect(page.locator("#reader-layer")).not_to_contain_text("朗读当前正文")
     expect(page.locator("#reader-layer").get_by_role("button", name="听这篇文章")).to_have_count(0)
     page.screenshot(path=str(out / f"{label}-article-end.png"))
@@ -245,6 +247,8 @@ def behavior(page, base, out, label):
     states["entry_points"] = entry_points
     # Programmatic top, pinning, escape, keyboard and viewport baselines.
     page.keyboard.press("Tab")
+    page.locator("#article-view").evaluate("e => e.scrollTop=e.clientHeight+120")
+    expect(page.locator("#back-to-top")).to_be_visible()
     page.locator("#back-to-top").click()
     page.wait_for_function("() => document.querySelector('#article-view').scrollTop===0")
     assert chrome_state(page)["p"] == 0
@@ -589,6 +593,8 @@ def mobile_navigation_refresh(page):
     expect(login.get_by_role("button", name="关闭", exact=True)).to_be_focused()
     page.keyboard.press("Escape")
     expect(login).to_be_hidden()
+    # Native close dispatch is asynchronous: wait for removal and focus restoration.
+    expect(login).to_have_count(0)
     expect(page.locator("#view-bottom")).to_be_visible()
     page.keyboard.press("Tab")
     expect(page.locator("#view-bottom .bottom-link").first).to_be_focused()

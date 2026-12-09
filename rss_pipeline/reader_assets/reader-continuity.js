@@ -217,14 +217,15 @@ export function createContinuityChrome({ layer, scroller, tools, backToTop, isPr
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const mobile = matchMedia("(max-width:767px)");
   const model = new ChromeIntent(mobile.matches);
-  let max = 0, frame = 0, animation = 0, idle = 0, resizeTimer = 0, programTimer = 0;
+  let max = 0, viewport = 0, frame = 0, animation = 0, idle = 0, resizeTimer = 0, programTimer = 0;
   let pinned = false, keyboard = false, pinching = false, resizing = false, programmatic = false;
   let freshUntil = 0, lastWheel = 0, horizontalUntil = 0, hovering = false;
   let touchOrigin = null, horizontalTouch = false;
   let tooltip = null, tooltipTimer = 0, tooltipWarm = false;
   const active = () => layer.open && layer.classList.contains("continuity-reader");
+  // A short article has at most one viewport of scroll; keep its controls visible.
   const protectedNow = () => pinned || keyboard || pinching || resizing || document.hidden
-    || (window.visualViewport?.scale || 1) > 1.01 || hovering || isShort() || isProtected()
+    || (window.visualViewport?.scale || 1) > 1.01 || hovering || max <= viewport || isShort() || isProtected()
     || !!window.getSelection()?.toString()
     || regions.some(node => node.contains(document.activeElement));
 
@@ -255,9 +256,17 @@ export function createContinuityChrome({ layer, scroller, tools, backToTop, isPr
     paint(0);
   }
 
+  function syncTopButton() {
+    const hidden = scroller.scrollTop <= viewport;
+    if (backToTop.hidden === hidden) return;
+    if (hidden && document.activeElement === backToTop) scroller.focus({ preventScroll: true });
+    backToTop.hidden = hidden;
+  }
+
   function measure() {
-    backToTop.hidden = false;
-    max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    viewport = scroller.clientHeight;
+    max = Math.max(0, scroller.scrollHeight - viewport);
+    syncTopButton();
     model.mobile = mobile.matches;
     model.rebase(scroller.scrollTop, performance.now());
   }
@@ -284,6 +293,7 @@ export function createContinuityChrome({ layer, scroller, tools, backToTop, isPr
   function sample(now) {
     frame = 0;
     if (!active()) return;
+    syncTopButton();
     const raw = scroller.scrollTop, delta = Math.abs(raw - model.lastY);
     if (programmatic || resizing || now < horizontalUntil) { model.rebase(raw, now); return; }
     if (delta < 0.6 && raw >= 0 && raw <= max && raw > 24 && max - raw > 2) {
