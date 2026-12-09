@@ -30,7 +30,10 @@ class ReadState {
     this.channel?.addEventListener("message", () => void this.reload().then(() => this.schedule()));
     window.addEventListener("storage", event => {
       if (event.key === PREFERENCES || event.key === null) { mode = readMode(); this.emit(); }
-      if (event.key === null || event.key?.startsWith(LEGACY_PREFIX)) void this.configure(this.entries, this.feeds);
+      if (event.key === null || event.key?.startsWith(LEGACY_PREFIX)) {
+        if (event.key?.startsWith(LEGACY_PREFIX)) this.legacyUpdated = true;
+        void this.configure(this.entries, this.feeds);
+      }
       if (event.key === "rss-reader:read:wake") void this.reload().then(() => this.schedule());
     });
     window.addEventListener("reader:identitychange", () => void this.ready.then(() => this.identify()));
@@ -253,6 +256,7 @@ class ReadState {
     return { mode, persistent: this.persistent, count: this.reads?.size || 0, pending: operations.filter(row => row.status !== "failed").length,
       failed: operations.filter(row => row.status === "failed").length, failures: operations.filter(row => row.status === "failed").map(row => row.code),
       guests: this.guests.length, unresolved: this.data.legacy.filter(row => !row.resolved).length,
+      legacyUpdated: !!this.legacyUpdated,
       lastSuccess: this.meta.lastSuccess, error: this.error, busy: this.running, mergeRequired: !!this.pendingSubject,
       identity: this.subject || this.pendingSubject ? IdentityAdapter.current().status : "anonymous", offline: navigator.onLine === false,
       expired: !!this.subject && IdentityAdapter.current().status !== "authenticated" };
@@ -451,7 +455,7 @@ class ReadState {
         await this.changed();
         await this.pull(subject, epoch);
       }
-      this.error = "";
+      if (epoch === this.epoch) this.error = "";
       await this.tx(async stores => {
         const meta = await req(stores.sync_meta.get(namespace)) || { id: namespace };
         stores.sync_meta.put({ ...meta, attempt: 0, retryAt: 0, retryFloor: 0 });
@@ -482,7 +486,10 @@ class ReadState {
   }
   async retry() {
     await this.tx(async stores => {
-      for (const op of await req(stores.outbox.getAll())) if (op.namespace === this.namespace && op.code !== "op_id_payload_mismatch") stores.outbox.put({ ...op, status: "pending", next_retry: 0 });
+      for (const op of await req(stores.outbox.getAll())) if (op.namespace === this.namespace && op.code !== "op_id_payload_mismatch") stores.outbox.put({ ...op,
+        // A rejected receipt is final; an explicit retry after fixing access is
+        // a new operation. Unacknowledged network retries keep the original ID.
+        op_id: op.status === "failed" ? uuid() : op.op_id, status: "pending", next_retry: 0 });
     });
     await this.changed();
     if (this.pendingSubject) await this.identify();
