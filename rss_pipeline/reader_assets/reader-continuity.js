@@ -211,10 +211,9 @@ export function completionEase(x) {
 }
 
 export function createContinuityChrome({ layer, scroller, tools, backToTop, isProtected, isShort }) {
-  const bar = layer.querySelector("#reader-bar"), bottom = layer.querySelector("#reader-bottom");
-  const regions = [bar, bottom, tools];
+  const bar = layer.querySelector("#reader-bar");
+  const regions = [bar, tools];
   const pins = layer.querySelectorAll("[data-reader-pin]");
-  const toggle = layer.querySelector("#reader-tools-toggle");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const mobile = matchMedia("(max-width:767px)");
   const model = new ChromeIntent(mobile.matches);
@@ -226,7 +225,7 @@ export function createContinuityChrome({ layer, scroller, tools, backToTop, isPr
   const active = () => layer.open && layer.classList.contains("continuity-reader");
   const protectedNow = () => pinned || keyboard || pinching || resizing || document.hidden
     || (window.visualViewport?.scale || 1) > 1.01 || hovering || isShort() || isProtected()
-    || tools.classList.contains("tools-open") || !!window.getSelection()?.toString()
+    || !!window.getSelection()?.toString()
     || regions.some(node => node.contains(document.activeElement));
 
   function dismissTooltip() {
@@ -241,7 +240,7 @@ export function createContinuityChrome({ layer, scroller, tools, backToTop, isPr
     model.p = Math.max(0, Math.min(1, p));
     const alpha = chromeOpacity(model.p), inert = model.p > 0;
     for (const node of regions) {
-      const shift = reduced.matches ? 0 : node === bar ? -100 * model.p : node === bottom ? 100 * model.p : 16 * model.p;
+      const shift = reduced.matches ? 0 : node === bar ? -100 * model.p : 16 * model.p;
       node.style.transform = `translate3d(0,${shift}${node === tools ? "px" : "%"},0)`;
       node.style.opacity = String(alpha);
       node.inert = inert;
@@ -358,7 +357,7 @@ export function createContinuityChrome({ layer, scroller, tools, backToTop, isPr
   scroller.addEventListener("scrollend", () => { if (programmatic) finishProgrammatic(); }, { passive: true });
   backToTop.addEventListener("click", () => {
     if (!active()) return;
-    closeTools(false); scroller.focus({ preventScroll: true }); ignoreScroll();
+    scroller.focus({ preventScroll: true }); ignoreScroll();
     scroller.scrollTo({ top: 0, behavior: reduced.matches ? "instant" : "smooth" });
   });
   scroller.addEventListener("click", event => {
@@ -374,27 +373,12 @@ export function createContinuityChrome({ layer, scroller, tools, backToTop, isPr
     }
     show();
   }
-  function closeTools(focus = true) {
-    if (!tools.classList.contains("tools-open")) return false;
-    tools.classList.remove("tools-open"); toggle.setAttribute("aria-expanded", "false");
-    if (focus) toggle.focus({ preventScroll: true });
-    show(); return true;
-  }
   function escape() {
     if (!active()) return false;
-    if (closeTools()) return true;
     if (pinned) { setPinned(false); return true; }
     return false;
   }
   pins.forEach(pin => pin.addEventListener("click", () => setPinned(!pinned)));
-  toggle.addEventListener("click", () => {
-    if (closeTools()) return;
-    show(); tools.classList.add("tools-open"); toggle.setAttribute("aria-expanded", "true");
-    tools.querySelector("button:not(:disabled), a[href]")?.focus({ preventScroll: true });
-  });
-  document.addEventListener("pointerdown", event => {
-    if (active() && !tools.contains(event.target) && !toggle.contains(event.target)) closeTools(false);
-  }, { passive: true });
   document.addEventListener("keydown", event => {
     if (!active()) return;
     if (["Tab", "ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "].includes(event.key)) {
@@ -449,7 +433,7 @@ export function createContinuityChrome({ layer, scroller, tools, backToTop, isPr
       touchOrigin = null; horizontalTouch = false; horizontalUntil = 0;
       model.boundary = false; model.releaseBoundary = false; model.activeDir = 0;
       model.inward = 0; lastWheel = 0; freshUntil = 0;
-      setPinned(false); closeTools(false); measure();
+      setPinned(false); measure();
     },
     stop() {
       cancelAnimationFrame(frame); frame = 0; stopAnimation();
