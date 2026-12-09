@@ -1,4 +1,4 @@
-import { createVideoPlayer } from "./reader-video.js?v=20261209.176";
+import { createVideoPlayer } from "./reader-video.js?v=20261209.195";
 
 const node = (tag, cls, text = "") => {
   const element = document.createElement(tag);

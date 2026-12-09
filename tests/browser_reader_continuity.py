@@ -20,7 +20,7 @@ from xml.sax.saxutils import escape
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "20261209.176"
+VERSION = "20261209.195"
 
 
 def chrome_state(page):
@@ -196,7 +196,7 @@ def capture_motion(page, out, label):
       return {mutations:window.__chromeMutations,shifts:window.__chromeShifts};
     }""")
     for mutation in evidence["mutations"]:
-        assert mutation["id"] in ("reader-bar", "reader-bottom", "reader-tools"), mutation
+        assert mutation["id"] in ("reader-bar", "reader-tools"), mutation
         names = re.findall(r"(?:^|;)\s*([\w-]+):", mutation["style"])
         assert set(names) <= {"transform", "opacity"}, mutation
     assert sum(evidence["shifts"]) == 0, evidence["shifts"]
@@ -208,41 +208,23 @@ def capture_motion(page, out, label):
 
 
 def reader_entry_points(page, out, label):
-    """Only share/original/top remain; the prose leads straight to adjacent links."""
+    """The same corner tools are directly available on desktop and phone."""
     expect(page.locator("#listen-article, #reader-ai-slot, #article-audio-state")).to_have_count(0)
+    expect(page.locator("#reader-bottom, #reader-tools-toggle, #article-tail, [data-adjacent]")).to_have_count(0)
     tools = page.locator("#reader-tools")
     assert tools.evaluate("e => [...e.children].map(n => n.id)") == [
         "share-article", "original-link", "back-to-top",
     ]
-    mobile = page.viewport_size["width"] < 768
-    if mobile:
-        page.locator("#reader-tools-toggle").click()
-    for name in ("分享文章", "阅读原文", "回到顶部"):
+    expect(page.locator("#back-to-top")).to_be_hidden()
+    for name in ("分享文章", "阅读原文"):
         expect(tools.get_by_role("link" if name == "阅读原文" else "button", name=name)).to_be_visible()
     page.screenshot(path=str(out / f"{label}-reader-tools.png"))
-    if mobile:
-        page.locator("#reader-tools-toggle").click()
-    # Keyboard navigation reveals chrome without replacing the real scroll controller.
     page.keyboard.press("Tab")
     page.locator("#article-view").evaluate("e => e.scrollTop = e.scrollHeight")
-    tail = page.locator("#article-tail")
-    expect(tail).to_be_in_viewport()
-    expect(tail.get_by_role("link", name="下一篇")).to_be_visible()
-    gap = tail.evaluate("""e => {
-      const body = document.querySelector('#article-content');
-      const siblings = [];
-      for (let n = body.nextElementSibling; n && n !== e; n = n.nextElementSibling)
-        if (getComputedStyle(n).display !== 'none') siblings.push(n.id);
-      return {siblings, pixels:e.getBoundingClientRect().top-body.getBoundingClientRect().bottom,
-        margin:parseFloat(getComputedStyle(e).marginTop)};
-    }""")
-    assert gap["siblings"] == [], gap
-    assert abs(gap["pixels"] - gap["margin"]) < 1, gap
+    expect(page.locator("#back-to-top")).to_be_visible()
     expect(page.locator("#reader-layer")).not_to_contain_text("朗读当前正文")
     expect(page.locator("#reader-layer").get_by_role("button", name="听这篇文章")).to_have_count(0)
-    page.screenshot(path=str(out / f"{label}-article-tail.png"))
-    if mobile:
-        page.locator("#reader-tools-toggle").click()
+    page.screenshot(path=str(out / f"{label}-article-end.png"))
     # Share and original retain their existing destinations and behavior.
     title = page.locator("#article-title").text_content()
     original = page.locator("#original-link").get_attribute("href")
@@ -252,11 +234,9 @@ def reader_entry_points(page, out, label):
     assert page.evaluate("window.sharedArticle") == {"title": title, "url": original}
     assert page.locator("#original-link").get_attribute("target") == "_blank"
     assert "noopener" in page.locator("#original-link").get_attribute("rel")
-    if mobile:
-        page.locator("#reader-tools-toggle").click()
     page.locator("#article-view").evaluate("e => {e.focus({preventScroll:true});e.scrollTop=0}")
     page.wait_for_timeout(250)
-    return {"removed_listen_ai_and_narration_row": True, "tail_gap": gap, "share_payload": True}
+    return {"removed_listen_ai_narration_dock_and_adjacent": True, "share_payload": True}
 
 
 def behavior(page, base, out, label):
@@ -267,12 +247,12 @@ def behavior(page, base, out, label):
     states["entry_points"] = entry_points
     # Programmatic top, pinning, escape, keyboard and viewport baselines.
     page.keyboard.press("Tab")
-    if width < 768:
-        page.locator("#reader-tools-toggle").click()
+    page.locator("#article-view").evaluate("e => e.scrollTop=e.clientHeight+120")
+    expect(page.locator("#back-to-top")).to_be_visible()
     page.locator("#back-to-top").click()
     page.wait_for_function("() => document.querySelector('#article-view').scrollTop===0")
     assert chrome_state(page)["p"] == 0
-    pin = page.locator("#reader-bottom [data-reader-pin]" if width < 768 else ".reader-pin")
+    pin = page.locator(".reader-pin")
     pin.click()
     expect(pin).to_have_attribute("aria-pressed", "true")
     page.locator("#article-view").evaluate("e => e.focus({preventScroll:true})")
@@ -297,11 +277,10 @@ def behavior(page, base, out, label):
     assert chrome_state(page)["p"] == 0
     page.set_viewport_size(old)
     page.wait_for_timeout(250)
-    # Tail links stay in content when chrome is hidden and open canonical REST routes.
+    # Removed adjacent controls stay absent while the article owns the scroll.
     wheel(page, 150)
     page.wait_for_function("() => document.querySelector('#reader-bar').getAttribute('aria-hidden')==='true'")
-    assert page.locator("#article-tail").evaluate("e => !e.inert && !e.closest('[inert]')")
-    assert page.locator('#article-tail a[data-adjacent="1"]').get_attribute("href").startswith("/reader/feeds/")
+    expect(page.locator("#article-tail, [data-adjacent]")).to_have_count(0)
     page.keyboard.press("Tab")
     page.locator("#back-to-list").click()
     expect(page.locator("#reader-layer")).to_be_hidden()
@@ -365,15 +344,27 @@ def history_and_edges(page, base):
     page.keyboard.press("Tab")
     page.locator("#article-view").evaluate("e => e.scrollTop=300")
     page.wait_for_function("() => history.state.readTop===300")
-    next_button = page.locator('#reader-bottom [data-adjacent="1"]' if page.viewport_size["width"] < 768 else '#reader-bar [data-adjacent="1"]')
-    next_button.click()
+    mobile = page.viewport_size["width"] < 768
+    if mobile:
+        page.locator("#back-to-list").click()
+        expect(page.locator("#reader-layer")).to_be_hidden()
+        page.go_forward()
+        expect(page).to_have_url(first_url)
+        expect(page.locator("#article-view")).to_have_js_property("scrollTop", 300)
+        page.locator("#back-to-list").click()
+        page.locator(".entry").nth(6).click()
+    else:
+        page.keyboard.press("j")
     second_url = page.url
     assert first_url != second_url
     page.locator("#article-view").evaluate("e => e.scrollTop=450")
     page.wait_for_function("() => history.state.readTop===450")
     page.go_back()
-    expect(page).to_have_url(first_url)
-    expect(page.locator("#article-view")).to_have_js_property("scrollTop", 300)
+    if mobile:
+        expect(page.locator("#reader-layer")).to_be_hidden()
+    else:
+        expect(page).to_have_url(first_url)
+        expect(page.locator("#article-view")).to_have_js_property("scrollTop", 300)
     page.go_forward()
     expect(page).to_have_url(second_url)
     expect(page.locator("#article-view")).to_have_js_property("scrollTop", 450)
@@ -395,10 +386,14 @@ def history_and_edges(page, base):
     expect(page.locator("#reader-layer")).to_be_hidden()
     # A pinned tool preference belongs only to its article.
     page.locator(".entry").nth(5).click()
-    pin = page.locator("#reader-bottom [data-reader-pin]" if page.viewport_size["width"] < 768 else ".reader-pin")
+    pin = page.locator(".reader-pin")
     pin.click()
     expect(pin).to_have_attribute("aria-pressed", "true")
-    page.locator('#article-tail a[data-adjacent="1"]').click()
+    if mobile:
+        page.locator("#back-to-list").click()
+        page.locator(".entry").nth(6).click()
+    else:
+        page.keyboard.press("j")
     expect(pin).to_have_attribute("aria-pressed", "false")
     return {"rest_routes": [first_url, second_url], "history_reload_positions": [300, 450],
             "read_state": True, "title_only": True, "pin_resets_per_article": True}
@@ -598,6 +593,8 @@ def mobile_navigation_refresh(page):
     expect(login.get_by_role("button", name="关闭", exact=True)).to_be_focused()
     page.keyboard.press("Escape")
     expect(login).to_be_hidden()
+    # Native close dispatch is asynchronous: wait for removal and focus restoration.
+    expect(login).to_have_count(0)
     expect(page.locator("#view-bottom")).to_be_visible()
     page.keyboard.press("Tab")
     expect(page.locator("#view-bottom .bottom-link").first).to_be_focused()

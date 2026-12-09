@@ -1,4 +1,4 @@
-import { ChromeIntent, chromeOpacity, completionEase, createContinuityChrome } from "./reader-continuity.js?v=20261209.176";
+import { ChromeIntent, chromeOpacity, completionEase, createContinuityChrome } from "./reader-continuity.js?v=20261209.195";
 
 // The list header and legacy meta row share one scroll listener.
 export function createListMeta({ meta, scroller, header, isProtected }) {
@@ -375,7 +375,7 @@ export function createReaderChrome(options) {
     reset() {
       legacy.stop(); continuity.stop();
       if (!options.layer.classList.contains("continuity-reader")) {
-        for (const node of options.layer.querySelectorAll("#reader-bar, #reader-bottom, #reader-tools")) {
+        for (const node of options.layer.querySelectorAll("#reader-bar, #reader-tools")) {
           node.style.removeProperty("transform"); node.style.removeProperty("opacity");
           node.inert = false; node.removeAttribute("aria-hidden");
         }

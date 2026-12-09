@@ -1,11 +1,11 @@
-import { configureAccount, initAccount, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261209.176";
-import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261209.176";
-import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261209.176";
-import { createSocialRenderer } from "./reader-social.js?v=20261209.176";
-import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261209.176";
-import { createAudioController } from "./reader-audio.js?v=20261209.176";
-import { createMediaRenderer } from "./reader-media.js?v=20261209.176";
-import { createImageChrome } from "./reader-continuity.js?v=20261209.176";
+import { configureAccount, initAccount, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261209.195";
+import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261209.195";
+import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261209.195";
+import { createSocialRenderer } from "./reader-social.js?v=20261209.195";
+import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261209.195";
+import { createAudioController } from "./reader-audio.js?v=20261209.195";
+import { createMediaRenderer } from "./reader-media.js?v=20261209.195";
+import { createImageChrome } from "./reader-continuity.js?v=20261209.195";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
@@ -134,9 +134,9 @@ async function openSettings(path = "/reader/settings", fromHistory = false) {
     if (!settingsUI) {
       const style = document.createElement("link");
       style.rel = "stylesheet";
-      style.href = "/reader/assets/settings.css?v=20261209.176";
+      style.href = "/reader/assets/settings.css?v=20261209.195";
       document.head.append(style);
-      const { mountSettings } = await import("./settings.js?v=20261209.176");
+      const { mountSettings } = await import("./settings.js?v=20261209.195");
       settingsUI = await mountSettings($("settings-root"), {
         onReturn: (view) => {
           if (view && settingsBookmark) {
@@ -1405,14 +1405,9 @@ function showArticle(entry) {
   const restoreTop = changed ? Number(history.state?.readTop) || 0 : $("article-view").scrollTop;
   state.activeArticle = entry;
   $("reader-layer").classList.add("continuity-reader");
-  if (changed) {
-    $("reader-tools").classList.remove("tools-open");
-    $("reader-tools-toggle").setAttribute("aria-expanded", "false");
-  }
   lockShell();
   syncReaderPresentation();
   $("article-origin").hidden = false;
-  $("article-tail").hidden = false;
   $("article-origin").replaceChildren(sourceMonogram(sourceLabel(entry), entry.sourceImageURL), sourceLabel(entry));
   $("reader-context").textContent = (VIEWS.find(view => view.id === state.activeView)?.title || "文章") + " / " + (sourcesForView().find(source => source.id === state.activeSource)?.title || sourceLabel(entry));
   markRead(entry);
@@ -1467,7 +1462,6 @@ function showArticle(entry) {
   $("reader-layer").classList.remove("loading");
   document.title = $("article-title").textContent + " · 漫读";
   updateReadState();
-  updateAdjacentLinks();
   chrome.ignoreScroll();
   $("article-view").scrollTop = restoreTop;
   audio.updateControls();
@@ -1486,19 +1480,6 @@ function switchArticle(offset, keyboard = false) {
   const entries = navigationEntries();
   const index = entries.findIndex((entry) => entry.key === state.activeArticle?.key);
   if (index >= 0 && entries[index + offset]) openEntry(entries[index + offset], keyboard);
-}
-
-function updateAdjacentLinks() {
-  const entries = navigationEntries();
-  const index = entries.findIndex(entry => entry.key === state.activeArticle?.key);
-  for (const control of $("reader-layer").querySelectorAll("[data-adjacent]")) {
-    const entry = entries[index + Number(control.dataset.adjacent)];
-    if (control.tagName === "A") {
-      control.hidden = !entry;
-      if (entry) control.href = entryPath(entry);
-      else control.removeAttribute("href");
-    } else control.disabled = !entry;
-  }
 }
 
 function restoreList(snapshot) {
@@ -1644,8 +1625,6 @@ function unavailableEntry(malformed) {
     $("reading-meta").hidden = true;
     $("article-body-empty").hidden = true;
     $("article-origin").hidden = true;
-    $("article-tail").hidden = true;
-    for (const control of $("reader-layer").querySelectorAll("button[data-adjacent]")) control.disabled = true;
     $("article-content").replaceChildren();
     chrome.reset();
     $("article-title").focus({ preventScroll: true });
@@ -1905,11 +1884,6 @@ document.addEventListener("keydown", event => {
     if (destination !== null) { event.preventDefault(); buttons[destination].focus(); }
   }
 });
-$("reader-layer").addEventListener("click", event => {
-  const adjacent = event.target.closest("[data-adjacent]");
-  if (!adjacent || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  event.preventDefault(); switchArticle(Number(adjacent.dataset.adjacent));
-});
 $("feed-filters").addEventListener("click", (event) => {
   const button = event.target.closest("[data-source]");
   if (!button) return;
@@ -2115,7 +2089,7 @@ new ResizeObserver(() => {
 }).observe($("read-undo-toast"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261209.176", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261209.195", { scope: "/reader" }).catch(() => {}));
 }
 
 initializeShell();
