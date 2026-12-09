@@ -101,7 +101,7 @@ const chrome = createReaderChrome({
   isShort: () => !$("article-body-empty").hidden,
 });
 const listMeta = createListMeta({
-  meta: $("list-meta"), scroller: $("timeline-scroll"),
+  meta: $("list-meta"), scroller: $("timeline-scroll"), header: document.querySelector(".list-header"),
   isProtected: () => Boolean(pendingReadUndo) || state.filtersOpen,
 });
 let shareBusy = false;
@@ -1513,6 +1513,7 @@ function restoreList(snapshot) {
     renderTimeline();
   }
   $("timeline-scroll").scrollTop = Number(snapshot.listTop) || 0;
+  listMeta.reset();
   $("feed-filters").scrollTop = Number(snapshot.sourceTop) || 0;
   window.scrollTo(0, Number(snapshot.windowY) || 0);
 }

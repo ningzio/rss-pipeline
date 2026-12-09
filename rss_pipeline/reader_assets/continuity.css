@@ -187,6 +187,7 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
   .continuity .rail-account { font-size:13px; padding:8px; margin-left:0; }
   .continuity .continuity-refresh { display:inline-flex; margin-left:auto; }
   .continuity .list-scroll { padding:32px 20px 88px; }
+  .continuity .list-header { position:sticky; top:-32px; z-index:12; margin-inline:-20px; padding-inline:20px; background:var(--page); will-change:transform,opacity; }
   .continuity .list-heading { margin-bottom:0; gap:4px; }
   .continuity #timeline-heading { font-size:28px; }
   .continuity #continuity-views { display:flex; color:var(--ink); }
@@ -252,6 +253,7 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 @media(max-width:359px) {
   .continuity .rail { padding-inline:16px; }
   .continuity .list-scroll { padding-inline:16px; }
+  .continuity .list-header { margin-inline:-16px; padding-inline:16px; }
   .continuity .source-picker { max-width:32%; }
   .continuity .header-bottom { gap:0; }
   .continuity .source-picker { padding-right:4px; }
@@ -262,6 +264,7 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
   .continuity-reader .reader-bottom .text-button { padding-inline:8px; }
 }
 @media(prefers-reduced-motion:reduce) {
+  .continuity .list-header { transform:none!important; opacity:1!important; will-change:auto; }
   .continuity-reader .reader-bar, .continuity-reader .reader-tools, .continuity-reader .reader-bottom { will-change:auto; }
 }
 /* The content column owns wrapping; excerpts never overlap multi-line titles. */
