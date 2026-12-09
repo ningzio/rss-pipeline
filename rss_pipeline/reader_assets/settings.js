@@ -87,7 +87,8 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
 
   function configureAccountHooks() { configureSettingsAccount({
     navigate: url => route(url), changed: () => { updateControls(); root.dataset.accountDirty = String(accountHasChanges()); },
-    returnTo: "/reader/settings?tab=account", beforeExternal: () => {
+    get returnTo() { return settingsURL({ tab: "account", ...(state.section === "sessions" ? { section: "sessions" } : {}) }); },
+    beforeExternal: () => {
       if (!(dirty || yamlDirty || accountHasChanges())) return true;
       if (!window.confirm("此操作将离开设置。放弃未保存的配置和白名单草稿后继续？")) return false;
       discardSharedDrafts(); discardAccountDraft(); return true;

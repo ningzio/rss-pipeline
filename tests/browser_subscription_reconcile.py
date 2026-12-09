@@ -46,13 +46,12 @@ def reader_regressions(browser, base, output, width, result):
     page.goto(base + "/reader")
     expect(page.locator("#refresh")).to_be_enabled()
     expect(page.locator(".entry").first).to_be_visible()
-    page.locator("#refresh").click()
+    page.locator("#continuity-refresh").click()
     expect(page.locator("#refresh")).to_be_enabled()
     assert sum("/feeds/fixture-paused.xml" in url for url in requests) == 1
     result["checks"].append(f"{width}: empty paused snapshot fetched once and retained")
-    if width < 768:
-        page.locator("#toggle-workflows").click()
-    page.locator(".source-row").filter(has=page.locator(".filter-name", has_text=TITLE)).click()
+    page.locator("#toggle-workflows").click()
+    page.locator("#continuity-source-index").get_by_role("button", name=TITLE, exact=False).click()
     first = page.locator(".entry").first
     key = first.get_attribute("data-entry")
     first.click()
@@ -68,7 +67,7 @@ def reader_regressions(browser, base, output, width, result):
         expect(page.locator("#settings-root")).to_be_visible()
 
     enter_settings()
-    page.get_by_role("link", name="返回阅读", exact=True).click()
+    page.locator(".settings-brand").click()
     expect(page.locator("#reader-layer")).to_be_visible()
     expect(page.locator("#article-title")).not_to_have_text("正在打开这篇文章")
     assert page.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('rss-reader:read:v1:'))") == read_keys
@@ -76,14 +75,14 @@ def reader_regressions(browser, base, output, width, result):
     result["checks"].append(f"{width}: modal, prose scroll and stable local read keys restored")
     enter_settings()
     mode["value"] = "picture"
-    page.get_by_role("link", name="返回阅读", exact=True).click()
+    page.locator(".settings-brand").click()
     nav = "#view-rail" if width >= 768 else "#view-bottom"
     expect(page.locator(f'{nav} [data-view="picture"]')).to_have_attribute("aria-pressed", "true")
     assert page.locator(".entry").evaluate_all("(entries,key)=>entries.some(e=>e.dataset.entry===key)", key)
     result["checks"].append(f"{width}: changed subscription view follows article and source filter")
     enter_settings()
     mode["value"] = "removed"
-    page.get_by_role("link", name="返回阅读", exact=True).click()
+    page.locator(".settings-brand").click()
     expect(page.locator("#reader-layer")).not_to_be_visible()
     expect(page.locator("#reader-notice")).to_contain_text("原订阅已移除")
     assert "#entry=" not in page.url
@@ -99,13 +98,15 @@ def dirty_back_regression(browser, base, output, result):
                                   viewport={"width": 1440, "height": 1000}, service_workers="block")
     page = context.new_page()
     page.on("pageerror", lambda error: result["errors"].append(str(error)))
-    page.goto(base + "/reader")
-    expect(page.locator("#refresh")).to_be_enabled()
-    page.locator(".rail-settings").click()
+    page.goto(base + "/reader/settings?emergency=1")
     page.locator("#settings-token").fill("settings-fixture-only")
     page.get_by_role("button", name="解锁设置").click()
     expect(page.locator("#settings-root")).to_have_attribute("data-auth", "unlocked")
-    page.locator('.settings-nav-link[href="/reader/settings/aggregations"]').click()
+    page.locator(".settings-brand").click()
+    expect(page.locator("#settings-root")).not_to_be_visible()
+    expect(page.locator("#reader-account")).to_have_attribute("aria-label", "账户菜单")
+    page.locator("#reader-account").click()
+    page.locator("dialog.ac-menu").get_by_role("link", name="聚合工作流", exact=True).click()
     page.get_by_role("button", name=f"编辑聚合 {TITLE}", exact=True).click()
     name = page.get_by_role("textbox", name="显示名称", exact=True)
     name.fill("内存草稿，不提交")

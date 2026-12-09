@@ -25,6 +25,10 @@ def run(base, output):
                 page.goto(base + "/reader/settings?tab=workflows")
                 expect(page.locator('#settings-root[data-tab="workflows"]')).to_be_visible()
                 expect(page.locator('.settings-brand')).to_have_attribute("href", "/reader")
+                page.goto(base + "/admin")
+                expect(page.locator('#settings-root[data-tab="workflows"]')).to_be_visible()
+                assert page.evaluate("location.pathname") == "/reader/settings", page.url
+                page.goto(base + "/reader/settings?tab=workflows")
                 page.locator("#settings-account").click()
                 menu = page.locator("dialog.ac-menu")
                 expect(menu.locator("a")).to_have_count(0)
@@ -68,7 +72,18 @@ def run(base, output):
                 expect(page).to_have_url(base + "/reader/settings?tab=workflows")
                 page.reload()
                 expect(page.locator('#settings-root[data-tab="workflows"]')).to_be_visible()
-                result["checks"].append(f"{width}/{theme}: masthead, guest/menu, five links, nav, draft, history, query/hash, refresh")
+                page.goto(base + "/reader/settings?tab=access")
+                entry = page.get_by_role("textbox", name="添加邮箱或稳定标识")
+                entry.fill("github:refresh-draft")
+                prompts = []
+                def dismiss_refresh(dialog):
+                    prompts.append(dialog.message)
+                    dialog.dismiss()
+                page.once("dialog", dismiss_refresh)
+                page.get_by_role("button", name="刷新", exact=True).click()
+                assert len(prompts) == 1 and "账户草稿" in prompts[0], prompts
+                expect(entry).to_have_value("github:refresh-draft")
+                result["checks"].append(f"{width}/{theme}: masthead, /admin redirect, guest/menu, five links, nav, draft, history, query/hash, protected refresh")
                 context.close()
         browser.close()
     (output / "results.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))

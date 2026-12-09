@@ -28,23 +28,17 @@ def geometry(page):
         return {x:r.x, y:r.y, width:r.width, height:r.height, right:r.right, bottom:r.bottom};
       };
       return Object.fromEntries(['.rail', '.rail-brand', '#view-rail', '#continuity-refresh',
-        '#refresh', '#sync-status', '.rail-settings', '#reader-account'].map(s => [s, box(s)]));
+        '#refresh', '#sync-status', '#reader-account'].map(s => [s, box(s)]));
     }""")
 
 
 def check_order(page):
     bounds = geometry(page)
-    settings, account = bounds[".rail-settings"], bounds["#reader-account"]
-    rail_style = page.locator(".rail").evaluate("""node => {
-      const style = getComputedStyle(node);
-      return {paddingRight:parseFloat(style.paddingRight), gap:parseFloat(style.columnGap)};
-    }""")
-    assert settings["width"] >= 44 and settings["height"] >= 44, bounds
+    account = bounds["#reader-account"]
     assert account["width"] >= 44 and account["height"] >= 44, bounds
-    assert abs(settings["y"] + settings["height"] / 2
-               - account["y"] - account["height"] / 2) < 1, bounds
-    assert abs(account["x"] - settings["right"] - rail_style["gap"]) < 1, bounds
-    assert abs(account["right"] - bounds[".rail"]["right"] + rail_style["paddingRight"]) < 1
+    expect(page.locator(".rail-settings")).to_be_hidden()
+    expect(page.locator(".mobile-settings")).to_be_hidden()
+    assert account["right"] <= bounds[".rail"]["right"] + 1, bounds
     assert page.locator(".rail").evaluate("""node => {
       const account = document.querySelector('#reader-account').getBoundingClientRect();
       return [...node.children].every(child => {
@@ -53,11 +47,8 @@ def check_order(page):
       });
     }"""), bounds
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), bounds
-    page.locator(".rail-settings").focus()
-    page.keyboard.press("Tab")
+    page.locator("#reader-account").focus()
     expect(page.locator("#reader-account")).to_be_focused()
-    page.keyboard.press("Shift+Tab")
-    expect(page.locator(".rail-settings")).to_be_focused()
     return bounds
 
 
@@ -107,6 +98,7 @@ def run(base, output, before_css=None):
                 settle(page)
                 results["checks"][label + "-anonymous"] = check_order(page)
                 page.locator("#reader-account").click()
+                page.locator("dialog.ac-menu[open]").get_by_role("button", name="登录", exact=True).click()
                 page.get_by_role("button", name="使用 Google 登录").click()
                 page.get_by_role("link", name="受邀读者", exact=True).click()
                 expect(page.locator("#reader-account")).to_have_attribute("aria-label", "账户菜单")
@@ -141,7 +133,7 @@ def run(base, output, before_css=None):
                               base + "/fixtures/mountain.jpg")
                 results["checks"][label + "-authenticated"] = check_order(page)
                 name = label + "-topbar.png"
-                page.locator(".rail-settings").blur()
+                page.locator("#reader-account").blur()
                 page.screenshot(path=str(output / name))
                 results["captures"].append(name)
                 page.locator("#reader-account").click()
@@ -199,7 +191,8 @@ def run(base, output, before_css=None):
                 results["checks"][label + "-fallback-menu-anchor"] = check_anchor(page)
                 page.keyboard.press("Escape")
                 page.unroute(pattern)
-                page.locator(".rail-settings").click()
+                page.locator("#reader-account").click()
+                menu.get_by_role("link", name="订阅与视图", exact=True).click()
                 expect(page.locator("#settings-root")).to_be_visible()
                 results["checks"][label + "-settings-navigation"] = True
                 context.close()

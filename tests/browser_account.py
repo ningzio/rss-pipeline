@@ -173,7 +173,7 @@ def run(base, output, widths=None):
                     save = page.get_by_role("button", name="保存白名单", exact=True)
                     if conflict:
                         expect(save).to_be_enabled()
-                        expect(page.locator(".ac-main > .ac-error")).to_contain_text("草稿已保留")
+                        expect(page.locator(".settings-account-panel > .ac-error")).to_contain_text("草稿已保留")
                     else:
                         expect(save).to_be_disabled()
 
@@ -181,17 +181,12 @@ def run(base, output, widths=None):
                 expect(page.locator(".entry").first).to_be_visible()
                 check_access("anonymous")
                 capture(page, prefix + "-reader")
-                if width >= 768:
-                    page.locator("#reader-account").click()
-                else:
-                    page.locator(".rail-settings").click()
-                    expect(page.locator(".settings-public-directory")).to_contain_text(
-                        "尚未登录"
-                    )
-                    capture(page, prefix + "-settings-directory")
-                    page.locator(".settings-directory").get_by_role(
-                        "button", name="登录", exact=True
-                    ).click()
+                page.locator("#reader-account").click()
+                guest_menu = page.locator("dialog.ac-menu[open]")
+                expect(guest_menu).to_contain_text("公开阅读可以继续，登录后同步已读与收藏。")
+                expect(guest_menu.locator(".ac-menu-items a")).to_have_count(0)
+                capture(page, prefix + "-guest-account-menu")
+                guest_menu.get_by_role("button", name="登录", exact=True).click()
                 modal = page.locator("dialog.account-dialog").last
                 expect(modal.locator(".ac-provider")).to_have_count(1)
                 assert ctx.request.get(base + "/reader/api/auth/providers").json()[
@@ -344,7 +339,7 @@ def run(base, output, widths=None):
                 login("管理员")
                 check_access("admin")
                 page.goto(base + "/reader/settings/access")
-                expect(page.locator(".account-page")).to_contain_text("首次登录白名单")
+                expect(page.locator(".settings-account-panel")).to_contain_text("首次登录白名单")
                 capture(page, prefix + "-allowlist")
                 page.locator("#access-identity").fill("google_email:mutable-username")
                 page.get_by_role("button", name="添加到草稿").click()

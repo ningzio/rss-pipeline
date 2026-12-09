@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -12,9 +13,9 @@ def run(base, output):
     result = {"checks": [], "js_errors": [], "console_errors": []}
     with sync_playwright() as driver:
         browser = driver.chromium.launch()
-        for width in (1440, 390):
+        for width, theme in ((1440, "light"), (1440, "dark"), (390, "light"), (390, "dark")):
             context = browser.new_context(ignore_https_errors=True, service_workers="block",
-                viewport={"width": width, "height": 1000 if width == 1440 else 844})
+                viewport={"width": width, "height": 1000 if width == 1440 else 844}, color_scheme=theme)
             page = context.new_page()
             page.on("pageerror", lambda error: result["js_errors"].append(str(error)))
             page.on("console", lambda message: result["console_errors"].append(message.text)
@@ -26,6 +27,9 @@ def run(base, output):
             login = page.locator("dialog.account-dialog").last
             expect(login.get_by_role("button", name="使用 Google 登录", exact=True)).to_be_visible()
             expect(login.get_by_role("button", name="使用 GitHub 登录", exact=True)).to_have_count(0)
+            assert page.request.post(base + "/fixtures/reset-limits", headers={
+                "Origin": base, "Authorization": "Bearer settings-fixture-only",
+            }).ok
             login.get_by_role("button", name="使用 Google 登录", exact=True).click()
             page.get_by_role("link", name="受邀读者", exact=True).click()
             expect(page).to_have_url(base + "/reader/settings?tab=account")
@@ -36,7 +40,7 @@ def run(base, output):
 
             identities = page.request.get(base + "/reader/api/auth/identities").json()["identities"]
             assert [item["provider"] for item in identities] == ["google"], identities
-            page.screenshot(path=str(output / f"account-{width}-identity.png"))
+            page.screenshot(path=str(output / f"account-{width}-{theme}-identity.png"))
             assert page.request.post(base + "/fixtures/another-session", headers={"Origin": base}).ok
             page.locator(".settings-account-panel").get_by_role("button", name="管理活跃会话", exact=True).click()
             expect(page).to_have_url(base + "/reader/settings?tab=account&section=sessions")
@@ -50,14 +54,23 @@ def run(base, output):
             expect(page.locator(".settings-account-panel .ac-row")).to_have_count(before_rows - 1)
             sessions = page.request.get(base + "/reader/api/auth/sessions").json()["sessions"]
             assert len(sessions) == before - 1 and sum(item["current"] for item in sessions) == 1, sessions
-            page.screenshot(path=str(output / f"account-{width}-sessions.png"))
+            page.screenshot(path=str(output / f"account-{width}-{theme}-sessions.png"))
             page.reload()
             expect(page.locator(".settings-account-panel")).to_contain_text("当前设备")
             page.get_by_role("button", name="退出当前设备", exact=True).click()
             page.locator("dialog.ac-confirm").get_by_role("button", name="确认退出", exact=True).click()
             expect(page.locator(".settings-account-panel").get_by_role("button", name="登录", exact=True)).to_be_visible()
             assert not page.request.get(base + "/reader/api/auth/session").json()["authenticated"]
-            result["checks"].append(f"{width}px: login, last-identity protection, identity read, session revoke/save roundtrip, sessions deep link/reload and current-session logout")
+            page.locator(".settings-account-panel").get_by_role("button", name="登录", exact=True).click()
+            assert page.request.post(base + "/fixtures/reset-limits", headers={
+                "Origin": base, "Authorization": "Bearer settings-fixture-only",
+            }).ok
+            page.locator("dialog.account-dialog").last.get_by_role("button", name="使用 Google 登录", exact=True).click()
+            expect(page).to_have_url(re.compile(r"/fixtures/oauth/google\?state="))
+            page.get_by_role("link", name="受邀读者", exact=True).click()
+            expect(page).to_have_url(base + "/reader/settings?tab=account&section=sessions")
+            expect(page.locator(".settings-account-panel")).to_contain_text("当前设备")
+            result["checks"].append(f"{width}px/{theme}: login, last-identity protection, identity read, session revoke/save roundtrip, sessions deep link/reload, logout and OAuth return to sessions")
             context.close()
         browser.close()
     (output / "results.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))

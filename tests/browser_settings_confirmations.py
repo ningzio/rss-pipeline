@@ -40,7 +40,7 @@ def run(base, output):
                     viewport={"width": width, "height": height}, color_scheme=theme)
                 page = context.new_page()
                 page.on("pageerror", lambda error: result["errors"].append(str(error)))
-                page.goto(base + "/reader/settings/aggregations/articles-en")
+                page.goto(base + "/reader/settings/aggregations/articles-en?emergency=1")
                 page.locator("#settings-token").fill("settings-fixture-only")
                 page.get_by_role("button", name="解锁设置", exact=True).click()
                 title = page.locator("#detail").get_by_label("显示名称", exact=True)

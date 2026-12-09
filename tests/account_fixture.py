@@ -21,7 +21,7 @@ from rss_pipeline.config_file import ConfigDocument, dump_yaml, read_yaml
 from rss_pipeline.users import Identity
 
 
-def build_account_fixture(state, port):
+def build_account_fixture(state, port, providers=("google",)):
     app = build_fixture(state, port)
     os.environ["FIXTURE_OAUTH_ID"] = "synthetic-client"
     os.environ["FIXTURE_OAUTH_SECRET"] = "synthetic-client-secret"
@@ -41,7 +41,7 @@ def build_account_fixture(state, port):
                         "client_id_env": "FIXTURE_OAUTH_ID",
                         "client_secret_env": "FIXTURE_OAUTH_SECRET",
                     }
-                    for key in ("google",)
+                    for key in providers
                 },
             }
             repository.save(ConfigDocument(dump_yaml(data)), document.etag)
@@ -151,11 +151,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--port", type=int, default=18096)
+    parser.add_argument("--providers", nargs="+", default=["google"], choices=("google", "github", "linuxdo"))
     parser.add_argument("--cert", type=Path, required=True)
     parser.add_argument("--key", type=Path, required=True)
     args = parser.parse_args()
     uvicorn.run(
-        build_account_fixture(args.state, args.port),
+        build_account_fixture(args.state, args.port, tuple(args.providers)),
         host="127.0.0.1",
         port=args.port,
         ssl_certfile=str(args.cert),

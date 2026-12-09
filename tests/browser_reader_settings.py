@@ -9,7 +9,6 @@ import json
 import re
 from pathlib import Path
 
-from browser_reader_compact_header import header_checks
 from playwright.sync_api import expect, sync_playwright
 
 TOKEN = "settings-fixture-only"
@@ -28,38 +27,45 @@ def capture(page, output, name):
 
 
 def navigate(page, path):
-    page.locator(f'#settings-root a[data-route="{path}"]').filter(visible=True).first.click()
+    tab = {"aggregations": "workflows", "keys": "ai"}.get(path, path)
+    picker = page.get_by_role("button", name="设置分区", exact=True)
+    if picker.is_visible():
+        picker.click()
+    page.locator(f'#settings-root a[data-tab="{tab}"]').filter(visible=True).first.click()
 
 
 def compact_reader(page, base, output, prefix, width, result):
-    """Keep T-71's compact header across all six reader views."""
+    """Keep the shared masthead and reading controls across all six views."""
     nav = "#view-rail" if width == 1440 else "#view-bottom"
+    def header_checks():
+        brand = page.locator(".rail-brand").bounding_box()
+        refresh = page.locator("#continuity-refresh").bounding_box()
+        account = page.locator("#reader-account").bounding_box()
+        assert all(box["width"] >= 44 and box["height"] >= 44 for box in (refresh, account))
+        assert brand["x"] + brand["width"] <= refresh["x"]
+        assert refresh["x"] + refresh["width"] <= account["x"]
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
     for view in ("article", "social", "picture", "video", "notification", "podcast"):
-        page.locator(f'{nav} [data-view="{view}"]').click()
-        header_checks(page, width == 390)
         if width == 390:
-            gear = page.locator(".mobile-settings").bounding_box()
-            sync = page.locator("#sync-status").bounding_box()
-            refresh = page.locator("#refresh").bounding_box()
-            assert gear["width"] >= 44 and gear["height"] >= 44
-            assert sync["x"] + sync["width"] <= gear["x"]
-            assert gear["x"] + gear["width"] <= refresh["x"]
+            page.locator("#continuity-views").click()
+        page.locator(f'{nav} [data-view="{view}"]').click()
+        header_checks()
         page.screenshot(path=str(output / f"{prefix}-reader-{view}.png"))
+    if width == 390:
+        page.locator("#continuity-views").click()
     page.locator(f'{nav} [data-view="article"]').click()
     previous_status = page.locator("#sync-status").text_content()
     page.locator("#sync-status").evaluate(
         "e => e.textContent = '部分订阅未能读取，可点击刷新重试'",
     )
-    header_checks(page, width == 390)
+    header_checks()
     page.locator("#sync-status").evaluate("(e, text) => e.textContent = text", previous_status)
-    if width == 390:
-        page.locator("#toggle-workflows").click()
-    page.locator(".source-row").filter(
-        has=page.locator(".filter-name", has_text=re.compile("^英文文章$")),
-    ).click()
+    page.locator("#toggle-workflows").click()
+    page.locator("#continuity-source-index").get_by_role("button", name=re.compile("^英文文章")).click()
     count = page.locator(".entry.unread").count()
     assert count > 0
-    page.locator("#refresh").click()
+    page.locator("#continuity-refresh").click()
     expect(page.locator("#refresh")).to_be_enabled()
     expect(page.locator(".entry.unread")).to_have_count(count)
     page.locator("#mark-workflow-read").click()
@@ -112,24 +118,41 @@ def main(base, output):
                 entry.click()
                 expect(page.locator("#reader-layer")).to_be_visible()
                 page.locator("#article-view").evaluate("e => e.scrollTop = 600")
-                page.locator("#close-reader").click()
+                page.locator("#back-to-list").click()
                 expect(page.locator("#reader-layer")).not_to_be_visible()
                 scroll = page.locator("#timeline-scroll").evaluate("e => e.scrollTop")
                 read_keys = page.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('rss-reader:read:v1:'))")
-                page.locator(".rail-settings" if width == 1440 else ".mobile-settings").click()
+                page.locator("#reader-account").click()
+                page.locator("dialog.ac-menu").get_by_role("button", name="登录", exact=True).click()
+                login_dialog = page.locator("dialog.account-dialog").last
+                # Public login stays compact; the existing emergency entry remains
+                # available from a management route.
+                login_dialog.get_by_role("button", name="关闭", exact=True).click()
+                page.goto(base + "/reader/settings?tab=subscriptions&emergency=1")
                 expect(page.locator("#settings-token")).to_be_visible()
                 capture(page, output, prefix + "-login")
-                assert page.locator(".settings-auth-wall [data-return]").count() == 1
+                assert page.locator(".settings-brand[data-return]").count() == 1
                 page.locator("#settings-token").fill("incorrect-fixture")
                 page.get_by_role("button", name="解锁设置", exact=True).click()
                 expect(page.locator("#settings-login-error")).to_contain_text("令牌不正确")
                 expect(page.locator("#settings-token")).to_have_value("")
                 capture(page, output, prefix + "-login-error")
                 login(page)
+                # Begin the round trip from the reader with a real management
+                # session, since the R4 guest menu deliberately has no settings.
+                page.locator(".settings-brand").click()
+                expect(page.locator("#settings-root")).not_to_be_visible()
+                expect(page.locator("#reader-account")).to_have_attribute("aria-label", "账户菜单")
+                expect(page.locator(".entry").first).to_be_visible()
+                expect(page.locator("#sync-status")).to_contain_text("已更新")
+                page.locator("#timeline-scroll").evaluate("e => e.scrollTop = 500")
+                scroll = page.locator("#timeline-scroll").evaluate("e => e.scrollTop")
+                read_keys = page.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('rss-reader:read:v1:'))")
+                page.locator("#reader-account").click()
+                page.locator("dialog.ac-menu").get_by_role("link", name="订阅与视图", exact=True).click()
                 if width == 390:
-                    expect(page.get_by_role("navigation", name="设置目录", exact=True)).to_be_visible()
+                    expect(page.get_by_role("button", name="设置分区", exact=True)).to_be_visible()
                     capture(page, output, prefix + "-settings-home")
-                    navigate(page, "subscriptions")
                 expect(page.locator(".settings-sub-row").nth(6)).to_be_visible()
                 capture(page, output, prefix + "-subscriptions")
                 assert page.locator(".settings-sub-row").count() >= 7
@@ -139,18 +162,15 @@ def main(base, output):
                 page.locator('[data-return]').filter(visible=True).first.click()
                 expect(page.locator("#settings-root")).not_to_be_visible()
                 expect(page.locator("#refresh")).to_be_enabled()
-                assert abs(page.locator("#timeline-scroll").evaluate("e => e.scrollTop") - scroll) < 2
+                page.wait_for_function("top => Math.abs(document.querySelector('#timeline-scroll').scrollTop - top) < 2", arg=scroll)
                 assert page.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('rss-reader:read:v1:'))") == read_keys
                 assert page.evaluate("localStorage.getItem('rss-pipeline-admin-token')") is None
                 result["checks"].append(prefix + ": login/error, three states, DOM/list/read-key restoration")
                 # Session is reused without token input, and deep routes stay protected.
-                page.locator(".rail-settings" if width == 1440 else ".mobile-settings").click()
+                page.locator("#reader-account").click()
+                page.locator("dialog.ac-menu").get_by_role("link", name="订阅与视图", exact=True).click()
                 expect(page.locator(".settings-frame")).to_be_visible()
-                if width == 390:
-                    page.locator('a.settings-root-link').click()
-                    navigate(page, "aggregations")
-                else:
-                    navigate(page, "aggregations")
+                navigate(page, "aggregations")
                 capture(page, output, prefix + "-aggregations")
                 page.get_by_role("button", name="编辑聚合 英文文章", exact=True).click()
                 capture(page, output, prefix + "-aggregate-editor")
@@ -160,8 +180,6 @@ def main(base, output):
                 capture(page, output, prefix + "-runs")
                 page.get_by_role("button", name="返回配置", exact=True).click()
                 expect(page.locator("#detail")).to_be_visible()
-                if width == 390:
-                    page.locator('a.settings-root-link').click()
                 navigate(page, "keys")
                 capture(page, output, prefix + "-keys")
                 page.get_by_role("button", name=re.compile("编辑提供商")).first.click()
