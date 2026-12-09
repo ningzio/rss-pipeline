@@ -20,7 +20,7 @@ from xml.sax.saxutils import escape
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "20261208.162"
+VERSION = "20261209.164"
 
 
 def chrome_state(page):
@@ -496,6 +496,41 @@ def compare_design(page, base, out, source, label):
     return {"home": live, "home_reference": reference, "read": live_read, "read_reference": reference_read}
 
 
+def mobile_navigation_refresh(page):
+    if page.viewport_size["width"] >= 768:
+        return {"skipped": "desktop navigation is persistent"}
+    if page.locator("#reader-layer").evaluate("element => element.open"):
+        page.locator("#back-to-list").click()
+        expect(page.locator("#reader-layer")).to_be_hidden()
+    page.locator("#continuity-views").click()
+    expect(page.locator("#timeline-view")).to_have_js_property("inert", True)
+    expect(page.locator("#view-bottom")).to_be_visible()
+    page.locator("#continuity-refresh").click()
+    expect(page.locator("#continuity-refresh")).to_be_disabled()
+    expect(page.locator("#continuity-refresh")).to_have_attribute("aria-busy", "true")
+    expect(page.locator("#timeline-view")).to_have_js_property("inert", True)
+    expect(page.locator("#view-bottom")).to_be_visible()
+    expect(page.locator("#refresh")).to_be_enabled(timeout=15000)
+    expect(page.locator("#continuity-refresh")).to_be_enabled()
+    expect(page.locator("#continuity-refresh")).to_have_attribute("aria-busy", "false")
+    expect(page.locator("#timeline-view")).to_have_js_property("inert", True)
+    expect(page.locator("#view-bottom")).to_be_visible()
+    expect(page.locator("#view-bottom .bottom-link").first).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(page.locator("#timeline-view")).to_have_js_property("inert", False)
+    expect(page.locator("#continuity-views")).to_have_attribute("aria-expanded", "false")
+    page.locator("#continuity-views").click()
+    page.keyboard.press("Tab")
+    expect(page.locator("#view-bottom .bottom-link").nth(1)).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(page.locator("#view-bottom .bottom-link").first).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(page.locator("#view-bottom .bottom-link").last).to_be_focused()
+    page.keyboard.press("Escape")
+    return {"refresh_busy_state": True, "background_remains_inert": True,
+            "escape_restores_background": True, "focus_restored_and_trapped": True}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", required=True)
@@ -523,6 +558,7 @@ def main():
                 results[label] = behavior(page, args.base_url, out, label)
                 results[label]["history"] = history_and_edges(page, args.base_url)
                 results[label]["input_edges"] = input_edges(page, args.base_url)
+                results[label]["mobile_navigation_refresh"] = mobile_navigation_refresh(page)
                 context.close()
                 if args.design_source:
                     context = browser.new_context(viewport={"width": width, "height": height},

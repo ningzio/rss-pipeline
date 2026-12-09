@@ -278,6 +278,11 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 .continuity .rail-account > svg { display:none; }
 .continuity .rail-account > span { font:inherit; }
 .continuity #continuity-refresh svg { width:20px; height:20px; }
+.continuity #continuity-refresh[aria-busy="true"] svg { animation:continuity-refresh-spin 1s linear infinite; }
+@keyframes continuity-refresh-spin { to { transform:rotate(360deg); } }
+@media(prefers-reduced-motion:reduce) {
+  .continuity #continuity-refresh[aria-busy="true"] svg { animation:none; opacity:.55; }
+}
 .continuity #mark-workflow-read svg { width:18px; height:18px; }
 .continuity-reader .reader-bar-status svg { width:16px; height:16px; }
 .continuity #shell-root { font-synthesis:none; }
