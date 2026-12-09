@@ -7,16 +7,18 @@ export function createListMeta({ meta, scroller, header, isProtected }) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const intent = new ChromeIntent(mobile.matches);
   let max = 0, frame = 0, animation = 0, idle = 0, resizeTimer = 0;
-  let keyboard = false, pinching = false, touchingHeader = false, freshUntil = 0, lastWheel = 0;
-  const continuityChrome = () => document.body.classList.contains("continuity") && mobile.matches;
+  let keyboard = false, pinching = false, touchingHeader = false, resizing = false;
+  let freshUntil = 0, lastWheel = 0, horizontalUntil = 0, touchOrigin = null, horizontalTouch = false;
+  const continuityChrome = () => document.body.classList.contains("continuity");
   const protectedNow = () => isProtected() ||
     (meta.contains(document.activeElement) && document.activeElement.matches(":focus-visible"));
-  const chromeProtected = () => reduced.matches || keyboard || pinching || touchingHeader || document.hidden
+  const chromeProtected = () => reduced.matches || keyboard || pinching || touchingHeader || resizing || document.hidden
+    || (window.visualViewport?.scale || 1) > 1.01
     || isProtected() || header.contains(document.activeElement)
     || document.body.classList.contains("views-open")
     || document.body.classList.contains("source-index-open")
     || !!window.getSelection()?.toString()
-    || scroller.scrollHeight <= scroller.clientHeight + 24;
+    || max <= 24;
 
   function clearChrome() {
     header.style.removeProperty("transform");
@@ -47,7 +49,13 @@ export function createListMeta({ meta, scroller, header, isProtected }) {
     else clearChrome();
   }
 
-  function measureChrome() {
+  function measureChrome(reserve = false) {
+    // Header size may change with text, fonts or viewport width, never with p.
+    // Keeping this reservation outside the scroll sampler prevents list reflow.
+    if (reserve && continuityChrome()) {
+      const height = header.getBoundingClientRect().height;
+      if (height) scroller.style.setProperty("--list-header-space", `${height}px`);
+    }
     max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
     intent.mobile = mobile.matches;
     intent.rebase(scroller.scrollTop, performance.now());
@@ -78,6 +86,7 @@ export function createListMeta({ meta, scroller, header, isProtected }) {
     frame = 0;
     if (!continuityChrome()) return;
     const raw = scroller.scrollTop;
+    if (now < horizontalUntil) { intent.rebase(raw, now); return; }
     if (chromeProtected()) {
       showChrome();
       measureChrome();
@@ -98,8 +107,13 @@ export function createListMeta({ meta, scroller, header, isProtected }) {
   function resetChromeAfterResize() {
     if (!continuityChrome()) { showChrome(); return; }
     showChrome();
+    resizing = true;
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(measureChrome, 200);
+    resizeTimer = setTimeout(() => {
+      resizing = false;
+      intent.boundary = false; intent.releaseBoundary = false;
+      measureChrome(true);
+    }, 200);
   }
 
   function visible(show) {
@@ -141,6 +155,7 @@ export function createListMeta({ meta, scroller, header, isProtected }) {
   scroller.addEventListener("wheel", event => {
     if (!continuityChrome()) return;
     if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+      horizontalUntil = performance.now() + 160;
       showChrome(); measureChrome(); return;
     }
     newInput(event);
@@ -151,19 +166,34 @@ export function createListMeta({ meta, scroller, header, isProtected }) {
   scroller.addEventListener("touchstart", event => {
     if (!continuityChrome()) return;
     touchingHeader = header.contains(event.target);
+    horizontalTouch = false;
+    touchOrigin = event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
     pinching = event.touches.length !== 1;
+    if (touchingHeader) showChrome();
     if (pinching) { showChrome(); return; }
     newInput(event);
     if (event.isTrusted) { intent.input(); intent.resetRun(); }
   }, { passive: true });
   scroller.addEventListener("touchmove", event => {
-    if (continuityChrome() && event.touches.length > 1) { pinching = true; showChrome(); }
+    if (!continuityChrome()) return;
+    if (event.touches.length > 1) { pinching = true; showChrome(); }
+    if (touchOrigin && event.touches.length === 1) {
+      const dx = Math.abs(event.touches[0].clientX - touchOrigin.x);
+      const dy = Math.abs(event.touches[0].clientY - touchOrigin.y);
+      horizontalTouch ||= dx > 8 && dx > dy;
+      if (horizontalTouch) { horizontalUntil = performance.now() + 160; showChrome(); measureChrome(); }
+    }
   }, { passive: true });
   scroller.addEventListener("touchend", event => {
-    if (continuityChrome() && event.touches.length === 0) { pinching = false; touchingHeader = false; }
+    if (event.touches.length === 0) {
+      pinching = false; touchingHeader = false; touchOrigin = null;
+      if (horizontalTouch) horizontalUntil = performance.now() + 160;
+      horizontalTouch = false;
+    }
   }, { passive: true });
   scroller.addEventListener("touchcancel", () => {
-    if (continuityChrome()) { pinching = false; touchingHeader = false; showChrome(); measureChrome(); }
+    pinching = false; touchingHeader = false; touchOrigin = null; horizontalTouch = false;
+    if (continuityChrome()) { showChrome(); measureChrome(); }
   }, { passive: true });
   scroller.addEventListener("pointerdown", event => {
     newInput(event);
@@ -171,7 +201,6 @@ export function createListMeta({ meta, scroller, header, isProtected }) {
     intent.input();
     if (header.contains(event.target)) showChrome();
   }, { passive: true });
-  header.addEventListener("focusin", () => { if (continuityChrome()) showChrome(); });
   document.addEventListener("keydown", event => {
     if (!continuityChrome() || !["Tab", "ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "].includes(event.key)) return;
     keyboard = true;
@@ -187,16 +216,18 @@ export function createListMeta({ meta, scroller, header, isProtected }) {
   mobile.addEventListener("change", () => { keyboard = false; pinching = false; touchingHeader = false; showChrome(); measureChrome(); });
   reduced.addEventListener("change", () => { if (continuityChrome()) showChrome(); });
   window.addEventListener("resize", resetChromeAfterResize, { passive: true });
+  window.addEventListener("orientationchange", resetChromeAfterResize, { passive: true });
   window.visualViewport?.addEventListener("resize", resetChromeAfterResize, { passive: true });
   document.addEventListener("visibilitychange", () => {
     if (continuityChrome()) { showChrome(); measureChrome(); }
   });
   const contentObserver = new ResizeObserver(() => {
-    if (continuityChrome()) { showChrome(); measureChrome(); }
+    if (continuityChrome()) { showChrome(); measureChrome(true); }
   });
   contentObserver.observe(scroller.querySelector(".article-list"));
   contentObserver.observe(header);
-  measureChrome();
+  contentObserver.observe(scroller);
+  measureChrome(true);
   meta.addEventListener("focusin", show);
 
   return {
@@ -205,8 +236,11 @@ export function createListMeta({ meta, scroller, header, isProtected }) {
       previous = Math.max(0, scroller.scrollTop);
       previousMax = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
       show();
+      clearTimeout(resizeTimer); resizing = false;
       keyboard = false; pinching = false; touchingHeader = false; lastWheel = 0; freshUntil = 0;
-      showChrome(); measureChrome();
+      horizontalUntil = 0; touchOrigin = null; horizontalTouch = false;
+      intent.boundary = false; intent.releaseBoundary = false; intent.inward = 0;
+      showChrome(); measureChrome(true);
     },
   };
 }
