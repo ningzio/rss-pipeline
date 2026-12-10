@@ -44,6 +44,8 @@ def install(context, base):
                 if source == "Alpha" and index == 0:
                     read_keys.append([identity, guid])
                 if view == "podcast":
+                    counts[view]["entries"][-1].update(
+                        audio_id=guid, audio_kind="native", podcast_item=True)
                     assets.append({"id": guid, "workflow_id": identity, "guid": guid,
                                    "kind": "native", "state": "available", "metadata": {},
                                    "source": title, "duration": 60})
@@ -149,9 +151,12 @@ def round_trip(page, output, label, view, unread_only=False):
     expect(page.locator(".continuity-source-row")).to_have_count(3)
     expect(page.locator(".continuity-source-row").first).to_have_attribute("data-source", "*")
     expect(source_row(page).locator(".source-index-name")).to_contain_text("全部来源")
-    expect(source_row(page).locator(".source-index-detail")).to_have_text("3 篇文章")
-    expect(source_row(page).locator(".source-index-count b")).to_have_text("2")
-    expect(page.locator("#continuity-source-summary")).to_have_text("2 个来源，2 篇未读")
+    expect(source_row(page).locator(".source-index-detail")).to_have_text(
+        "3 条节目" if view == "podcast" else "3 篇文章")
+    expect(source_row(page).locator(".source-index-count b")).to_have_text(
+        "3" if view == "podcast" else "2")
+    source_summary = "2 个来源，" + summary
+    expect(page.locator("#continuity-source-summary")).to_have_text(source_summary)
     assert_current(page, "*")
     page.screenshot(path=str(output / f"{label}-{view}-all-sources.png"))
 
@@ -162,7 +167,7 @@ def round_trip(page, output, label, view, unread_only=False):
         expect(page.locator(".continuity-source-row")).to_have_count(1)
         expect(page.locator(".continuity-source-row")).to_have_attribute("data-source", expected)
         expect(page.locator("#continuity-source-empty")).to_be_hidden()
-        expect(page.locator("#continuity-source-summary")).to_have_text("2 个来源，2 篇未读")
+        expect(page.locator("#continuity-source-summary")).to_have_text(source_summary)
     search.fill("不存在的来源")
     expect(page.locator(".continuity-source-row")).to_have_count(0)
     expect(page.locator("#continuity-source-empty")).to_be_visible()
@@ -183,7 +188,8 @@ def round_trip(page, output, label, view, unread_only=False):
     expect(search).not_to_be_focused()
     assert_current(page, selected)
     expect(source_row(page)).to_have_attribute("aria-pressed", "false")
-    expect(source_row(page).locator(".source-index-count b")).to_have_text("2")
+    expect(source_row(page).locator(".source-index-count b")).to_have_text(
+        "3" if view == "podcast" else "2")
     page.screenshot(path=str(output / f"{label}-{view}-return-picker.png"))
     search.fill("全部来源")
     expect(page.locator(".continuity-source-row")).to_have_count(1)
@@ -203,7 +209,8 @@ def round_trip(page, output, label, view, unread_only=False):
         "3" if view == "podcast" else "2")
     page.screenshot(path=str(output / f"{label}-{view}-restored.png"))
     return {"before": total, "selected": filtered, "restored": total,
-            "summary": summary, "source_count": 2, "all_row_unread": 2,
+            "summary": summary, "source_count": 2,
+            "all_row_unread": 3 if view == "podcast" else 2,
             "same_entry_keys": True, "search": True, "unread_only": unread_only,
             "opening_focus": opening_focus}
 
