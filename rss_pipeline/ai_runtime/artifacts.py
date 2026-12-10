@@ -1,13 +1,41 @@
-"""AI artifact identity and preprocessing writes inside the action transaction."""
+"""AI artifact lookup, identity and transactional preprocessing writes."""
 
 import hashlib
 import json
 import sqlite3
+from dataclasses import dataclass
+from typing import Literal
 
 from ..items import Artifact
 
 # Bump the corresponding version when the generation prompt/contract changes.
 PROMPT_VERSIONS = {"summary": "summary-v1", "translation": "translation-v1"}
+
+
+@dataclass(frozen=True)
+class CachedArtifact:
+    artifact_id: str
+    kind: str
+    language: str
+    origin: Literal["preprocess", "realtime"]
+    body: str
+
+
+def find_preferred(
+    db: sqlite3.Connection, *, feed_id: str, guid: str, kind: str, language: str,
+) -> CachedArtifact | None:
+    """Read only after article authorization; caches are shared across users/models."""
+    row = db.execute(
+        "SELECT artifact_id,kind,language,origin,body FROM entry_ai_artifacts "
+        "WHERE feed_id=? AND guid=? AND kind=? AND language=? "
+        "ORDER BY CASE origin WHEN 'preprocess' THEN 0 ELSE 1 END, "
+        "CASE WHEN origin='preprocess' AND action_index IS NULL THEN 1 ELSE 0 END, "
+        "CASE WHEN origin='preprocess' THEN action_index END, "
+        "CASE WHEN origin='preprocess' THEN created_at END, "
+        "created_at DESC,artifact_id LIMIT 1",
+        (feed_id, guid, kind, language),
+    ).fetchone()
+    return CachedArtifact(**dict(row)) if row else None
 
 
 def normalize_language(value: object) -> str:

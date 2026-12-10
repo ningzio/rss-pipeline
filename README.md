@@ -29,8 +29,8 @@ install -m 0600 .env.example .env
 未配置某类模型时返回 `503 ai_model_unconfigured`，密钥缺失则返回
 `503 ai_provider_unavailable`。AI 请求必须使用普通阅读账户登录，写请求还需同源 Origin
 和匹配的 `X-Reader-Subject`；未登录返回 401。配额策略接缝当前默认放行。
-实时生成入口已绑定登录发起用户的计量上下文；文章授权、artifact 查询和 SSE 生成由后续单元接入，
-模型已配置时生成入口暂返回 `503 ai_provider_unavailable`。
+AI 生成接口会在加载正文或解析在线模型前核验文章已发布且对当前订阅可见；同一账户体系下共享预处理与实时 artifact，先选择请求语言匹配的首个预处理产物，随后匹配实时产物。缓存命中以 `meta`、完整 `delta` 和 `done` SSE 事件即时返回，不触发模型或新增 usage。
+缓存未命中时服务会捕获固定模型与文章快照，实时生成和 singleflight 由后续单元接入。
 
 AIClients 在每次 LiteLLM 模型调用结束时写一条 `ai_usage`，覆盖筛选、总结、翻译的每个
 分块、提示词优化与 TTS 的每次尝试。供应商计数标记 `provider`，缺失的输入/输出按字符估算，

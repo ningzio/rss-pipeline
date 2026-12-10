@@ -20,6 +20,7 @@ from rss_pipeline.config import Config
 from rss_pipeline.config_db import ConfigDB
 from rss_pipeline.config_file import ConfigDocument, ConfigFile, dump_yaml, parse_config, read_yaml
 from rss_pipeline.export_config import export_config
+from rss_pipeline.items import Item
 from rss_pipeline.store import Database
 from rss_pipeline.users import Identity
 
@@ -59,7 +60,15 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("RSS_PIPELINE_ADMIN_TOKEN", "reader-ai-fixture-admin")
     monkeypatch.setenv("READER_FIXTURE_API_KEY", "reader-fixture-key-v1")
     monkeypatch.setenv("READER_FIXTURE_NEW_API_KEY", "reader-fixture-key-v3")
-    app = create_app(Config(ai={"providers": deepcopy(PROVIDERS)}), tmp_path)
+    app = create_app(Config(ai={"providers": deepcopy(PROVIDERS)}, workflows=[{
+        "id": "fixture-feed", "enabled": False, "interval": "1d",
+        "sources": [
+            {"id": "current", "url": "https://fixture.example/current.xml"},
+            {"id": "disabled", "url": "https://fixture.example/disabled.xml", "enabled": False},
+            {"id": "legacy-disabled", "enabled": False,
+             "url": "https://github.com/fixture/disabled/releases.atom"},
+        ],
+    }]), tmp_path)
 
     @app.post("/fixture/ai-call")
     async def call(request: Request, context: AIRequestContext = Depends(authorize_generation)):
@@ -74,6 +83,10 @@ def client(tmp_path, monkeypatch):
         return JSONResponse({"text": result}, headers=auth.NO_STORE)
 
     with TestClient(app, base_url="https://testserver") as result:
+        app.state.pollers["fixture-feed"].store.ingest("current", [Item(
+            guid="fixture-guid", title="Original title", content="<p>Original fixture body.</p>",
+            link="https://fixture.example/article", published=None, summary="", source="fixture",
+        )], {}, [])
         yield result
 
 
