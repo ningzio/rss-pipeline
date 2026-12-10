@@ -1,0 +1,77 @@
+"""Authenticated request boundary for the reader generation service."""
+
+from typing import Self
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import Field, ValidationError, model_validator
+
+from ..auth import fail, require_reader_subject
+from ..config import Identifier, StrictModel
+from .models import ReaderAIKind
+from .policy import AIRequestContext
+
+MAX_BODY = 8192
+
+
+def require_ai_subject(request: Request):
+    # Emergency bearer tokens cannot substitute for an ordinary reader login,
+    # including on installations with emergency administration disabled.
+    if request.headers.get("authorization") is not None:
+        fail("authentication_required", 401, "请使用阅读账户登录")
+    try:
+        return require_reader_subject(request)
+    except HTTPException as exc:
+        if exc.status_code == 401:
+            fail("authentication_required", 401, "请使用阅读账户登录")
+        raise
+
+
+router = APIRouter(prefix="/reader/api/ai", dependencies=[Depends(require_ai_subject)])
+
+
+class GenerateRequest(StrictModel):
+    # The client supplies article identity and output kind, never model settings.
+    feed_id: Identifier
+    guid: str = Field(min_length=1, max_length=2048)
+    kind: ReaderAIKind
+    language: str = Field(default="zh", min_length=1, max_length=64, pattern=r"^\S(?:.*\S)?$")
+
+    @model_validator(mode="after")
+    def translation_language(self) -> Self:
+        if self.kind == "translation" and "language" not in self.model_fields_set:
+            raise ValueError("translation requires an explicit target language")
+        return self
+
+
+async def authorize_generation(
+    request: Request, user: dict = Depends(require_ai_subject),
+) -> AIRequestContext:
+    # Parse after authentication, so malformed anonymous requests also return 401.
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > MAX_BODY:
+            fail("invalid_request", 422, "AI 请求格式有误")
+        body.extend(chunk)
+    try:
+        parameters = GenerateRequest.model_validate_json(body, strict=True)
+    except ValidationError as exc:
+        code = (
+            "unsupported_language"
+            if all(error["loc"] == ("language",) for error in exc.errors()) else "invalid_request"
+        )
+        fail(code, 422, "AI 请求格式有误")
+    context = AIRequestContext(
+        user_id=user["user_id"], feed_id=parameters.feed_id, guid=parameters.guid,
+        kind=parameters.kind, language=parameters.language,
+    )
+    await request.app.state.reader_ai_policy.check(context)
+    return context
+
+
+@router.post("/generate")
+async def generate(request: Request, context: AIRequestContext = Depends(authorize_generation)):
+    models = request.app.state.reader_ai_models
+    models.resolve(context.kind)
+    # Article authorization, artifact persistence and SSE generation are connected
+    # in subsequent implementation units. Never call a model before they exist.
+    fail("ai_provider_unavailable", 503, "AI 生成服务暂不可用")
