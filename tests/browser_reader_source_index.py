@@ -20,6 +20,7 @@ VIEWS = {"article": "文章", "social": "社媒", "picture": "图片", "video": 
 
 def install(context, base):
     subscriptions, assets, read_keys = [], [], []
+    counts = {view: {"total": 0, "unread": 0, "entries": []} for view in VIEWS}
     for view, title in VIEWS.items():
         for source, count in (("Alpha", 2), ("Beta", 1)):
             identity = f"source-index-{view}-{source}"
@@ -30,6 +31,7 @@ def install(context, base):
             items = []
             for index in range(count):
                 guid = f"{identity}-{index}"
+                counts[view]["entries"].append({"feed_id": identity, "guid": guid, "read": False})
                 body = "<p>隔离来源筛选夹具。</p>"
                 if view == "picture":
                     body += f'<img src="{base}/fixtures/mountain.jpg" alt="山脊">'
@@ -49,8 +51,12 @@ def install(context, base):
             xml += "</channel></rss>"
             context.route(f"**/feeds/{identity}.xml*", lambda route, request, body=xml: route.fulfill(
                 content_type="application/rss+xml", body=body))
+    for value in counts.values():
+        value["total"] = value["unread"] = len(value["entries"])
     context.route("**/reader/api/subscriptions", lambda route: route.fulfill(
         json={"subscriptions": subscriptions}))
+    context.route("**/reader/api/view-counts", lambda route: route.fulfill(
+        json={"subject": None, "views": counts}))
     context.route("**/reader/api/audio", lambda route: route.fulfill(
         json={"assets": assets, "authenticated": False}))
     context.add_init_script("""(() => {
@@ -90,6 +96,7 @@ def title_picker(page, output, label):
         expect(trigger).to_have_attribute("aria-expanded", "true")
         expect(page.locator("#view-bottom")).to_be_visible()
         expect(page.locator("#view-bottom .active")).to_be_focused()
+        expect(page.locator('#view-bottom [data-view="article"] .count')).to_have_text("2 / 3")
         result["taps"].append({"part": selector, "point": point, "hit": hit, "opened": True})
         page.screenshot(path=str(output / f"{label}-title-{len(result['taps'])}-opened.png"))
         page.keyboard.press("Tab")
@@ -129,8 +136,9 @@ def round_trip(page, output, label, view, unread_only=False):
     entries = page.locator("#article-list > [data-entry]")
     expect(entries).to_have_count(total)
     original_keys = entries.evaluate_all("rows => rows.map(row => row.dataset.entry)")
-    summary = page.locator("#continuity-summary").text_content()
-    assert summary == ("3 条未听完" if view == "podcast" else "2 篇未读")
+    summary = "3 条未听完" if view == "podcast" else "2 篇未读"
+    # Feed rows can render before the asynchronous read-state migration settles.
+    expect(page.locator("#continuity-summary")).to_have_text(summary)
     expect(page.locator("#source-picker-name")).to_have_text("全部来源")
     expect(page.locator("#source-picker-count")).to_have_text("2")
     page.locator("#toggle-workflows").click()
@@ -222,6 +230,9 @@ def matrix(browser, base, output, width, theme):
     # An empty view still has an explicit route back to its unfiltered list.
     context.route("**/reader/api/subscriptions", lambda route: route.fulfill(
         json={"subscriptions": []}))
+    context.route("**/reader/api/view-counts", lambda route: route.fulfill(
+        json={"subject": None, "views": {
+            view: {"total": 0, "unread": 0, "entries": []} for view in VIEWS}}))
     context.route("**/reader/api/audio", lambda route: route.fulfill(
         json={"assets": [], "authenticated": False}))
     page.reload()
