@@ -91,9 +91,73 @@
     </section>
     <div id="reader-tools" class="reader-tools" role="group" aria-label="阅读工具">
       <button id="share-article" class="reader-tool icon" type="button" aria-label="分享文章" data-tip="分享" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 12V2.5m-3.5 3.5L10 2.5 13.5 6M6 8H4.5v9h11V8H14"/></svg></button>
+      <button id="reader-ai" class="reader-tool icon" type="button" aria-label="AI 助手" aria-haspopup="menu" aria-expanded="false" aria-controls="reader-ai-menu" data-tip="AI 助手" hidden>AI 助手</button>
       <a id="original-link" class="reader-tool icon" target="_blank" rel="noopener noreferrer" aria-label="阅读原文" data-tip="阅读原文" aria-disabled="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M11 3h6v6m0-6-9 9M8 4H3v13h13v-5"/></svg></a>
       <button id="back-to-top" class="reader-tool icon" type="button" aria-label="回到顶部" data-tip="回到顶部" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h12m-6 14V7m-5 5 5-5 5 5"/></svg></button>
     </div>
+    <div id="reader-ai-menu" class="reader-ai-menu" role="menu" aria-label="AI 助手" hidden>
+      <button id="reader-ai-summary" type="button" role="menuitem"><span>快速总结</span><span class="reader-ai-menu-note">按需生成</span></button>
+      <button id="reader-ai-translation-action" type="button" role="menuitem"><span>全文翻译</span><span class="reader-ai-menu-note">译为简体中文</span></button>
+      <button type="button" role="menuitem" disabled aria-disabled="true"><span>聊本文</span><span class="reader-ai-menu-note">即将推出</span></button>
+    </div>
+    <section id="reader-ai-panel" class="reader-ai-panel" aria-labelledby="reader-ai-panel-title" hidden>
+      <header class="reader-ai-panel-head">
+        <span class="reader-ai-mark" aria-hidden="true">AI</span>
+        <div><h2 id="reader-ai-panel-title">文章总结</h2><p id="reader-ai-panel-caption">只对当前文章生成</p></div>
+        <button id="reader-ai-panel-close" class="reader-ai-close" type="button" aria-label="关闭总结"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg></button>
+      </header>
+      <div class="reader-ai-panel-body">
+        <p id="reader-ai-summary-status" class="reader-ai-status" role="status" aria-live="polite"></p>
+        <div id="reader-ai-summary-waiting" class="reader-ai-summary-state" hidden>
+          <div class="reader-ai-shimmer" aria-hidden="true"><span></span><span></span><span></span></div>
+          <p>正在读取文章并整理要点…</p>
+        </div>
+        <div id="reader-ai-summary-copy" class="reader-ai-summary-copy" aria-live="polite" aria-atomic="false" hidden></div>
+        <div id="reader-ai-summary-error" class="reader-ai-error" role="alert" hidden>
+          <p>暂时没有拿到总结。原文仍可继续阅读。</p>
+          <button id="reader-ai-summary-retry" type="button" class="reader-ai-action-primary">重试生成</button>
+        </div>
+        <div class="reader-ai-panel-actions">
+          <button id="reader-ai-copy" type="button" class="reader-ai-action" hidden>复制要点</button>
+          <button type="button" class="reader-ai-action" disabled aria-disabled="true">聊本文 · 即将推出</button>
+        </div>
+      </div>
+    </section>
+    <section id="reader-ai-translation" class="reader-ai-translation" aria-labelledby="reader-ai-translation-heading" hidden>
+      <header class="reader-ai-translation-head">
+        <div class="reader-ai-translation-heading"><span>全文翻译</span><h2 id="reader-ai-translation-heading"></h2></div>
+        <div class="reader-ai-translation-mobile-focus" role="group" aria-label="移动端对照顺序">
+          <button type="button" data-translation-focus="original" aria-pressed="true">原文优先</button>
+          <button type="button" data-translation-focus="translated" aria-pressed="false">译文优先</button>
+        </div>
+        <button id="reader-ai-translation-close" class="reader-ai-action" type="button">返回原文</button>
+      </header>
+      <div id="reader-ai-translation-state" class="reader-ai-translation-state" role="status" aria-live="polite" hidden></div>
+      <div id="reader-ai-translation-error" class="reader-ai-error reader-ai-translation-error" role="alert" hidden>
+        <p>全文翻译暂时失败。原文仍可继续阅读。</p>
+        <button id="reader-ai-translation-retry" type="button" class="reader-ai-action-primary">重试翻译</button>
+      </div>
+      <div class="reader-ai-translation-panes" data-translation-focus="original">
+        <article class="reader-ai-translation-pane reader-ai-source-pane" aria-labelledby="reader-ai-source-label">
+          <header><h3 id="reader-ai-source-label">原文</h3></header>
+          <div id="reader-ai-source-content" class="reader-ai-translation-copy"></div>
+        </article>
+        <article class="reader-ai-translation-pane reader-ai-result-pane" aria-labelledby="reader-ai-result-label">
+          <header><h3 id="reader-ai-result-label">译文 · 简体中文</h3></header>
+          <div id="reader-ai-result-content" class="prose reader-ai-translation-copy reader-ai-result-copy"></div>
+        </article>
+      </div>
+    </section>
+    <dialog id="reader-ai-login-guide" class="reader-ai-login-guide" aria-labelledby="reader-ai-login-title" aria-describedby="reader-ai-login-message">
+      <div class="reader-ai-login-head"><span class="reader-ai-mark" aria-hidden="true">AI</span><h2 id="reader-ai-login-title">登录后使用 AI</h2></div>
+      <p>登录漫读后，才能为当前文章生成 AI 内容。</p>
+      <p id="reader-ai-login-message" class="reader-ai-login-message"></p>
+      <p class="reader-ai-login-note">文章位置会保留。登录后才会发送 AI 请求，正文不会自动出现 AI 内容。</p>
+      <div class="reader-ai-login-actions">
+        <button id="reader-ai-login-start" type="button" class="reader-ai-action-primary">登录漫读</button>
+        <button id="reader-ai-login-continue" type="button" class="reader-ai-action">先继续阅读</button>
+      </div>
+    </dialog>
     <div id="share-toast" class="share-toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
   </dialog>
     <div id="read-undo-toast" class="read-undo-toast" hidden>

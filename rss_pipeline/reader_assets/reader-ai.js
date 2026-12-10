@@ -1,0 +1,410 @@
+const AI_ENDPOINT = "/reader/api/ai/generate";
+
+function describeError(code, status) {
+  if (status === 401 || code === "authentication_required") return "登录状态已失效，请重新登录后重试。";
+  if (status === 404 || code === "article_not_found") return "这篇文章已不可用，请返回列表后重试。";
+  if (status === 409 || code === "identity_context_changed") return "登录账号已改变，请重新打开 AI 助手后重试。";
+  if (status === 403 || code === "ai_access_denied") return "当前账号暂时无法使用 AI。你仍可继续阅读原文。";
+  if (code === "ai_model_unconfigured") return "在线生成服务尚未配置，请稍后再试。";
+  if (status === 422 || ["invalid_request", "unsupported_language"].includes(code)) return "暂时无法处理这次请求，请重新打开文章后重试。";
+  if (status === 503 || code === "ai_provider_unavailable") return "生成服务暂时不可用，请稍后重试。";
+  if (status === 504 || code === "ai_timeout") return "生成超时，请重试。";
+  if (status === 429 || code === "quota_exceeded") return "暂时无法发起请求，请稍后重试。";
+  return "网络连接中断，暂时没有收到结果。";
+}
+
+export function parseSSEFrame(frame) {
+  const lines = frame.split(/\r?\n/u);
+  let event = "message";
+  const data = [];
+  for (const line of lines) {
+    if (!line || line.startsWith(":")) continue;
+    const colon = line.indexOf(":");
+    const field = colon < 0 ? line : line.slice(0, colon);
+    const value = colon < 0 ? "" : line.slice(colon + 1).replace(/^ /u, "");
+    if (field === "event") event = value;
+    else if (field === "data") data.push(value);
+  }
+  if (!data.length) return null;
+  try { return { event, data: JSON.parse(data.join("\n")) }; }
+  catch { throw new Error("AI 服务返回了无法读取的事件。"); }
+}
+
+export function createSSEParser(onEvent) {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  function consume(text) {
+    buffer += text;
+    const events = [];
+    let match;
+    while ((match = /\r?\n\r?\n/u.exec(buffer))) {
+      const frame = buffer.slice(0, match.index);
+      buffer = buffer.slice(match.index + match[0].length);
+      const parsed = parseSSEFrame(frame);
+      if (parsed) { events.push(parsed); onEvent(parsed); }
+    }
+    return events;
+  }
+  return {
+    feed(chunk) { return consume(decoder.decode(chunk, { stream: true })); },
+    finish() {
+      consume(decoder.decode());
+      if (buffer.trim()) {
+        const final = parseSSEFrame(buffer);
+        if (final) onEvent(final);
+      }
+      buffer = "";
+    },
+  };
+}
+
+function loginReturnPath() {
+  return location.pathname.startsWith("/reader/feeds/") ? location.pathname + location.search : "/reader";
+}
+
+export function mountReaderAI(options) {
+  const {
+    trigger, menu, summaryAction, translationAction, panel, panelClose, summaryStatus,
+    summaryWaiting, summaryCopy, summaryError, summaryRetry, copyButton, translation,
+    translationHeading, translationClose, translationState, translationError, translationRetry,
+    translationPanes, sourceContent, resultContent, focusButtons, loginGuide, loginMessage,
+    loginStart, loginContinue, originalScroller, getIdentity, getEntry, makeOriginalContent,
+    renderTranslatedHTML, getTitle, openLogin,
+  } = options;
+  let activeEntry = null;
+  let activeController = null;
+  let requestSequence = 0;
+  let summaryResult = "";
+  let restoreFocus = null;
+  let previousScrollerTop = 0;
+  let pendingLogin = false;
+  const mobile = matchMedia("(max-width:767px)");
+  const sourcePane = sourceContent.closest(".reader-ai-translation-pane");
+  const resultPane = resultContent.closest(".reader-ai-translation-pane");
+
+  const setMenu = open => {
+    menu.hidden = !open;
+    trigger.setAttribute("aria-expanded", String(open));
+  };
+  function abortRequest() {
+    requestSequence++;
+    activeController?.abort();
+    activeController = null;
+  }
+  function restoreReaderFocus() {
+    if (restoreFocus?.isConnected) restoreFocus.focus({ preventScroll: true });
+    else trigger.focus({ preventScroll: true });
+    restoreFocus = null;
+  }
+  function closePanel(focus = true) {
+    if (restoreFocus && panel.contains(restoreFocus)) restoreFocus = trigger;
+    panel.hidden = true;
+    document.body.classList.remove("reader-ai-panel-open");
+    if (focus) restoreReaderFocus();
+  }
+  function closeTranslation(focus = true) {
+    abortRequest();
+    if (restoreFocus && translation.contains(restoreFocus)) restoreFocus = trigger;
+    if (!translation.hidden) {
+      translation.hidden = true;
+      originalScroller.hidden = false;
+      originalScroller.scrollTop = previousScrollerTop;
+    }
+    if (focus) restoreReaderFocus();
+  }
+  function closeLoginGuide(focus = true) {
+    if (loginGuide.open) loginGuide.close();
+    if (focus) restoreReaderFocus();
+  }
+  function showLogin(kind) {
+    abortRequest();
+    closePanel(false);
+    closeTranslation(false);
+    restoreFocus = trigger;
+    loginMessage.textContent = kind === "summary"
+      ? "你刚刚点击了“快速总结”。"
+      : "你刚刚点击了“全文翻译”。";
+    setMenu(false);
+    if (!loginGuide.open) loginGuide.showModal();
+    loginStart.focus({ preventScroll: true });
+  }
+  function begin(kind) {
+    const identity = getIdentity();
+    const entry = getEntry();
+    if (!entry?.guid || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/u.test(entry.workflowId)) return;
+    if (identity.status !== "authenticated" || !identity.subject) {
+      showLogin(kind);
+      return;
+    }
+    restoreFocus = trigger;
+    setMenu(false);
+    abortRequest();
+    renderInitialState(kind);
+    const requestId = requestSequence;
+    activeController = new AbortController();
+    void request(entry, kind, requestId, activeController);
+  }
+  function renderInitialState(kind) {
+    if (kind === "summary") {
+      closeTranslation(false);
+      panel.hidden = false;
+      document.body.classList.add("reader-ai-panel-open");
+      summaryResult = "";
+      summaryCopy.textContent = "";
+      summaryCopy.hidden = true;
+      summaryError.hidden = true;
+      summaryWaiting.hidden = false;
+      copyButton.hidden = true;
+      summaryStatus.textContent = "正在准备总结…";
+      requestAnimationFrame(() => panelClose.focus({ preventScroll: true }));
+      return;
+    }
+    panel.hidden = true;
+    document.body.classList.remove("reader-ai-panel-open");
+    translationError.hidden = true;
+    translationState.hidden = false;
+    translationState.textContent = "正在准备全文翻译…";
+    translationHeading.textContent = getTitle();
+    if (translation.hidden) previousScrollerTop = originalScroller.scrollTop;
+    translation.hidden = false;
+    originalScroller.hidden = true;
+    const original = makeOriginalContent();
+    original.removeAttribute("id");
+    original.querySelectorAll("[id]").forEach(node => node.removeAttribute("id"));
+    sourceContent.replaceChildren(original);
+    resultContent.replaceChildren();
+    translationPanes.scrollTop = 0;
+    for (const pane of translationPanes.children) pane.scrollTop = 0;
+    setTranslationFocus("original");
+    requestAnimationFrame(() => translationClose.focus({ preventScroll: true }));
+  }
+  function setTranslationFocus(focus) {
+    translationPanes.dataset.translationFocus = focus;
+    for (const button of focusButtons) button.setAttribute("aria-pressed", String(button.dataset.translationFocus === focus));
+    syncTranslationOrder();
+    translationPanes.scrollTop = 0;
+  }
+  function syncTranslationOrder() {
+    const translatedFirst = mobile.matches && translationPanes.dataset.translationFocus === "translated";
+    const panes = translatedFirst ? [resultPane, sourcePane] : [sourcePane, resultPane];
+    if (translationPanes.firstElementChild !== panes[0]) translationPanes.replaceChildren(...panes);
+  }
+  function finish(kind, event) {
+    if (kind === "summary") {
+      summaryWaiting.hidden = true;
+      summaryError.hidden = true;
+      summaryStatus.textContent = event.data.origin === "preprocess"
+        ? "已就绪 · 预处理产物"
+        : "已完成 · 原文未被改写";
+      summaryResult = summaryCopy.textContent;
+      copyButton.hidden = !summaryResult;
+    } else {
+      translationState.hidden = false;
+      translationState.textContent = event.data.origin === "preprocess"
+        ? "译文已就绪 · 预处理产物"
+        : "翻译完成 · 原文未被改写";
+    }
+  }
+  function fail(kind, error) {
+    if (kind === "summary") {
+      summaryWaiting.hidden = true;
+      summaryError.hidden = false;
+      summaryError.querySelector("p").textContent = error.message;
+      summaryStatus.textContent = "生成失败";
+    } else {
+      translationState.hidden = true;
+      translationError.hidden = false;
+      translationError.querySelector("p").textContent = error.message;
+    }
+  }
+  async function request(entry, kind, requestId, controller) {
+    const identity = getIdentity();
+    const language = "zh";
+    let sawDone = false;
+    let sawError = false;
+    let meta = null;
+    let reader;
+    const accumulated = [];
+    const parser = createSSEParser(event => {
+      if (requestId !== requestSequence || activeEntry?.key !== entry.key || sawDone || sawError) return;
+      if (event.event === "meta") {
+        meta = event.data;
+        if (typeof meta?.request_id !== "string" || meta.kind !== kind
+            || !["preprocess", "runtime", "miss"].includes(meta.cache)) {
+          throw new Error("AI 服务返回了不完整的请求状态。");
+        }
+        if (kind === "summary") summaryStatus.textContent = meta.cache === "preprocess"
+          ? "已命中预处理结果…" : "正在生成总结…";
+        else translationState.textContent = meta.cache === "preprocess"
+          ? "已命中预处理译文…" : "正在准备全文翻译…";
+      } else if (event.event === "delta" && typeof event.data?.text === "string") {
+        if (!meta) throw new Error("AI 服务返回了顺序错误的事件。");
+        accumulated.push(event.data.text);
+        if (kind === "summary") {
+          summaryWaiting.hidden = true;
+          summaryCopy.hidden = false;
+          summaryCopy.textContent += event.data.text;
+          summaryStatus.textContent = "正在生成总结…";
+        } else {
+          translationState.textContent = "正在流式生成译文…";
+          renderTranslatedHTML(accumulated.join(""), resultContent, entry.baseURL);
+        }
+      } else if (event.event === "done") {
+        if (!meta || event.data?.kind !== kind || event.data.language !== language
+            || typeof event.data.artifact_id !== "string"
+            || !["preprocess", "realtime"].includes(event.data.origin)
+            || typeof event.data.usage?.estimated !== "boolean") {
+          throw new Error("AI 服务返回了不完整的完成状态。");
+        }
+        sawDone = true;
+        finish(kind, event);
+      } else if (event.event === "error") {
+        sawError = true;
+        if (event.data?.code === "authentication_required") { showLogin(kind); return; }
+        fail(kind, new Error(describeError(event.data?.code)));
+      }
+    });
+    try {
+      const response = await fetch(AI_ENDPOINT, {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "text/event-stream",
+          "X-Reader-Subject": identity.subject,
+        },
+        body: JSON.stringify({ feed_id: entry.workflowId, guid: entry.guid, kind, language }),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(180000)]),
+      });
+      if (requestId !== requestSequence || controller.signal.aborted) return;
+      if (response.status === 401) {
+        showLogin(kind);
+        return;
+      }
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw Object.assign(new Error(describeError(body.code, response.status)), { status: response.status });
+      }
+      if (!response.headers.get("content-type")?.toLowerCase().includes("text/event-stream") || !response.body) {
+        throw new Error("生成服务返回了无法读取的内容。");
+      }
+      reader = response.body.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done || requestId !== requestSequence) break;
+        parser.feed(value);
+        if (sawDone || sawError) break;
+      }
+      parser.finish();
+      if (requestId !== requestSequence) return;
+      if (sawError) return;
+      if (!sawDone) throw new Error("连接提前结束，结果尚未完成。请重试。");
+    } catch (error) {
+      if (requestId !== requestSequence || error.name === "AbortError") return;
+      if (error.name === "TimeoutError") error.message = "生成超时，请重试。";
+      fail(kind, error);
+    } finally {
+      await reader?.cancel().catch(() => {});
+      reader?.releaseLock();
+      if (activeController === controller) activeController = null;
+    }
+  }
+  function retry(kind) {
+    if (!activeEntry || activeEntry.key !== getEntry()?.key) return;
+    begin(kind);
+  }
+  function suspend() {
+    abortRequest();
+    setMenu(false);
+    closePanel(false);
+    closeTranslation(false);
+    restoreFocus = null;
+    pendingLogin = false;
+    if (loginGuide.open) loginGuide.close();
+  }
+  function sync(entry) {
+    const changed = activeEntry?.key !== entry?.key;
+    activeEntry = entry;
+    if (changed) suspend();
+    trigger.hidden = !entry || !entry.guid || !["article", "notification"].includes(entry.view) || !originalScroller.isConnected;
+  }
+  function closeTopLayer() {
+    if (loginGuide.open) { closeLoginGuide(); return true; }
+    if (!translation.hidden) { closeTranslation(); return true; }
+    if (!panel.hidden) { abortRequest(); closePanel(); return true; }
+    if (!menu.hidden) { setMenu(false); trigger.focus({ preventScroll: true }); return true; }
+    return false;
+  }
+  trigger.addEventListener("click", () => {
+    if (menu.hidden) {
+      setMenu(true);
+      menu.querySelector('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
+    } else setMenu(false);
+  });
+  menu.addEventListener("click", event => {
+    const item = event.target.closest("[role='menuitem']:not(:disabled)");
+    if (!item) return;
+    if (item === summaryAction) begin("summary");
+    else if (item === translationAction) begin("translation");
+  });
+  menu.addEventListener("keydown", event => {
+    const items = [...menu.querySelectorAll('[role="menuitem"]:not(:disabled)')];
+    const current = items.indexOf(document.activeElement);
+    if (event.key === "Escape") { event.preventDefault(); setMenu(false); trigger.focus(); }
+    else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+      event.preventDefault();
+      const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
+        : (current + (event.key === "ArrowUp" ? -1 : 1) + items.length) % items.length;
+      items[next]?.focus();
+    }
+  });
+  document.addEventListener("pointerdown", event => {
+    if (!menu.hidden && !menu.contains(event.target) && !trigger.contains(event.target)) setMenu(false);
+  });
+  document.addEventListener("focusin", event => {
+    if (!menu.hidden && !menu.contains(event.target) && event.target !== trigger) setMenu(false);
+  });
+  panelClose.addEventListener("click", () => { abortRequest(); closePanel(); });
+  summaryRetry.addEventListener("click", () => retry("summary"));
+  translationRetry.addEventListener("click", () => retry("translation"));
+  for (const button of focusButtons) button.addEventListener("click", () => setTranslationFocus(button.dataset.translationFocus));
+  translationClose.addEventListener("click", () => closeTranslation());
+  loginStart.addEventListener("click", () => {
+    pendingLogin = true;
+    if (loginGuide.open) loginGuide.close();
+  });
+  loginContinue.addEventListener("click", () => closeLoginGuide());
+  loginGuide.addEventListener("close", () => {
+    if (pendingLogin) {
+      pendingLogin = false;
+      requestAnimationFrame(() => {
+        trigger.focus({ preventScroll: true });
+        openLogin({ returnTo: loginReturnPath() });
+      });
+    } else if (restoreFocus) restoreReaderFocus();
+  });
+  loginGuide.addEventListener("click", event => { if (event.target === loginGuide) closeLoginGuide(); });
+  loginGuide.addEventListener("cancel", () => { restoreFocus = trigger; });
+  copyButton.addEventListener("click", async () => {
+    if (!summaryResult) return;
+    try {
+      await navigator.clipboard.writeText(summaryResult);
+      copyButton.textContent = "已复制";
+      setTimeout(() => { if (copyButton.isConnected) copyButton.textContent = "复制要点"; }, 1800);
+    } catch { summaryStatus.textContent = "无法访问剪贴板，请手动选择总结文本复制。"; }
+  });
+  window.addEventListener("pagehide", suspend);
+  mobile.addEventListener("change", syncTranslationOrder);
+  window.addEventListener("reader:identitychange", suspend);
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.defaultPrevented
+        || document.querySelector('dialog[open]:not(#reader-layer):not(#reader-ai-login-guide)')) return;
+    const open = loginGuide.open || !translation.hidden || !panel.hidden || !menu.hidden;
+    if (!open) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    closeTopLayer();
+  }, true);
+  return { sync, suspend, closeTopLayer };
+}
