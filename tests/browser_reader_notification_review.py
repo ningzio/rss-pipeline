@@ -1,0 +1,256 @@
+"""Notification review in real Chromium, with synthetic subscription fixtures.
+
+Run against reader_views_fixture.py using --base-url and --artifacts outside git.
+Anonymous reads use the real IndexedDB store. No production origins are allowed.
+"""
+
+import argparse
+import hashlib
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from urllib.parse import urlparse
+from xml.sax.saxutils import escape
+
+from browser_reader_continuity_media import choose
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+TOTAL = 24
+
+
+def identity(value):
+    return "urn:rss-pipeline:" + hashlib.sha256(value.encode()).hexdigest()
+
+
+def install(context, base, mode="normal"):
+    subscriptions, entries, feeds, held = [], [], {}, []
+    now = datetime.now(UTC)
+    for key, source_title, count in [
+        ("updates-a", "更新通知", 16),
+        ("updates-b", "非常长的更新来源名称用于核查省略号与头像对齐", 8),
+        ("updates-empty", "尚无更新", 0),
+    ]:
+        subscriptions.append({"id": key, "workflow_id": key, "title": source_title,
+                              "view": "notification", "kind": "aggregation", "status": "ready",
+                              "url": base + "/fixtures/" + key + ".xml",
+                              "source_images": {"fixture": base + "/fixtures/avatar.jpg"}})
+        items = []
+        for index in range(count if mode != "empty" else 0):
+            guid = identity(key + str(index))
+            entries.append({"feed_id": key, "guid": guid, "read": False})
+            title = ("很长的更新标题：保留换行与完整可访问名称 " + "LongUnbrokenReleaseTitle" * 6
+                     if index == 0 else f"更新说明 {index + 1}.0")
+            body = "" if index == 1 else "<p>更新内容与变更说明，保留通知的完整正文。</p>" * 90
+            date = (now - timedelta(minutes=index * 30 + 10)).strftime(
+                "%a, %d %b %Y %H:%M:%S GMT")
+            items.append(f"<item><guid>{guid}</guid><title>{escape(title)}</title>"
+                         f"<link>https://fixtures.example.org/{key}/{index}</link>"
+                         f"<pubDate>{date}</pubDate><source id=\"fixture\">{escape(source_title)}</source>"
+                         f"<description>{escape(body)}</description></item>")
+        feeds[key] = '<rss version="2.0"><channel><title>通知夹具</title>' + "".join(items) + "</channel></rss>"
+
+    views = {view: {"total": 0, "unread": 0, "entries": []}
+             for view in ("article", "social", "picture", "video", "notification", "podcast")}
+    if mode != "no-sources":
+        views["notification"].update(total=len(entries), unread=len(entries), entries=entries)
+    context.route("**/reader/api/subscriptions", lambda route: route.fulfill(
+        json={"subscriptions": [] if mode == "no-sources" else subscriptions}))
+    context.route("**/reader/api/view-counts", lambda route: route.fulfill(
+        json={"subject": None, "views": views}))
+
+    def xml(route):
+        key = urlparse(route.request.url).path.rsplit("/", 1)[-1].removesuffix(".xml")
+        if mode == "loading":
+            held.append((route, feeds[key]))
+        elif mode == "failure":
+            route.fulfill(status=503, body="staging fixture unavailable")
+        else:
+            route.fulfill(content_type="application/rss+xml", body=feeds[key])
+
+    context.route("**/fixtures/updates-*.xml*", xml)
+    context.route("**/fixtures/avatar.jpg", lambda route: route.fulfill(
+        path=str(ROOT / "tests/fixtures/reader-mountain.jpg"), content_type="image/jpeg"))
+    return {"subscriptions": subscriptions, "view_counts": views, "held": held}
+
+
+def geometry(page):
+    return page.locator(".notification-list .entry").evaluate_all("""rows => rows.map(row => {
+      const box=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height}};
+      const style=e=>{const s=getComputedStyle(e);return Object.fromEntries(
+        ['fontSize','lineHeight','fontWeight','color','backgroundColor','padding','margin','gap',
+         'borderBottom','borderRadius','boxShadow','alignItems','overflow','textOverflow',
+         'whiteSpace','webkitLineClamp','objectFit'].map(k=>[k,s[k]]))};
+      const selectors=['.entry-source','.source-monogram','.source-monogram img',
+        '.entry-source-label','.entry-content','.entry-title','.entry-excerpt','.entry-end',
+        '.entry-time','.read-label'];
+      const range=e=>{const r=new Range();r.selectNodeContents(e);return box(r)};
+      return {key:row.dataset.entry,box:box(row),style:style(row),
+        border:style(row.parentElement),baseline:{source:range(row.querySelector('.entry-source-label')),
+        time:range(row.querySelector('time'))},elements:Object.fromEntries(selectors.map(sel=>{
+          const e=row.querySelector(sel);return [sel,e?{box:box(e),style:style(e),
+            scrollWidth:e.scrollWidth,clientWidth:e.clientWidth}:null];}))};
+    })""")
+
+
+def capture(page, output, name, detail=False):
+    page.evaluate("document.fonts.ready")
+    page.mouse.move(0, 0)
+    page.screenshot(path=str(output / (name + ".png")))
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth"), name
+    assert page.locator("#timeline-scroll").evaluate("e=>e.scrollWidth===e.clientWidth"), name
+    if detail:
+        page.screenshot(path=str(output / (name + "-detail-2x.png")),
+                        clip=page.locator(".entry").first.bounding_box(), scale="device")
+
+
+def presentation(page, output, label, width):
+    rows = page.locator(".entry")
+    title = rows.first.locator(".entry-title")
+    expect(title).to_have_css("font-size", "15px" if width >= 768 else "14px")
+    expect(title).to_have_css("font-weight", "600")
+    for image in page.locator(".source-monogram img").all():
+        image.evaluate("e=>e.decode()")
+    measured = geometry(page)
+    for row in measured:
+        assert abs(row["baseline"]["source"]["y"] - row["baseline"]["time"]["y"]) < .1, row
+        assert row["border"]["borderBottom"].startswith("1px solid"), row
+        assert row["style"]["boxShadow"] == "none", row
+        content = row["elements"][".entry-content"]["box"]
+        title_box = row["elements"][".entry-title"]["box"]
+        assert title_box["x"] >= content["x"] and title_box["w"] <= content["w"] + .1, row
+        excerpt = row["elements"][".entry-excerpt"]
+        if excerpt:
+            assert excerpt["box"]["y"] >= title_box["y"] + title_box["h"] + 3.9, row
+            assert excerpt["style"]["webkitLineClamp"] == "1", row
+        assert row["elements"][".source-monogram img"]["style"]["objectFit"] == "cover", row
+    capture(page, output, label + "-list", detail=True)
+    # Native button and complete accessible label keep wrapped titles operable.
+    rows.first.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#reader-layer")).to_be_visible()
+    assert "/reader/" in page.url
+    expect(page.locator("#original-link")).to_have_attribute(
+        "href", "https://fixtures.example.org/updates-a/0")
+    page.locator("#back-to-list").click()
+    expect(page.locator("#reader-layer")).to_be_hidden()
+    expect(page.locator(".entry.read")).to_have_count(1)
+    expect(page.locator(".entry.read .entry-title")).to_have_css("font-weight", "400")
+    expect(page.locator("#unread-summary")).to_have_text("23 条未读")
+    expect(page.locator('#view-rail [data-view="notification"] .count')).to_have_text("23 / 24")
+    capture(page, output, label + "-read", detail=True)
+    return measured
+
+
+def read_projection(page, output, label):
+    page.locator("#toggle-workflows").click()
+    expect(page.locator("#continuity-source-summary")).to_have_text("3 个来源，23 条未读")
+    expect(page.locator(".source-index-detail").first).to_have_text("24 条通知")
+    capture(page, output, label + "-sources")
+    page.locator(".continuity-source-row").filter(has_text="更新通知").click()
+    expect(page.locator(".entry")).to_have_count(16)
+    expect(page.locator("#unread-summary")).to_have_text("15 条未读")
+    page.locator("#toggle-workflows").click()
+    page.locator('.continuity-source-row[data-source="*"]').click()
+    page.locator('[data-read-filter="unread"]').click()
+    expect(page.locator(".entry")).to_have_count(23)
+    page.locator("#mark-workflow-read").click()
+    expect(page.locator("#undo-read")).to_be_enabled()
+    expect(page.locator("#read-undo-message")).to_have_text("已将 23 条通知标为已读")
+    expect(page.locator(".entry")).to_have_count(0)
+    expect(page.locator("#empty-title")).to_have_text("没有未读通知")
+    expect(page.locator("#empty-copy")).to_contain_text("所有通知仍在这里")
+    expect(page.locator("#empty-action")).to_have_text("查看全部通知")
+    expect(page.locator("#unread-summary")).to_have_text("0 条未读")
+    expect(page.locator('#view-rail [data-view="notification"] .count')).to_have_text("0 / 24")
+    capture(page, output, label + "-unread-empty")
+    page.locator("#undo-read").click()
+    expect(page.locator(".entry.unread")).to_have_count(23)
+    expect(page.locator("#unread-summary")).to_have_text("23 条未读")
+    page.locator("#mark-workflow-read").click()
+    expect(page.locator("#undo-read")).to_be_enabled()
+    expect(page.locator("#read-undo-toast")).to_be_hidden(timeout=8000)
+    page.reload()
+    expect(page.locator("#unread-summary")).to_have_text("0 条未读")
+    expect(page.locator(".entry")).to_have_count(0)
+    page.locator("#empty-action").click()
+    expect(page.locator(".entry.read")).to_have_count(24)
+    expect(page.locator("body")).to_have_attribute("data-view", "notification")
+    capture(page, output, label + "-all-read")
+    return {"open_return_counts": True, "source_counts": True,
+            "bulk_undo": True, "expiry_reload": True, "empty_recovery": True}
+
+
+def case(browser, base, output, width, theme, mode="normal"):
+    context = browser.new_context(viewport={"width": width, "height": 900 if width >= 768 else 844},
+                                  color_scheme=theme, has_touch=width < 768,
+                                  service_workers="block", device_scale_factor=2)
+    fixture = install(context, base, mode)
+    errors, consoles, requests = [], [], []
+    page = context.new_page()
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("console", lambda m: consoles.append(m.text) if m.type == "error" else None)
+    page.on("request", lambda r: requests.append({"method": r.method, "url": r.url,
+                                                 "body": r.post_data}))
+    page.goto(base + "/reader")
+    choose(page, "notification")
+    label = f"{width}-{theme}-{mode}"
+    result = {"fixture": {key: value for key, value in fixture.items() if key != "held"}}
+    if mode == "loading":
+        expect(page.locator("#loading-state")).to_be_visible()
+        expect(page.locator("#article-list")).to_have_attribute("aria-busy", "true")
+        capture(page, output, label)
+        for route, xml in fixture["held"]:
+            route.fulfill(content_type="application/rss+xml", body=xml)
+        expect(page.locator(".entry")).to_have_count(TOTAL)
+        expect(page.locator("#loading-state")).to_be_hidden()
+    elif mode == "normal":
+        expect(page.locator(".entry")).to_have_count(TOTAL)
+        expect(page.locator("#refresh")).to_be_enabled()
+        result["geometry"] = presentation(page, output, label, width)
+        result["read_states"] = read_projection(page, output, label)
+    else:
+        expect(page.locator("#empty-state")).to_be_visible()
+        expect(page.locator(".entry")).to_have_count(0)
+        expected = {"empty": "暂时没有条目", "no-sources": "这里还没有订阅源",
+                    "failure": "订阅暂时不可用"}[mode]
+        expect(page.locator("#empty-title")).to_have_text(expected)
+        capture(page, output, label)
+    assert not errors, errors
+    if mode != "failure":
+        assert not consoles, consoles
+    else:
+        assert all("503" in message for message in consoles), consoles
+    assert all(request["method"] in {"GET", "HEAD"} for request in requests), requests
+    result.update(js_errors=errors, console_errors=consoles, requests=requests)
+    context.close()
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base-url", required=True)
+    parser.add_argument("--artifacts", type=Path, required=True)
+    args = parser.parse_args()
+    assert urlparse(args.base_url).hostname in {"127.0.0.1", "localhost"}
+    output = args.artifacts.resolve()
+    assert not output.is_relative_to(ROOT)
+    output.mkdir(parents=True, exist_ok=True)
+    result = {}
+    with sync_playwright() as driver:
+        browser = driver.chromium.launch()
+        result["browser"] = browser.version
+        for width, theme in ((1440, "light"), (1440, "dark"), (390, "light"), (390, "dark")):
+            print(f"Checking {width}-{theme}", flush=True)
+            result[f"{width}-{theme}"] = case(browser, args.base_url, output, width, theme)
+        for mode in ("loading", "empty", "no-sources", "failure"):
+            for width, theme in ((390, "light"), (1440, "dark")):
+                result[f"{width}-{theme}-{mode}"] = case(
+                    browser, args.base_url, output, width, theme, mode)
+        browser.close()
+    (output / "results.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))
+    print("All notification checks passed.")
+
+
+if __name__ == "__main__":
+    main()
