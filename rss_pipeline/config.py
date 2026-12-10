@@ -15,7 +15,7 @@ from pydantic import (
     model_validator,
 )
 
-from .ai_catalog import BUILTINS, Protocol
+from .ai_catalog import BUILTINS, Protocol, supports_chat
 
 Identifier = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")]
 EnvName = Annotated[str, Field(pattern=r"^[A-Z_][A-Z0-9_]*$")]
@@ -219,8 +219,20 @@ class AIProvider(StrictModel):
         return prefix + model
 
 
+class AIReference(StrictModel):
+    provider: ProviderID
+    model: str = Field(min_length=1)
+
+
+class ReaderAIDefaults(StrictModel):
+    # Fixed server-side selection. No per-user defaults or model picker.
+    summary: AIReference | None = None
+    translation: AIReference | None = None
+
+
 class AIConfig(StrictModel):
     providers: list[AIProvider] = Field(default_factory=list)
+    reader_defaults: ReaderAIDefaults = Field(default_factory=ReaderAIDefaults)
 
     @model_validator(mode="after")
     def unique_ids(self) -> Self:
@@ -228,12 +240,20 @@ class AIConfig(StrictModel):
             raise ValueError("AI provider IDs must be unique")
         if len({provider.secret_name for provider in self.providers}) != len(self.providers):
             raise ValueError("AI provider IDs must derive distinct secret names")
+        providers = {provider.id: provider for provider in self.providers}
+        for kind in ("summary", "translation"):
+            reference = getattr(self.reader_defaults, kind)
+            if reference is None:
+                continue
+            label = f"ai.reader_defaults.{kind}"
+            provider = providers.get(reference.provider)
+            if provider is None:
+                raise ValueError(f"{label} references an unknown AI provider")
+            if reference.model not in {model.id for model in provider.models}:
+                raise ValueError(f"{label} references an unknown provider model")
+            if not supports_chat(reference.model):
+                raise ValueError(f"{label} requires a chat model")
         return self
-
-
-class AIReference(StrictModel):
-    provider: ProviderID
-    model: str = Field(min_length=1)
 
 
 class ActionStep(StrictModel):

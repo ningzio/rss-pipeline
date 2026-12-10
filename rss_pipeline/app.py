@@ -25,6 +25,9 @@ from .access import router as access_router
 from .admin import ASSETS
 from .admin import router as admin_router
 from .ai import AIClients
+from .ai_runtime.models import ReaderAIModels
+from .ai_runtime.policy import ReaderAIPolicy
+from .ai_runtime.routes import router as reader_ai_router
 from .audio import AudioService
 from .audio_media import PublicMedia
 from .audio_routes import ITUNES_NS
@@ -312,6 +315,10 @@ def create_app(
             public_fetcher = LimitedFetcher(fetcher or PublicFetcher(public_http))
             application.state.public_fetcher = public_fetcher
             models = ai or AIClients(credentials)
+            application.state.reader_ai_models = ReaderAIModels.capture(
+                settings.ai, models, credentials,
+            )
+            application.state.reader_ai_policy = ReaderAIPolicy()
             application.state.audio_ai = models
             application.state.audio_providers = providers
             application.state.audio = None
@@ -406,6 +413,9 @@ def create_app(
                 }
                 updated_providers = {provider.id: provider for provider in updated.ai.providers}
                 updated_models = ai or AIClients(updated_credentials)
+                updated_reader_models = ReaderAIModels.capture(
+                    updated.ai, updated_models, updated_credentials,
+                )
                 updated_workflows = {workflow.id: workflow for workflow in updated.workflows}
                 updated_pollers = {}
                 for workflow in updated_workflows.values():
@@ -472,6 +482,7 @@ def create_app(
                     application.state.active_config_revision = document.revision
                     application.state.audio_ai = models
                     application.state.audio_providers = providers
+                    application.state.reader_ai_models = updated_reader_models
 
             application.state.apply_config = apply_config
 
@@ -520,12 +531,13 @@ def create_app(
     @application.middleware("http")
     async def private_responses(request: Request, call_next):
         response = await call_next(request)
-        if request.url.path.startswith(("/reader/api/auth", "/reader/api/settings", "/reader/api/read-state", "/reader/api/view-counts", "/admin/api")):
+        if request.url.path.startswith(("/reader/api/auth", "/reader/api/settings", "/reader/api/read-state", "/reader/api/view-counts", "/reader/api/ai", "/admin/api")):
             response.headers["Cache-Control"] = "no-store"
             response.headers["Vary"] = "Cookie, Authorization"
         return response
     application.include_router(admin_router)
     application.include_router(auth_router)
+    application.include_router(reader_ai_router)
     application.include_router(read_state_router)
     application.include_router(reader_counts_router)
     application.include_router(access_router)

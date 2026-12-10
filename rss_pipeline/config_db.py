@@ -104,6 +104,17 @@ class ConfigDB:
             if not exists:
                 Database._backup(db, database.path, ".pre-config-db.bak")
                 db.executescript(_SCHEMA)
+            if not any(row["name"] == "reader_ai_json" for row in db.execute(
+                "PRAGMA table_info(config_state)"
+            )):
+                Database._backup(db, database.path, ".pre-reader-ai-config.bak")
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    if not any(row["name"] == "reader_ai_json" for row in db.execute(
+                        "PRAGMA table_info(config_state)"
+                    )):
+                        # Global configuration, kept on the existing state row.
+                        db.execute("ALTER TABLE config_state ADD COLUMN reader_ai_json TEXT")
             self._upgrade_reader(db)
             self._upgrade_podcast(db)
 
@@ -229,7 +240,11 @@ class ConfigDB:
                 )):
                     raise InvalidConfig(["数据库配置缺少版本，请先恢复备份"])
                 self._replace(db, data, settings, 1)
-                db.execute("INSERT INTO config_state(id, revision, reader_version) VALUES(1,1,1)")
+                defaults = data.get("ai", {}).get("reader_defaults")
+                db.execute(
+                    "INSERT INTO config_state(id, revision, reader_version, reader_ai_json) "
+                    "VALUES(1,1,1,?)", (_json(defaults) if defaults is not None else None,),
+                )
                 if "auth" in data:
                     db.execute("UPDATE config_state SET auth_json=? WHERE id=1", (_json(data["auth"]),))
         return self.load()
@@ -284,6 +299,12 @@ class ConfigDB:
                 "kind": row["kind"] if reader_schema else "aggregation",
             }, WorkflowConfig))
         data = {"ai": {"providers": providers}, "workflows": workflows}
+        if any(row["name"] == "reader_ai_json" for row in db.execute(
+            "PRAGMA table_info(config_state)"
+        )):
+            row = db.execute("SELECT reader_ai_json FROM config_state WHERE id=1").fetchone()
+            if row and row["reader_ai_json"] is not None:
+                data["ai"]["reader_defaults"] = json.loads(row["reader_ai_json"])
         if any(row["name"] == "auth_json" for row in db.execute("PRAGMA table_info(config_state)")):
             auth = db.execute("SELECT auth_json FROM config_state WHERE id=1").fetchone()
             if auth and auth["auth_json"] is not None:
@@ -347,6 +368,9 @@ class ConfigDB:
 
     @staticmethod
     def _replace(db: sqlite3.Connection, data: dict, settings: Config, revision: int) -> None:
+        defaults = data.get("ai", {}).get("reader_defaults")
+        db.execute("UPDATE config_state SET reader_ai_json=? WHERE id=1",
+                   (_json(defaults) if defaults is not None else None,))
         if "auth" in data:
             # The initial config_state row is inserted after this method returns.
             db.execute("UPDATE config_state SET auth_json=? WHERE id=1", (_json(data["auth"]),))

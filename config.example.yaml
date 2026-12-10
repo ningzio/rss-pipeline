@@ -13,6 +13,10 @@ ai:
       builtin_id: google
       models:
         - id: gemini-decision-1
+  # Fixed reader models; omit either reference to disable realtime generation.
+  reader_defaults:
+    summary: {provider: cpa-main, model: gpt-6.1-sol}
+    translation: {provider: cpa-main, model: gpt-6.1-sol}
 
 workflows:
   - id: tech-news-cn
