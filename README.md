@@ -29,8 +29,23 @@ install -m 0600 .env.example .env
 未配置某类模型时返回 `503 ai_model_unconfigured`，密钥缺失则返回
 `503 ai_provider_unavailable`。AI 请求必须使用普通阅读账户登录，写请求还需同源 Origin
 和匹配的 `X-Reader-Subject`；未登录返回 401。配额策略接缝当前默认放行。
-实时生成入口目前只交付模型与请求策略地基；文章授权、artifact 查询、计量和 SSE 生成由后续单元接入，
+实时生成入口已绑定登录发起用户的计量上下文；文章授权、artifact 查询和 SSE 生成由后续单元接入，
 模型已配置时生成入口暂返回 `503 ai_provider_unavailable`。
+
+AIClients 在每次 LiteLLM 模型调用结束时写一条 `ai_usage`，覆盖筛选、总结、翻译的每个
+分块、提示词优化与 TTS 的每次尝试。供应商计数标记 `provider`，缺失的输入/输出按字符估算，
+标记 `estimated` 或 `partial_estimated`；普通输入已扣除包含在上游总数中的缓存读写 token，
+缓存明细缺失用 `cache_detail_known=0` 表示。缺少音频输出 token 时不把音频字节当 token，
+输出计数暂为 0，质量标记仍明确为估算。流水仅含身份、模型、数值与稳定错误码，不保存原文、
+提示词、模型正文或供应商错误内容；费用字段在价格单元接入前保留 NULL。
+
+工作流调用以 `actor_kind=workflow` 记账；阅读页调用归首个启动生成的登录用户，缓存读取不新建
+流水。管理端优化和 TTS 使用真实登录用户，紧急管理凭据及旧音频任务记为 `system`。
+音频任务保存发起用户，显式重试改记重试用户；旧库升级前生成权限 `0600` 的
+`.pre-audio-usage.bak`。取消写 `aborted`，失败/超时写 `failed`；finalizer 使用独立短事务、
+有限次 SQLite busy 重试与 `(request_id, call_index)` 幂等键。持久化失败会传播错误。
+后续流式 producer 可复用 `ai_runtime.usage.ModelCall.capture/add_output` 和
+`usage_scope`；子任务继承发起者上下文，`insert_usage` 可组合到产物的同一提交事务。
 
 ```sh
 docker compose up --build -d

@@ -17,6 +17,7 @@ from .actions import registry
 from .ai import AIClients, ResolvedAI
 from .ai_catalog import NON_CHAT_MODEL_PATTERN, catalog_data, supports_chat
 from .ai_models import ModelCatalogError, fetch_models
+from .ai_runtime.usage import usage_scope
 from .auth import require_admin, require_recent
 from .config import AIProvider, AIReference, Config, FullTextMode, SourceConfig, SourceView
 from .config_file import (
@@ -383,11 +384,19 @@ async def optimize_prompt(request: Request) -> JSONResponse:
     }
     if not credentials:
         raise HTTPException(422, "提供商密钥未配置，请先保存密钥", headers=NO_STORE)
+    store = request.app.state.ai_usage_store
+    if store is None:
+        raise HTTPException(503, "AI 计量服务暂不可用", headers=NO_STORE)
+    user = require_admin(request)
     try:
-        async with asyncio.timeout(PROMPT_OPTIMIZE_TIMEOUT):
-            text = await AIClients(credentials).optimize_prompt(
-                ResolvedAI(provider, draft.model), draft.text
-            )
+        async with asyncio.timeout(PROMPT_OPTIMIZE_TIMEOUT) as timeout:
+            with usage_scope(
+                store, actor_kind="user" if user["user_id"] else "system",
+                user_id=user["user_id"], kind="prompt_assist", deadline=timeout.when(),
+            ):
+                text = await AIClients(credentials, usage_store=store).optimize_prompt(
+                    ResolvedAI(provider, draft.model), draft.text,
+                )
     except Exception as exc:
         # SDK timeout subclasses vary by provider; never expose their raw messages.
         if isinstance(exc, TimeoutError) or "timeout" in type(exc).__name__.lower():

@@ -27,6 +27,7 @@ from .ai import AIClients
 from .ai_runtime.models import ReaderAIModels
 from .ai_runtime.policy import ReaderAIPolicy
 from .ai_runtime.routes import router as reader_ai_router
+from .ai_runtime.usage import UsageStore
 from .audio import AudioService
 from .audio_media import PublicMedia
 from .audio_routes import ITUNES_NS
@@ -280,7 +281,8 @@ def create_app(
             application.state.oauth = OAuthService(model_http)
             public_fetcher = LimitedFetcher(fetcher or PublicFetcher(public_http))
             application.state.public_fetcher = public_fetcher
-            models = ai or AIClients(credentials)
+            application.state.ai_usage_store = UsageStore(database) if database is not None else None
+            models = ai or AIClients(credentials, usage_store=application.state.ai_usage_store)
             application.state.reader_ai_models = ReaderAIModels.capture(
                 settings.ai, models, credentials,
             )
@@ -378,7 +380,9 @@ def create_app(
                     if (value := resolve_secret(name, updated_secrets))
                 }
                 updated_providers = {provider.id: provider for provider in updated.ai.providers}
-                updated_models = ai or AIClients(updated_credentials)
+                updated_models = ai or AIClients(
+                    updated_credentials, usage_store=application.state.ai_usage_store,
+                )
                 updated_reader_models = ReaderAIModels.capture(
                     updated.ai, updated_models, updated_credentials,
                 )

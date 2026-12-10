@@ -17,6 +17,7 @@ from uuid import uuid4
 from lxml import html
 
 from .ai import ResolvedAI
+from .ai_runtime.usage import UsageStore, usage_scope
 from .audio_store import AudioStore
 from .config import AIReference
 from .entry_visibility import active_source_keys, entry_is_visible
@@ -341,7 +342,7 @@ class AudioService:
                 return ResolvedAI(provider, preferred_model)
         raise ValueError("tts_not_configured")
 
-    async def request(self, workflow_id: str, item: Item) -> dict:
+    async def request(self, workflow_id: str, item: Item, *, user_id: str | None = None) -> dict:
         async with self.mutation_lock:
             model = self.resolve_model()
             text = narration_text(item)
@@ -370,7 +371,7 @@ class AudioService:
                 "id": job_id, "asset_id": asset_id, "text_snapshot": text,
                 "segments": json.dumps(split_narration(text), ensure_ascii=False),
                 "ai": AIReference(provider=model.provider.id, model=model.model).model_dump_json(),
-                "state": "queued",
+                "state": "queued", "user_id": user_id,
             })
             await asyncio.to_thread(self.store.set_library, asset_id, True)
             self.schedule(asset_id, lambda: self.generate(asset_id))
@@ -383,7 +384,7 @@ class AudioService:
         self.tasks[key] = task
         task.add_done_callback(lambda _: self.tasks.pop(key, None))
 
-    async def retry(self, asset_id: str):
+    async def retry(self, asset_id: str, *, user_id: str | None = None):
         async with self.mutation_lock:
             job = await asyncio.to_thread(self.store.job, asset_id)
             if not job or job["state"] in ACTIVE_STATES or job["state"] == "ready":
@@ -392,7 +393,8 @@ class AudioService:
                 raise ValueError("queue_full")
             if await asyncio.to_thread(self.storage_bytes) >= self.hard_bytes:
                 raise ValueError("storage_full")
-            await asyncio.to_thread(self.store.update_job, job["id"], state="queued", error=None)
+            await asyncio.to_thread(self.store.update_job, job["id"], state="queued", error=None,
+                                    user_id=user_id)
             self.schedule(asset_id, lambda: self.generate(asset_id))
 
     async def cancel(self, asset_id: str):
@@ -406,6 +408,16 @@ class AudioService:
 
     async def generate(self, asset_id: str):
         job = self.store.job(asset_id)
+        asset = self.store.asset(asset_id)
+        # Persist the initiator on the job so retries and restarts do not inherit
+        # whichever HTTP task happens to schedule the worker later.
+        with usage_scope(
+            UsageStore(self.store.database), actor_kind="user" if job["user_id"] else "system",
+            user_id=job["user_id"], feed_id=asset["workflow_id"], guid=asset["guid"], kind="tts",
+        ):
+            await self._generate(asset_id, job)
+
+    async def _generate(self, asset_id: str, job: dict):
         usage = json.loads(job["usage"])
         try:
             async with self.semaphore:
