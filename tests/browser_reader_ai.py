@@ -1,0 +1,621 @@
+"""Reader AI controls against a synthetic feed and contract-shaped SSE mocks.
+
+Run with the Playwright Python environment and --artifacts outside the repo.
+The fixture SQLite database, account session, and generation stream are local
+test data; this does not contact any model or production endpoint.
+"""
+
+import argparse
+import json
+import os
+import socket
+import subprocess
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from urllib.error import URLError
+from urllib.request import urlopen
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def authenticated_context(browser, width, height, theme):
+    context = browser.new_context(
+        viewport={"width": width, "height": height},
+        color_scheme=theme,
+        has_touch=width < 768,
+        service_workers="block",
+    )
+    context.add_init_script(
+        """(() => {
+          window.__readerAIMocks = [];
+          window.__readerAIRequests = [];
+          window.__readerAIAborts = [];
+          const realFetch = window.fetch.bind(window);
+          window.fetch = async (input, init = {}) => {
+            const url = new URL(typeof input === 'string' ? input : input.url, location.href);
+            if (url.pathname !== '/reader/api/ai/generate') return realFetch(input, init);
+            const headers = new Headers(init.headers);
+            window.__readerAIRequests.push({
+              url: url.pathname,
+              method: init.method,
+              credentials: init.credentials,
+              cache: init.cache,
+              headers: Object.fromEntries(headers.entries()),
+              body: JSON.parse(init.body),
+            });
+            const index = window.__readerAIRequests.length - 1;
+            init.signal.addEventListener('abort', () => window.__readerAIAborts.push(index), {once:true});
+            const mock = window.__readerAIMocks.shift();
+            if (!mock) return new Response(JSON.stringify({code:'ai_provider_unavailable'}), {
+              status:503, headers:{'Content-Type':'application/json'}
+            });
+            if (mock.status) return new Response(JSON.stringify(mock.body || {}), {
+              status:mock.status, headers:{'Content-Type':'application/json'}
+            });
+            const encoder = new TextEncoder();
+            let finished = false;
+            const body = new ReadableStream({
+              async start(controller) {
+                init.signal.addEventListener('abort', () => {
+                  if (!finished) {
+                    finished = true;
+                    controller.error(new DOMException('Aborted', 'AbortError'));
+                  }
+                }, {once:true});
+                for (const part of mock.parts) {
+                  if (part.delay) await new Promise(resolve => setTimeout(resolve, part.delay));
+                  if (finished) return;
+                  const bytes = encoder.encode(part.frame);
+                  for (let offset=0; offset<bytes.length; offset+=13) {
+                    controller.enqueue(bytes.slice(offset, Math.min(offset+13, bytes.length)));
+                    await Promise.resolve();
+                  }
+                }
+                finished = true;
+                controller.close();
+              },
+              cancel() { finished = true; }
+            });
+            return new Response(body, {headers:{'Content-Type':'text/event-stream; charset=utf-8'}});
+          };
+        })();"""
+    )
+    context.route(
+        "**/reader/api/auth/session",
+        lambda route: route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps({"kind": "user", "authenticated": True,
+                             "user": {"id": "fixture-user", "display_name": "测试读者"}}),
+        ),
+    )
+    def read_state(route):
+        request = route.request
+        data = ({"results": [{"op_id": op["op_id"], "status": "inserted"}
+                             for op in request.post_data_json["operations"]], "server_watermark": 1}
+                if request.method == "POST" else
+                {"reads": [], "next_cursor": "fixture-cursor", "has_more": False})
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(data))
+
+    context.route("**/reader/api/read-state**", read_state)
+    context.route(
+        "**/reader/api/view-counts",
+        lambda route: route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps({
+                "subject": "fixture-user",
+                "views": {view: {"total": 0, "unread": 0, "entries": []} for view in (
+                    "article", "social", "notification", "picture", "video", "podcast",
+                )},
+            }),
+        ),
+    )
+    return context
+
+
+def event(name, data, delay=0):
+    return {"frame": f"event: {name}\r\ndata: {json.dumps(data, ensure_ascii=False)}\r\n\r\n", "delay": delay}
+
+
+def cached_summary():
+    return {
+        "parts": [
+            event("meta", {"request_id": "fixture-summary-1", "cache": "preprocess", "kind": "summary"}),
+            event("delta", {"text": "正文保持原样，AI 总结只在读者点击后出现。\n适中的行长让长文更容易阅读。"}),
+            event("done", {
+                "artifact_id": "fixture-artifact-1", "kind": "summary", "language": "zh",
+                "origin": "preprocess", "usage": {"estimated": False},
+            }),
+        ]
+    }
+
+
+def streaming_response(kind, parts):
+    return {"parts": [
+        event("meta", {"request_id": f"fixture-{kind}-2", "cache": "miss", "kind": kind}, 180),
+        *parts,
+    ]}
+
+
+def set_mock(page, mock):
+    page.evaluate("mock => window.__readerAIMocks.push(mock)", mock)
+
+
+def open_menu(page):
+    page.locator("#reader-ai").click()
+    expect(page.locator("#reader-ai-menu")).to_be_visible()
+
+
+def article(page, base, signed_in=True):
+    page.goto(base + "/reader")
+    expect(page.locator(".entry").first).to_be_visible()
+    expect(page.locator("#reader-account")).to_have_attribute("aria-label", "账户菜单" if signed_in else "登录")
+    # The first shared fixture entry intentionally contains legacy merged AI
+    # markup. This suite exercises the pure-original contract of phase one.
+    page.locator(".entry").nth(1).click()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    expect(page.locator("#reader-loading")).to_be_hidden()
+    expect(page.locator("#reader-ai")).to_be_visible()
+
+
+def no_overflow(page):
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    for selector in ("#reader-layer", "#reader-ai-menu", "#reader-ai-panel", "#reader-ai-translation", "#reader-ai-login-guide"):
+        node = page.locator(selector)
+        if node.is_visible():
+            assert node.evaluate("e => e.scrollWidth <= e.clientWidth + 1"), selector
+            box = node.bounding_box()
+            assert box["x"] >= -1 and box["y"] >= -1, (selector, box)
+            assert box["x"] + box["width"] <= page.viewport_size["width"] + 1, (selector, box)
+            assert box["y"] + box["height"] <= page.viewport_size["height"] + 1, (selector, box)
+
+
+def check_request(page, index, kind):
+    request = page.evaluate("index => window.__readerAIRequests[index]", index)
+    assert request["url"] == "/reader/api/ai/generate"
+    assert request["method"] == "POST"
+    assert request["credentials"] == "same-origin"
+    assert request["cache"] == "no-store"
+    assert request["headers"]["x-reader-subject"] == "fixture-user"
+    assert request["headers"]["accept"] == "text/event-stream"
+    assert set(request["body"]) == {"feed_id", "guid", "kind", "language"}, request
+    assert request["body"]["feed_id"]
+    assert request["body"]["guid"].startswith("urn:rss-pipeline:")
+    assert request["body"]["kind"] == kind
+    assert request["body"]["language"] == "zh"
+    return request
+
+
+def signed_in_flow(browser, base, output, width, theme):
+    height = 844 if width < 768 else 900
+    context = authenticated_context(browser, width, height, theme)
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
+    article(page, base)
+    original_content = page.locator("#article-content").text_content()
+    assert "AI 摘要" not in original_content
+    expect(page.locator("#reader-tools > :visible")).to_have_count(3)
+    assert page.locator("#reader-tools").evaluate("e => [...e.children].map(n => n.id)") == [
+        "share-article", "reader-ai", "original-link", "back-to-top",
+    ]
+    assert page.locator("#reader-ai-menu [role='menuitem']").count() == 3
+    expect(page.locator("#reader-ai-menu button:disabled")).to_contain_text("聊本文")
+    assert page.evaluate("window.__readerAIRequests.length") == 0, "AI must only run after a user action"
+
+    # A warm preprocessed result arrives through the same SSE contract.
+    set_mock(page, cached_summary())
+    open_menu(page)
+    no_overflow(page)
+    capture(page, output, f"{width}-{theme}-menu.png")
+    page.locator("#reader-ai-summary").click()
+    expect(page.locator("#reader-ai-summary-status")).to_contain_text("预处理产物")
+    expect(page.locator("#reader-ai-summary-copy")).to_contain_text("正文保持原样")
+    assert page.locator("#article-content").text_content() == original_content
+    no_overflow(page)
+    summary_box = page.locator("#reader-ai-panel").bounding_box()
+    article_box = page.locator(".reader-article").bounding_box()
+    if width >= 768:
+        assert article_box["x"] + article_box["width"] <= summary_box["x"], (article_box, summary_box)
+    else:
+        assert summary_box["x"] == 0 and summary_box["width"] == width
+        assert abs(summary_box["y"] + summary_box["height"] - height) <= 1
+    capture(page, output, f"{width}-{theme}-summary-instant.png")
+    summary_request = check_request(page, 0, "summary")
+    assert len(summary_request["body"]) == 4
+
+    # Waiting is visible before the first meta frame, then deltas render as they arrive.
+    page.locator("#reader-ai-panel-close").click()
+    stream = streaming_response("summary", [
+        event("delta", {"text": "分段到达的总结：长文需要连续的阅读节奏。"}, 170),
+        event("delta", {"text": "\n标题保持原文，辅助内容不会写回正文。"}, 800),
+        event("done", {
+            "artifact_id": "fixture-artifact-2", "kind": "summary", "language": "zh",
+            "origin": "realtime", "usage": {"estimated": True},
+        }, 100),
+    ])
+    set_mock(page, stream)
+    open_menu(page)
+    page.locator("#reader-ai-summary").click()
+    expect(page.locator("#reader-ai-summary-waiting")).to_be_visible()
+    capture(page, output, f"{width}-{theme}-summary-waiting.png")
+    expect(page.locator("#reader-ai-summary-copy")).to_contain_text("分段到达", timeout=5000)
+    capture(page, output, f"{width}-{theme}-summary-streaming.png")
+    expect(page.locator("#reader-ai-summary-status")).to_have_text("已完成 · 原文未被改写")
+    assert page.locator("#reader-ai-summary-copy").inner_text().endswith("辅助内容不会写回正文。")
+    check_request(page, 1, "summary")
+    assert page.locator("#article-content").text_content() == original_content
+
+    # HTTP failure is recoverable; the retry button starts a clean contract request.
+    page.locator("#reader-ai-panel-close").click()
+    set_mock(page, {"status": 503, "body": {"code": "ai_provider_unavailable"}})
+    open_menu(page)
+    page.locator("#reader-ai-summary").click()
+    expect(page.locator("#reader-ai-summary-error")).to_be_visible()
+    capture(page, output, f"{width}-{theme}-summary-error.png")
+    set_mock(page, cached_summary())
+    page.locator("#reader-ai-summary-retry").click()
+    expect(page.locator("#reader-ai-summary-status")).to_contain_text("预处理产物")
+    check_request(page, 2, "summary")
+    check_request(page, 3, "summary")
+
+    # Translation shares the endpoint and preserves the original article title.
+    page.locator("#reader-ai-panel-close").click()
+    translated = streaming_response("translation", [
+        event("delta", {"text": "<p>第一段译文包含 <strong>重点</strong>。</p><script>window.injected=true</script>"}, 140),
+        event("delta", {"text": f"<p>第二段译文。</p><img src='{base}/fixtures/mountain.jpg' onerror=window.injected=true>"}, 140),
+        event("done", {
+            "artifact_id": "fixture-translation-1", "kind": "translation", "language": "zh",
+            "origin": "realtime", "usage": {"estimated": False},
+        }, 100),
+    ])
+    set_mock(page, translated)
+    title = page.locator("#article-title").inner_text()
+    scroll_top = page.locator("#article-view").evaluate("e => e.scrollTop")
+    open_menu(page)
+    page.locator("#reader-ai-translation-action").click()
+    expect(page.locator("#reader-ai-translation-state")).to_have_text("翻译完成 · 原文未被改写")
+    expect(page.locator("#reader-ai-translation-heading")).to_have_text(title)
+    expect(page.locator("#article-title")).to_have_text(title)
+    assert page.locator("#reader-ai-source-content").text_content() == original_content
+    assert "第一段译文" in page.locator("#reader-ai-result-content").inner_text()
+    assert page.locator("#reader-ai-result-content script").count() == 0
+    for image in page.locator("#reader-ai-result-content img").all():
+        assert not image.evaluate("e => e.hasAttribute('onerror') || e.hasAttribute('onload')")
+    assert page.evaluate("window.injected !== true")
+    if width >= 768:
+        boxes = [page.locator(selector).bounding_box() for selector in (
+            "#reader-ai-source-content", "#reader-ai-result-content",
+        )]
+        assert boxes[0]["x"] + boxes[0]["width"] <= boxes[1]["x"] + 1, boxes
+    else:
+        source_pane = page.locator(".reader-ai-source-pane")
+        result_pane = page.locator(".reader-ai-result-pane")
+        original_box = source_pane.bounding_box()
+        translated_box = result_pane.bounding_box()
+        assert original_box["y"] < translated_box["y"]
+        page.locator('button[data-translation-focus="translated"]').click()
+        expect(page.locator('button[data-translation-focus="translated"]')).to_have_attribute("aria-pressed", "true")
+        translated_box = result_pane.bounding_box()
+        original_box = source_pane.bounding_box()
+        assert translated_box["y"] < original_box["y"]
+        expect(page.locator(".reader-ai-translation-pane").first).to_have_class("reader-ai-translation-pane reader-ai-result-pane")
+        no_overflow(page)
+        capture(page, output, f"{width}-{theme}-translation-translated-first.png")
+        page.locator('button[data-translation-focus="original"]').click()
+        expect(page.locator(".reader-ai-translation-pane").first).to_have_class("reader-ai-translation-pane reader-ai-source-pane")
+        assert page.locator("#article-view").evaluate("e => e.hidden")
+    no_overflow(page)
+    capture(page, output, f"{width}-{theme}-translation.png")
+    check_request(page, 4, "translation")
+
+    # Escape closes only the active AI surface and returns focus to its entry.
+    page.keyboard.press("Escape")
+    expect(page.locator("#reader-ai-translation")).to_be_hidden()
+    expect(page.locator("#article-view")).to_be_visible()
+    expect(page.locator("#reader-ai")).to_be_focused()
+    assert page.locator("#article-view").evaluate("e => e.scrollTop") == scroll_top
+    assert not errors, errors
+    context.close()
+    return {"viewport": [width, height], "theme": theme, "requests": 5,
+            "summary_bounds": summary_box, "article_bounds": article_box,
+            "translation_layout": "columns" if width >= 768 else "stacked_with_priority_switch",
+            "overflow": False, "javascript_errors": errors}
+
+
+def guest_flow(browser, base, output, width, theme):
+    context = browser.new_context(viewport={"width": width, "height": 844 if width < 768 else 900},
+                                  color_scheme=theme, has_touch=width < 768, service_workers="block")
+    page = context.new_page()
+    errors = []
+    ai_requests = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
+    page.on("request", lambda request: ai_requests.append(request.url)
+            if "/reader/api/ai/" in request.url else None)
+    article(page, base, signed_in=False)
+    page.locator("#article-view").evaluate("e => e.scrollTop = 420")
+    original_top = page.locator("#article-view").evaluate("e => e.scrollTop")
+    open_menu(page)
+    page.locator("#reader-ai-summary").click()
+    expect(page.locator("#reader-ai-login-guide")).to_be_visible()
+    expect(page.locator("#reader-ai-login-message")).to_contain_text("快速总结")
+    assert not ai_requests
+    no_overflow(page)
+    capture(page, output, f"{width}-{theme}-guest-login-guide.png")
+    page.locator("#reader-ai-login-continue").click()
+    expect(page.locator("#reader-ai-login-guide")).to_be_hidden()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    assert page.locator("#article-view").evaluate("e => e.scrollTop") == original_top
+    open_menu(page)
+    page.locator("#reader-ai-translation-action").click()
+    expect(page.locator("#reader-ai-login-guide")).to_be_visible()
+    expect(page.locator("#reader-ai-login-message")).to_contain_text("全文翻译")
+    page.locator("#reader-ai-login-start").click()
+    expect(page.locator("dialog.account-dialog[open]")).to_be_visible()
+    expect(page.locator("dialog.account-dialog[open]")).to_contain_text("登录漫读")
+    assert not ai_requests
+    assert not errors, errors
+    context.close()
+    return {"viewport": page.viewport_size, "theme": theme, "guest_ai_requests": 0,
+            "continue_reading": True, "unified_login_dialog": True, "javascript_errors": errors}
+
+
+def parser_contract(page):
+    result = page.evaluate("""async () => {
+      const {createSSEParser} = await import('/reader/assets/reader-ai.js');
+      const expected = [
+        {event:'meta', data:{request_id:'split-utf8', cache:'runtime', kind:'summary'}},
+        {event:'delta', data:{text:'跨字节中文 🌿'}},
+        {event:'done', data:{artifact_id:'cached', kind:'summary', language:'zh',
+          origin:'realtime', usage:{estimated:false}}}
+      ];
+      const source = ': heartbeat\\r\\n\\r\\n' +
+        'event: meta\\r\\ndata: ' + JSON.stringify(expected[0].data) + '\\r\\n\\r\\n' +
+        'event: delta\\ndata: {"text":\\ndata: "跨字节中文 🌿"}\\n\\n' +
+        'event: done\\ndata: ' + JSON.stringify(expected[2].data);
+      const bytes = new TextEncoder().encode(source);
+      for (const size of [1,2,3,7,13,bytes.length]) {
+        const events = [];
+        const parser = createSSEParser(event => events.push(event));
+        for (let offset=0; offset<bytes.length; offset+=size) parser.feed(bytes.slice(offset,offset+size));
+        parser.finish();
+        if (JSON.stringify(events) !== JSON.stringify(expected)) throw new Error('SSE chunk boundary: ' + size);
+      }
+      let rejected = false;
+      try { createSSEParser(() => {}).feed(new TextEncoder().encode('event: delta\\ndata: {broken\\n\\n')); }
+      catch { rejected = true; }
+      if (!rejected) throw new Error('Malformed SSE JSON must fail');
+      return {chunk_sizes:[1,2,3,7,13,bytes.length], utf8:true, crlf:true,
+        multiline_data:true, heartbeat:true, final_frame_without_blank_line:true, malformed_json_rejected:true};
+    }""")
+    return result
+
+
+def recovery_and_keyboard_flow(browser, base, output):
+    context = authenticated_context(browser, 768, 900, "light")
+    def reading_links(route):
+        response = route.fetch()
+        root = ET.fromstring(response.body())
+        for node in root.iter():
+            if node.tag in ("description", "{http://purl.org/rss/1.0/modules/content/}encoded") and "<p>" in (node.text or ""):
+                node.text = '<p><a href="https://fixtures.example.org/source-reference">原文参考链接</a></p>' + node.text
+        route.fulfill(response=response, body=ET.tostring(root, encoding="utf-8"))
+
+    context.route("**/feeds/*.xml", reading_links)
+    context.grant_permissions(["clipboard-read", "clipboard-write"], origin=base)
+    page = context.new_page()
+    page.emulate_media(reduced_motion="reduce")
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
+    article(page, base)
+    parser_results = parser_contract(page)
+
+    # Keyboard menus skip phase-two actions and Escape preserves the reader.
+    page.locator("#reader-ai").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#reader-ai-summary")).to_be_focused()
+    page.keyboard.press("ArrowDown")
+    expect(page.locator("#reader-ai-translation-action")).to_be_focused()
+    page.keyboard.press("ArrowDown")
+    expect(page.locator("#reader-ai-summary")).to_be_focused()
+    page.keyboard.press("End")
+    expect(page.locator("#reader-ai-translation-action")).to_be_focused()
+    page.keyboard.press("Home")
+    expect(page.locator("#reader-ai-summary")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(page.locator("#reader-ai")).to_be_focused()
+    expect(page.locator("#reader-ai-menu")).to_be_hidden()
+    set_mock(page, cached_summary())
+    page.keyboard.press("Enter")
+    page.keyboard.press("Enter")
+    expect(page.locator("#reader-ai-copy")).to_be_visible()
+    expect(page.locator("#reader-ai-panel-close")).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(page.locator("#reader-ai-copy")).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator("#reader-ai-copy")).to_have_text("已复制")
+    assert page.evaluate("navigator.clipboard.readText()") == page.locator("#reader-ai-summary-copy").inner_text()
+    no_overflow(page)
+    page.keyboard.press("Escape")
+    expect(page.locator("#reader-ai-panel")).to_be_hidden()
+    expect(page.locator("#reader-layer")).to_be_visible()
+
+    # Closing a waiting panel aborts the fetch; a later request starts cleanly.
+    set_mock(page, streaming_response("summary", [event("delta", {"text": "不能进入下一篇的迟到结果"}, 1600)]))
+    open_menu(page)
+    page.locator("#reader-ai-summary").click()
+    expect(page.locator("#reader-ai-summary-waiting")).to_be_visible()
+    expect(page.locator(".reader-ai-shimmer span").first).to_have_css("animation-name", "none")
+    expect(page.locator("#reader-ai-panel")).to_have_css("border-radius", "6px")
+    page.locator("#reader-ai-panel-close").click()
+    assert 1 in page.evaluate("window.__readerAIAborts")
+    set_mock(page, cached_summary())
+    open_menu(page)
+    page.locator("#reader-ai-summary").click()
+    expect(page.locator("#reader-ai-summary-status")).to_contain_text("预处理产物")
+    expect(page.locator("#reader-ai-summary-copy")).not_to_contain_text("迟到结果")
+    page.locator("#reader-ai-panel-close").click()
+
+    # A terminal SSE error and early EOF offer recovery, without raw upstream text.
+    set_mock(page, streaming_response("summary", [
+        event("delta", {"text": "只是一段尚未完成的结果"}),
+        event("error", {"code": "ai_timeout", "retryable": True, "message": "raw-upstream-detail"}),
+    ]))
+    open_menu(page)
+    page.locator("#reader-ai-summary").click()
+    expect(page.locator("#reader-ai-summary-error")).to_contain_text("生成超时")
+    expect(page.locator("#reader-ai-summary-error")).not_to_contain_text("raw-upstream-detail")
+    set_mock(page, streaming_response("summary", [event("delta", {"text": "连接断开的结果"})]))
+    page.locator("#reader-ai-summary-retry").click()
+    expect(page.locator("#reader-ai-summary-error")).to_contain_text("连接提前结束")
+    set_mock(page, cached_summary())
+    page.locator("#reader-ai-summary-retry").click()
+    expect(page.locator("#reader-ai-summary-status")).to_contain_text("预处理产物")
+    expect(page.locator("#reader-ai-summary-copy")).not_to_contain_text("连接断开")
+    page.locator("#reader-ai-panel-close").click()
+
+    # The translation error surface retries the same contract and handles long HTML.
+    set_mock(page, {"status": 503, "body": {"code": "ai_model_unconfigured"}})
+    open_menu(page)
+    page.locator("#reader-ai-translation-action").click()
+    expect(page.locator("#reader-ai-translation-error")).to_contain_text("尚未配置")
+    long_html = ('<p>译文重试成功 <a href="https://fixtures.example.org/translated-reference">译文参考链接</a></p>'
+                 '<pre><code>' + "long_filename_" * 100 + "</code></pre>")
+    set_mock(page, {"parts": [
+        event("meta", {"request_id": "translation-retry", "kind": "translation", "cache": "runtime"}),
+        event("delta", {"text": long_html}),
+        event("done", {"artifact_id": "translation-cached", "kind": "translation", "language": "zh",
+                       "origin": "realtime", "usage": {"estimated": False}}),
+    ]})
+    page.locator("#reader-ai-translation-retry").click()
+    expect(page.locator("#reader-ai-result-content")).to_contain_text("译文重试成功")
+    no_overflow(page)
+    capture(page, output, "768-translation-retry-long-code.png")
+
+    # Mobile priority changes DOM/reading/link order; desktop always restores source-left.
+    source_pane = page.locator(".reader-ai-source-pane")
+    result_pane = page.locator(".reader-ai-result-pane")
+    source_link = source_pane.get_by_role("link", name="原文参考链接")
+    result_link = result_pane.get_by_role("link", name="译文参考链接")
+    expect(source_link).to_be_visible()
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.locator('button[data-translation-focus="translated"]').click()
+    expect(page.locator(".reader-ai-translation-pane").first).to_have_class("reader-ai-translation-pane reader-ai-result-pane")
+    expect(page.locator(".reader-ai-translation-panes").get_by_role("article").first).to_have_accessible_name("译文 · 简体中文")
+    page.locator("#reader-ai-translation-close").focus()
+    page.keyboard.press("Tab")
+    expect(result_link).to_be_focused()
+    no_overflow(page)
+    capture(page, output, "390-translated-first-reading-order.png")
+    page.locator('button[data-translation-focus="original"]').click()
+    expect(page.locator(".reader-ai-translation-pane").first).to_have_class("reader-ai-translation-pane reader-ai-source-pane")
+    page.locator("#reader-ai-translation-close").focus()
+    page.keyboard.press("Tab")
+    expect(source_link).to_be_focused()
+    page.locator('button[data-translation-focus="translated"]').click()
+    page.set_viewport_size({"width": 1440, "height": 900})
+    expect(page.locator(".reader-ai-translation-pane").first).to_have_class("reader-ai-translation-pane reader-ai-source-pane")
+    assert source_pane.bounding_box()["x"] < result_pane.bounding_box()["x"]
+    page.set_viewport_size({"width": 390, "height": 844})
+    expect(page.locator(".reader-ai-translation-pane").first).to_have_class("reader-ai-translation-pane reader-ai-result-pane")
+    page.keyboard.press("Escape")
+    page.set_viewport_size({"width": 768, "height": 900})
+
+    # HTTP 401 uses the same login guide, never retries while the guide is open.
+    set_mock(page, {"status": 401, "body": {"code": "authentication_required"}})
+    open_menu(page)
+    page.locator("#reader-ai-summary").click()
+    expect(page.locator("#reader-ai-login-guide")).to_be_visible()
+    requests_at_login = page.evaluate("window.__readerAIRequests.length")
+    page.locator("#reader-ai-login-continue").click()
+    assert page.evaluate("window.__readerAIRequests.length") == requests_at_login
+
+    # Leaving the article aborts its generation and clears the AI surface.
+    set_mock(page, streaming_response("summary", [event("delta", {"text": "旧文章结果"}, 1600)]))
+    open_menu(page)
+    page.locator("#reader-ai-summary").click()
+    expect(page.locator("#reader-ai-summary-waiting")).to_be_visible()
+    last_request = page.evaluate("window.__readerAIRequests.length - 1")
+    page.locator("#back-to-list").click()
+    expect(page.locator("#reader-layer")).to_be_hidden()
+    assert last_request in page.evaluate("window.__readerAIAborts")
+    page.locator(".entry").nth(2).click()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    expect(page.locator("#reader-ai-panel")).to_be_hidden()
+    assert not errors, errors
+    context.close()
+    return {"viewport": [768, 900], "keyboard_menu": True, "copy": True, "reduced_motion": True,
+            "close_and_navigation_abort": True, "sse_error_and_early_eof_retry": True,
+            "translation_retry": True, "http_401_login_guide": True, "parser": parser_results,
+            "mobile_dom_and_tab_priority": True, "desktop_order_restored_on_resize": True,
+            "javascript_errors": errors}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--artifacts", type=Path, required=True)
+    args = parser.parse_args()
+    output = args.artifacts.resolve()
+    assert not output.is_relative_to(ROOT), "Browser evidence must stay outside the repository"
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="reader-ai-") as state:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        base = f"http://127.0.0.1:{port}"
+        with (output / "fixture.log").open("w") as log:
+            server = subprocess.Popen(
+                ["uv", "run", "--no-sync", "python", str(ROOT / "tests/reader_views_fixture.py"),
+                 "--state", state, "--port", str(port)],
+                cwd=ROOT,
+                env={**os.environ, "PYTHONPATH": str(ROOT)},
+                stdout=log,
+                stderr=log,
+            )
+            try:
+                for _ in range(100):
+                    try:
+                        urlopen(base + "/healthz", timeout=.3).close()
+                        break
+                    except (URLError, TimeoutError):
+                        time.sleep(.1)
+                else:
+                    raise RuntimeError("Synthetic reader fixture did not start")
+                matrix = []
+                browser_version = ""
+                with sync_playwright() as playwright:
+                    browser = playwright.chromium.launch(headless=True)
+                    browser_version = browser.version
+                    matrix.append(signed_in_flow(browser, base, output, 1440, "light"))
+                    matrix.append(signed_in_flow(browser, base, output, 1440, "dark"))
+                    matrix.append(signed_in_flow(browser, base, output, 390, "light"))
+                    matrix.append(signed_in_flow(browser, base, output, 390, "dark"))
+                    guest = [guest_flow(browser, base, output, width, theme)
+                             for width in (1440, 390) for theme in ("light", "dark")]
+                    recovery = recovery_and_keyboard_flow(browser, base, output)
+                    browser.close()
+                results = {"fixture": "isolated SQLite + synthetic RSS + contract-shaped in-browser SSE mocks",
+                           "chromium": browser_version,
+                           "matrix": matrix, "guest": guest, "recovery_and_keyboard": recovery}
+                (output / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2))
+                print(json.dumps(results, ensure_ascii=False, indent=2))
+            finally:
+                server.terminate()
+                server.wait(timeout=10)
+
+
+def capture(page, output, name):
+    page.mouse.move(0, 0)
+    page.screenshot(path=str(output / name), full_page=False)
+
+
+if __name__ == "__main__":
+    main()
