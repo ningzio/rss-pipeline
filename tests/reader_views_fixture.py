@@ -18,12 +18,16 @@ def fixture_guid(identity):
 def build_fixture(state, port):
     from fastapi.responses import FileResponse
 
+    from rss_pipeline.ai_runtime.pricing import PriceSync
     from rss_pipeline.app import create_app
     from rss_pipeline.config import Config
     from rss_pipeline.config_file import dump_yaml
     from rss_pipeline.items import Item
     from rss_pipeline.network import FetchResponse
     from rss_pipeline.store import Database, Store
+
+    # Browser fixtures must not poll Models.dev in the background.
+    PriceSync.start = lambda self: None
 
     class FixtureFetcher:
         async def get(self, url, **kwargs):
