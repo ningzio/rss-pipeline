@@ -40,7 +40,9 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 .continuity .continuity-brand { display:inline; }
 .continuity .view-links { display:flex; flex-direction:row; gap:8px; margin:auto; }
 .continuity .rail-link { display:flex; width:auto; min-width:60px; height:44px; padding:12px; border:0; border-radius:6px; font-size:14px; line-height:20px; }
-.continuity .rail-link svg, .continuity .rail-link .count { display:none; }
+.continuity .rail-link svg { display:none; }
+.continuity .rail-link { padding:4px 10px; gap:0; }
+.continuity .rail-link .count { display:block; position:static; font-size:11px; line-height:14px; color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
 .continuity .rail-link.active { background:var(--selected); color:var(--accent); font-weight:650; }
 .continuity .rail-settings { position:static; flex:none; width:44px; min-height:44px; height:44px; opacity:1; margin:0 0 0 auto; padding:0; }
 .continuity .rail-settings span { display:none; }

@@ -8,6 +8,7 @@ import { createMediaRenderer, setReaderImageSource } from "./reader-media.js?v=2
 import { createImageChrome } from "./reader-continuity.js?v=20261210.003";
 
 import { readState } from "./read-state.js?v=20261210.003";
+import { IdentityAdapter } from "./identity.js?v=20261210.003";
 import { createReadScroll } from "./read-scroll.js?v=20261210.003";
 import { mountReadChrome } from "./read-preferences.js?v=20261210.003";
 
@@ -112,6 +113,87 @@ let settingsUI, settingsBookmark, settingsActive = false, settingsDepth = 0;
 let preparationTimer;
 let refreshAfterSettings = false, settingsReturnAuthorized = false, settingsDirtyBack = false;
 let loadingScope = "", scopeController, scopeLoadPending = false;
+let viewCounts = null, countRequest = null, countStatus = "idle", countErrorContext = null;
+let countTimer, countIdle;
+
+function countContext() {
+  const identity = IdentityAdapter.current();
+  return JSON.stringify([readState.namespace, identity.status === "authenticated" ? identity.subject : null]);
+}
+
+function menuCount(view) {
+  if (!viewCounts || viewCounts.context !== countContext() || countErrorContext === countContext()) return null;
+  const value = viewCounts.views[view];
+  if (view === "podcast") return audio.navigationCount(value.entries);
+  // Existing read-state owns anonymous reads, optimistic reads and the bulk
+  // undo overlay. The server's canonical reads remain authoritative.
+  const unread = value.entries.filter(item => !item.read && !isRead({
+    workflowId: item.feed_id, guid: item.guid,
+    readKey: readKey({ workflowId: item.feed_id, guid: item.guid }),
+  })).length;
+  return { total: value.total, unread };
+}
+
+function scheduleViewCounts(force = false) {
+  if (!state.loaded || !force && viewCounts?.context === countContext() && countStatus === "ready") return;
+  countStatus = "loading";
+  countErrorContext = null;
+  renderFilters();
+  if (countIdle !== undefined && window.cancelIdleCallback) window.cancelIdleCallback(countIdle);
+  clearTimeout(countTimer);
+  // Let the browser paint the current list first; never await counts in the
+  // directory/XML loading path, or load another view to calculate them.
+  if (window.requestIdleCallback) countIdle = window.requestIdleCallback(() => {
+    countIdle = undefined;
+    void refreshViewCounts(force);
+  }, { timeout: 1800 });
+  else countTimer = setTimeout(() => void refreshViewCounts(force), 0);
+}
+
+async function refreshViewCounts(force = false) {
+  const context = countContext();
+  if (!force && viewCounts?.context === context && countStatus === "ready") return;
+  if (countRequest?.context === context) return countRequest.promise;
+  countRequest?.controller.abort();
+  const controller = new AbortController();
+  const identity = IdentityAdapter.current();
+  const subject = identity.status === "authenticated" ? identity.subject : null;
+  const request = { context, controller };
+  countRequest = request;
+  countStatus = "loading";
+  countErrorContext = null;
+  renderFilters();
+  request.promise = (async () => {
+    try {
+      const response = await fetch("/reader/api/view-counts", {
+        credentials: "same-origin", cache: "no-store",
+        headers: subject ? { "X-Reader-Subject": subject } : {},
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]),
+      });
+      if (!response.ok) throw new Error("计数暂不可用");
+      const data = await response.json();
+      if (data.subject !== subject || VIEWS.some(view => {
+        const value = data.views?.[view.id];
+        return !value || !Number.isInteger(value.total) || value.total < 0
+          || !Number.isInteger(value.unread) || value.unread < 0 || value.unread > value.total
+          || !Array.isArray(value.entries) || value.entries.length !== value.total
+          || value.entries.some(item => typeof item.feed_id !== "string"
+            || typeof item.guid !== "string" || typeof item.read !== "boolean");
+      })) throw new Error("计数格式有误");
+      if (countContext() !== context || countRequest !== request) return;
+      viewCounts = { context, views: data.views };
+      countStatus = "ready";
+    } catch {
+      if (countContext() === context && countRequest === request) {
+        countStatus = "error";
+        countErrorContext = context;
+      }
+    } finally {
+      if (countRequest === request) { countRequest = null; renderFilters(); }
+    }
+  })();
+  return request.promise;
+}
 
 async function openSettings(path = "/reader/settings", fromHistory = false) {
   if (!settingsActive) {
@@ -1037,13 +1119,18 @@ function renderFilters() {
         button.append(name, count);
         nav.append(button);
       }
-      const unread = view.id === "podcast" ? viewEntries(view.id).filter(audio.unfinished).length : unreadCount(viewEntries(view.id));
-      const known = countKnown(view.id);
-      button.querySelector(".count").textContent = known ? unread : "…";
+      const value = menuCount(view.id);
+      const countFailed = countErrorContext === countContext();
+      button.querySelector(".count").textContent = value ? value.unread + " / " + value.total
+        : countFailed ? "—" : "…";
+      button.dataset.countTotal = value ? value.total : "";
+      button.dataset.countUnread = value ? value.unread : "";
       button.classList.toggle("active", state.activeView === view.id);
       button.setAttribute("aria-pressed", String(state.activeView === view.id));
-      button.setAttribute("aria-label", view.title + "，" + (known
-        ? unread + (view.id === "podcast" ? " 条未听完" : " 篇未读") : "未读数待读取"));
+      button.setAttribute("aria-label", view.title + "，" + (value
+        ? value.unread + " 条未读，共 " + value.total + " 条" : countFailed
+          ? "计数暂不可用" : "正在读取计数"));
+      button.title = value ? "未读 / 总数" : countFailed ? "计数暂不可用，刷新后重试" : "正在读取计数";
     }
   }
   const sources = [{ id: "*", title: "全部" }, ...sourcesForView()];
@@ -1825,6 +1912,9 @@ async function refreshFeeds({ directory = true, force = true } = {}) {
     // Independent subscriptions become readable as soon as they arrive. A stalled
     // source has a deadline and cannot keep the whole reader waiting indefinitely.
     const queue = [...available];
+    if (directory || !viewCounts || viewCounts.context !== countContext()) {
+      scheduleViewCounts(Boolean(directory));
+    }
     const worker = async () => {
       while (queue.length && !controller.signal.aborted) {
         const feed = queue.shift();
@@ -1933,6 +2023,9 @@ $("continuity-views").addEventListener("click", () => {
   document.body.classList.toggle("views-open", open);
   $("continuity-views").setAttribute("aria-expanded", String(open));
   syncShell();
+  if (open && (countErrorContext === countContext() || !viewCounts || viewCounts.context !== countContext())) {
+    void refreshViewCounts();
+  }
   if (open) $("view-bottom").querySelector(".active")?.focus({ preventScroll: true });
 });
 document.addEventListener("keydown", event => {
@@ -2141,7 +2234,11 @@ $("article-view").addEventListener("scroll", saveReadingPosition, { passive: tru
 window.addEventListener("pagehide", saveReadingPosition);
 window.addEventListener("popstate", routeFromLocation);
 window.addEventListener("hashchange", routeFromLocation);
-readState.subscribe(() => { updateReadState(); syncReadUndo(); });
+readState.subscribe(() => {
+  updateReadState(); syncReadUndo();
+  if (viewCounts && viewCounts.context !== countContext()) scheduleViewCounts();
+});
+window.addEventListener("reader:identitychange", scheduleViewCounts);
 
 new ResizeObserver(() => {
   document.documentElement.style.setProperty("--read-undo-height", $("read-undo-toast").getBoundingClientRect().height + "px");
