@@ -364,7 +364,7 @@ function openSources() {
     renderTimeline();
     $("timeline-scroll").scrollTop = 0;
     history.pushState({ readerVersion: 2, list: snapshotList() }, "");
-    $("continuity-source-search").focus({ preventScroll: true });
+    $("continuity-source-back").focus({ preventScroll: true });
     return;
   }
   if (state.filtersOpen || (state.readerOpen && !desktop.matches)) return;
@@ -1199,7 +1199,7 @@ function renderTimeline() {
     paused: "暂停中，暂停前的内容仍可阅读。",
     invalid: "订阅失效：聚合已删除。已有内容仍可阅读，可在设置中移除此订阅。",
   }[source?.status];
-  $("timeline-heading").textContent = document.body.classList.contains("continuity") && source ? source.title : view.title;
+  $("timeline-title").textContent = document.body.classList.contains("continuity") && source ? source.title : view.title;
   $("list-title").textContent = source?.title || "全部" + view.title;
   const unread = unreadCount(scopedEntries());
   $("unread-summary").textContent = state.activeView === "podcast" ? entries.filter(audio.unfinished).length + " 条未听完"

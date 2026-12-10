@@ -20,6 +20,7 @@ VIEWS = {"article": "文章", "social": "社媒", "picture": "图片", "video": 
 
 def install(context, base):
     subscriptions, assets, read_keys = [], [], []
+    counts = {view: {"total": 0, "unread": 0, "entries": []} for view in VIEWS}
     for view, title in VIEWS.items():
         for source, count in (("Alpha", 2), ("Beta", 1)):
             identity = f"source-index-{view}-{source}"
@@ -30,6 +31,7 @@ def install(context, base):
             items = []
             for index in range(count):
                 guid = f"{identity}-{index}"
+                counts[view]["entries"].append({"feed_id": identity, "guid": guid, "read": False})
                 body = "<p>隔离来源筛选夹具。</p>"
                 if view == "picture":
                     body += f'<img src="{base}/fixtures/mountain.jpg" alt="山脊">'
@@ -49,8 +51,12 @@ def install(context, base):
             xml += "</channel></rss>"
             context.route(f"**/feeds/{identity}.xml*", lambda route, request, body=xml: route.fulfill(
                 content_type="application/rss+xml", body=body))
+    for value in counts.values():
+        value["total"] = value["unread"] = len(value["entries"])
     context.route("**/reader/api/subscriptions", lambda route: route.fulfill(
         json={"subscriptions": subscriptions}))
+    context.route("**/reader/api/view-counts", lambda route: route.fulfill(
+        json={"subject": None, "views": counts}))
     context.route("**/reader/api/audio", lambda route: route.fulfill(
         json={"assets": assets, "authenticated": False}))
     context.add_init_script("""(() => {
@@ -65,6 +71,50 @@ def choose_view(page, view):
         page.locator("#continuity-views").click()
     nav = "#view-bottom" if mobile else "#view-rail"
     page.locator(f'{nav} [data-view="{view}"]').click()
+
+
+def title_picker(page, output, label):
+    """Tap each part of the same native button, then exercise keyboard dismissal."""
+    trigger = page.locator("#continuity-views")
+    bounds = trigger.bounding_box()
+    assert bounds["height"] >= 48, bounds
+    page.screenshot(path=str(output / f"{label}-title-closed.png"))
+    result = {"bounds": bounds, "taps": []}
+    for selector in ("#timeline-title", "#continuity-summary", "#continuity-views svg"):
+        target = page.locator(selector).bounding_box()
+        point = {"x": target["x"] + target["width"] / 2,
+                 "y": target["y"] + target["height"] / 2}
+        hit = page.evaluate("""point => {
+          const node = document.elementFromPoint(point.x, point.y);
+          return {target: node.id || node.tagName, button: node.closest('button')?.id};
+        }""", point)
+        assert hit["button"] == "continuity-views", hit
+        if page.viewport_size["width"] < 768:
+            page.touchscreen.tap(**point)
+        else:
+            page.mouse.click(**point)
+        expect(trigger).to_have_attribute("aria-expanded", "true")
+        expect(page.locator("#view-bottom")).to_be_visible()
+        expect(page.locator("#view-bottom .active")).to_be_focused()
+        expect(page.locator('#view-bottom [data-view="article"] .count')).to_have_text("2 / 3")
+        result["taps"].append({"part": selector, "point": point, "hit": hit, "opened": True})
+        page.screenshot(path=str(output / f"{label}-title-{len(result['taps'])}-opened.png"))
+        page.keyboard.press("Tab")
+        expect(page.locator("#view-bottom button").nth(1)).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(trigger).to_have_attribute("aria-expanded", "false")
+        expect(trigger).to_be_focused()
+    # Focus reaches the native trigger by Tab; Enter and Space both activate it.
+    page.keyboard.press("Shift+Tab")
+    page.keyboard.press("Tab")
+    expect(trigger).to_be_focused()
+    for key in ("Enter", "Space"):
+        page.keyboard.press(key)
+        expect(trigger).to_have_attribute("aria-expanded", "true")
+        page.keyboard.press("Escape")
+        expect(trigger).to_be_focused()
+    result["keyboard"] = ["Tab", "Enter", "Space", "Escape"]
+    return result
 
 
 def source_row(page, source="*"):
@@ -86,12 +136,16 @@ def round_trip(page, output, label, view, unread_only=False):
     entries = page.locator("#article-list > [data-entry]")
     expect(entries).to_have_count(total)
     original_keys = entries.evaluate_all("rows => rows.map(row => row.dataset.entry)")
-    summary = page.locator("#continuity-summary").text_content()
-    assert summary == ("3 条未听完" if view == "podcast" else "2 篇未读")
+    summary = "3 条未听完" if view == "podcast" else "2 篇未读"
+    # Feed rows can render before the asynchronous read-state migration settles.
+    expect(page.locator("#continuity-summary")).to_have_text(summary)
     expect(page.locator("#source-picker-name")).to_have_text("全部来源")
     expect(page.locator("#source-picker-count")).to_have_text("2")
     page.locator("#toggle-workflows").click()
     expect(page.locator("#continuity-source-index")).to_be_visible()
+    expect(page.locator("#continuity-source-search")).not_to_be_focused()
+    expect(page.locator("#continuity-source-back")).to_be_focused()
+    opening_focus = page.evaluate("({tag: document.activeElement.tagName, id: document.activeElement.id})")
     expect(page.locator(".continuity-source-row")).to_have_count(3)
     expect(page.locator(".continuity-source-row").first).to_have_attribute("data-source", "*")
     expect(source_row(page).locator(".source-index-name")).to_contain_text("全部来源")
@@ -118,7 +172,7 @@ def round_trip(page, output, label, view, unread_only=False):
     source_row(page, selected).click()
     expect(page.locator("#continuity-source-index")).to_be_hidden()
     expect(entries).to_have_count(filtered)
-    expect(page.locator("#timeline-heading")).to_have_text(f"{title}聚合 Alpha")
+    expect(page.locator("#timeline-title")).to_have_text(f"{title}聚合 Alpha")
     expect(page.locator("#continuity-summary")).to_have_text(
         "2 条未听完" if view == "podcast" else "1 篇未读")
     assert page.evaluate("history.state.list.source") == selected
@@ -126,6 +180,7 @@ def round_trip(page, output, label, view, unread_only=False):
 
     # Use the actual picker entry to return, including after searching for it.
     page.locator("#toggle-workflows").click()
+    expect(search).not_to_be_focused()
     assert_current(page, selected)
     expect(source_row(page)).to_have_attribute("aria-pressed", "false")
     expect(source_row(page).locator(".source-index-count b")).to_have_text("2")
@@ -149,7 +204,8 @@ def round_trip(page, output, label, view, unread_only=False):
     page.screenshot(path=str(output / f"{label}-{view}-restored.png"))
     return {"before": total, "selected": filtered, "restored": total,
             "summary": summary, "source_count": 2, "all_row_unread": 2,
-            "same_entry_keys": True, "search": True, "unread_only": unread_only}
+            "same_entry_keys": True, "search": True, "unread_only": unread_only,
+            "opening_focus": opening_focus}
 
 
 def matrix(browser, base, output, width, theme):
@@ -164,7 +220,7 @@ def matrix(browser, base, output, width, theme):
     page.goto(base + "/reader")
     expect(page.locator("#refresh")).to_be_enabled()
     page.evaluate("document.fonts.ready")
-    results = {}
+    results = {"title_picker": title_picker(page, output, f"{width}-{theme}")}
     for view in VIEWS:
         choose_view(page, view)
         results[view] = round_trip(page, output, f"{width}-{theme}", view)
@@ -174,6 +230,9 @@ def matrix(browser, base, output, width, theme):
     # An empty view still has an explicit route back to its unfiltered list.
     context.route("**/reader/api/subscriptions", lambda route: route.fulfill(
         json={"subscriptions": []}))
+    context.route("**/reader/api/view-counts", lambda route: route.fulfill(
+        json={"subject": None, "views": {
+            view: {"total": 0, "unread": 0, "entries": []} for view in VIEWS}}))
     context.route("**/reader/api/audio", lambda route: route.fulfill(
         json={"assets": [], "authenticated": False}))
     page.reload()
