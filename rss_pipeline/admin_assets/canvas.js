@@ -1,4 +1,4 @@
-import { fullTextModeLabel, fullTextStatus } from "./full_text.js?v=20261210.003";
+import { fullTextModeLabel, fullTextStatus } from "./full_text.js?v=20261210.004";
 
 const svgNS = "http://www.w3.org/2000/svg";
 const pageSize = 50;
