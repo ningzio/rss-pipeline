@@ -949,10 +949,14 @@ function unavailableCount() {
   return countErrorContext === countContext() ? "计数读取失败" : "未读数待读取";
 }
 
+function unreadUnit(view) {
+  return view === "podcast" ? " 条未听完" : view === "video" ? " 条未读" : " 篇未读";
+}
+
 function renderUnreadSummary() {
   const value = menuCount(state.activeView, state.activeSource);
   $("unread-summary").textContent = value
-    ? value.unread + (state.activeView === "podcast" ? " 条未听完" : " 篇未读") : unavailableCount();
+    ? value.unread + unreadUnit(state.activeView) : unavailableCount();
   $("continuity-summary").textContent = $("unread-summary").textContent;
 }
 
@@ -1046,7 +1050,7 @@ function renderSourceIndex() {
   panel.hidden = !state.sourceIndex;
   if (!state.sourceIndex) return;
   const value = menuCount(state.activeView);
-  const unit = state.activeView === "podcast" ? " 条未听完" : " 篇未读";
+  const unit = unreadUnit(state.activeView);
   const failed = countErrorContext === countContext();
   const summary = $("continuity-source-summary");
   summary.textContent = sourcesForView().length + " 个来源，"
@@ -1070,7 +1074,7 @@ function renderSourceIndex() {
     const name = document.createElement("span"); name.className = "source-index-name"; name.textContent = source.title;
     const detail = document.createElement("span"); detail.className = "source-index-detail";
     detail.textContent = { preparing:"准备中", paused:"暂停中", invalid:"订阅失效" }[source.status]
-      || (value ? value.total + (state.activeView === "podcast" ? " 条节目" : " 篇文章")
+      || (value ? value.total + (state.activeView === "podcast" ? " 条节目" : state.activeView === "video" ? " 条视频" : " 篇文章")
         : failed ? "计数读取失败" : "待读取");
     name.append(detail);
     const count = document.createElement("span"); count.className = "source-index-count";
@@ -1193,7 +1197,7 @@ function renderFilters() {
     button.classList.toggle("current", state.activeSource === source.id);
     button.setAttribute("aria-pressed", String(state.activeSource === source.id));
     button.setAttribute("aria-label", button.title + "，" + (value
-      ? value.unread + (state.activeView === "podcast" ? " 条未听完" : " 篇未读") : unavailableCount()));
+      ? value.unread + unreadUnit(state.activeView) : unavailableCount()));
     if (nav.children[index] !== button) nav.insertBefore(button, nav.children[index] || null);
   }
   for (const [id, node] of existing) if (!sources.some((source) => source.id === id)) node.remove();
@@ -1204,7 +1208,7 @@ function renderFilters() {
   $("source-picker-count").textContent = document.body.classList.contains("continuity") ? selected.id === "*" ? sources.length - 1 : "" : value ? value.unread : "";
   $("toggle-workflows").title = selected.title;
   $("toggle-workflows").setAttribute("aria-label", "选择来源：" + selected.title + "，"
-    + (value ? value.unread + (state.activeView === "podcast" ? " 条未听完" : " 篇未读") : unavailableCount()));
+    + (value ? value.unread + unreadUnit(state.activeView) : unavailableCount()));
   renderUnreadSummary();
   renderSourceIndex();
 }
