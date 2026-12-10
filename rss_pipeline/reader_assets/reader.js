@@ -1,16 +1,16 @@
-import { configureAccount, initAccount, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261210.006";
-import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261210.006";
-import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261210.006";
-import { createSocialRenderer } from "./reader-social.js?v=20261210.006";
-import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261210.006";
-import { createAudioController } from "./reader-audio.js?v=20261210.006";
-import { createMediaRenderer, setReaderImageSource } from "./reader-media.js?v=20261210.006";
-import { createImageChrome } from "./reader-continuity.js?v=20261210.006";
+import { configureAccount, initAccount, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261210.316";
+import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261210.316";
+import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261210.316";
+import { createSocialRenderer } from "./reader-social.js?v=20261210.316";
+import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261210.316";
+import { createAudioController } from "./reader-audio.js?v=20261210.316";
+import { createMediaRenderer, setReaderImageSource } from "./reader-media.js?v=20261210.316";
+import { createImageChrome } from "./reader-continuity.js?v=20261210.316";
 
-import { readState } from "./read-state.js?v=20261210.006";
-import { IdentityAdapter } from "./identity.js?v=20261210.006";
-import { createReadScroll } from "./read-scroll.js?v=20261210.006";
-import { mountReadChrome } from "./read-preferences.js?v=20261210.006";
+import { readState } from "./read-state.js?v=20261210.316";
+import { IdentityAdapter } from "./identity.js?v=20261210.316";
+import { createReadScroll } from "./read-scroll.js?v=20261210.316";
+import { mountReadChrome } from "./read-preferences.js?v=20261210.316";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
@@ -218,9 +218,9 @@ async function openSettings(path = "/reader/settings", fromHistory = false) {
     if (!settingsUI) {
       const style = document.createElement("link");
       style.rel = "stylesheet";
-      style.href = "/reader/assets/settings.css?v=20261210.006";
+      style.href = "/reader/assets/settings.css?v=20261210.316";
       document.head.append(style);
-      const { mountSettings } = await import("./settings.js?v=20261210.006");
+      const { mountSettings } = await import("./settings.js?v=20261210.316");
       settingsUI = await mountSettings($("settings-root"), {
         onReturn: (view) => {
           if (view && settingsBookmark) {
@@ -769,6 +769,7 @@ function showLightboxImage(index) {
   image.hidden = true;
   image.alt = item.image.alt;
   $("lightbox-position").textContent = (lightbox.index + 1) + " / " + lightbox.images.length;
+  $("lightbox-position").hidden = $("image-lightbox").dataset.entryView === "picture" && lightbox.images.length === 1;
   $("lightbox-caption").textContent = item.caption;
   if (history.state?.viewer || history.state?.timelineViewer) history.replaceState({ ...history.state, imageIndex: lightbox.index }, "");
   $("lightbox-navigation").hidden = lightbox.images.length < 2;
@@ -792,6 +793,7 @@ function restoreLightbox(index) {
   lightbox.images = collectLightboxImages();
   if (!lightbox.images.length) return;
   lightbox.trigger = lightbox.images[Math.min(index, lightbox.images.length - 1)].image;
+  $("image-lightbox").dataset.entryView = state.activeArticle.view;
   showLightboxImage(index);
   document.documentElement.classList.add("image-lightbox-open");
   $("image-lightbox").showModal();
@@ -820,6 +822,7 @@ function restoreSocialLightbox(entry, index, trigger) {
   lightbox.trigger = trigger || row?.querySelector('[data-picture-image], [data-social-image="' + index + '"]') || row;
   markRead(entry);
   updateReadState();
+  $("image-lightbox").dataset.entryView = entry.view;
   showLightboxImage(index);
   document.documentElement.classList.add("image-lightbox-open");
   $("image-lightbox").showModal();
@@ -840,6 +843,7 @@ function disposeLightbox() {
   imageChrome.reset();
   document.documentElement.classList.remove("image-lightbox-open");
   $("lightbox-image").removeAttribute("src");
+  delete $("image-lightbox").dataset.entryView;
   if (lightbox.trigger?.isConnected) lightbox.trigger.focus({ preventScroll: true });
   lightbox.images = [];
   lightbox.trigger = null;
@@ -2249,7 +2253,7 @@ new ResizeObserver(() => {
 }).observe($("read-undo-toast"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261210.006", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261210.316", { scope: "/reader" }).catch(() => {}));
 }
 
 const readScroll = createReadScroll({
