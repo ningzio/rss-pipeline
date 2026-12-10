@@ -1282,7 +1282,10 @@ function updateEntryState(button, entry) {
 function updateReadState() {
   if (state.activeView === "podcast") { renderTimeline(); return; }
   if (!state.readerOpen && document.body.classList.contains("continuity") && (state.unreadOnly || state.sourceIndex)) {
-    if (state.sourceIndex) { renderTimeline(); return; }
+    // The unread filter is a projection of read state. Rebuild it after a
+    // read-state update so rows that just became read leave the list instead
+    // of disagreeing with the zero-unread summary.
+    renderTimeline(); return;
   }
   const scrollTop = $("timeline-scroll").scrollTop;
   const entriesByKey = new Map(state.entries.map((entry) => [entry.key, entry]));
