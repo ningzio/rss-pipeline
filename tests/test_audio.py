@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 
 from rss_pipeline.ai import AIClients, ResolvedAI, SpeechChunk
 from rss_pipeline.app import _render_feed, create_app
-from rss_pipeline.audio import narration_text, native_id, split_narration
+from rss_pipeline.audio import AudioService, narration_text, native_id, split_narration
 from rss_pipeline.audio_media import PublicMedia
 from rss_pipeline.audio_routes import ITUNES_NS
 from rss_pipeline.config import Config, SourceConfig
@@ -542,9 +542,23 @@ def test_retired_feed_episode_keeps_seven_day_download_lease(audio_app, monkeypa
         assert client.get(enclosure).status_code == 404
 
 
-def test_cleanup_protects_queue_pins_feed_and_recent_distribution(audio_app):
+def test_cleanup_protects_queue_pins_feed_and_recent_distribution(audio_app, monkeypatch):
     app, _, _, _ = audio_app
+    cleanup_finished = threading.Event()
+    cleanup = AudioService.cleanup
+
+    def synchronized_cleanup(audio):
+        try:
+            cleanup(audio)
+        finally:
+            cleanup_finished.set()
+
+    # The app starts maintenance as soon as the TestClient lifespan begins.
+    # Wait for its initial pass before creating old files, otherwise that pass
+    # can delete a file before the test has registered its protection relation.
+    monkeypatch.setattr(AudioService, "cleanup", synchronized_cleanup)
     with TestClient(app) as client:
+        assert cleanup_finished.wait(timeout=5)
         audio = app.state.audio
         ids = ("unreferenced", "pinned", "queued", "published", "grace")
         for asset_id in ids:
