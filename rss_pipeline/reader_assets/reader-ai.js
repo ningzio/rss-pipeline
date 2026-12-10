@@ -78,6 +78,9 @@ export function mountReaderAI(options) {
   let restoreFocus = null;
   let previousScrollerTop = 0;
   let pendingLogin = false;
+  const mobile = matchMedia("(max-width:767px)");
+  const sourcePane = sourceContent.closest(".reader-ai-translation-pane");
+  const resultPane = resultContent.closest(".reader-ai-translation-pane");
 
   const setMenu = open => {
     menu.hidden = !open;
@@ -178,7 +181,13 @@ export function mountReaderAI(options) {
   function setTranslationFocus(focus) {
     translationPanes.dataset.translationFocus = focus;
     for (const button of focusButtons) button.setAttribute("aria-pressed", String(button.dataset.translationFocus === focus));
+    syncTranslationOrder();
     translationPanes.scrollTop = 0;
+  }
+  function syncTranslationOrder() {
+    const translatedFirst = mobile.matches && translationPanes.dataset.translationFocus === "translated";
+    const panes = translatedFirst ? [resultPane, sourcePane] : [sourcePane, resultPane];
+    if (translationPanes.firstElementChild !== panes[0]) translationPanes.replaceChildren(...panes);
   }
   function finish(kind, event) {
     if (kind === "summary") {
@@ -386,6 +395,7 @@ export function mountReaderAI(options) {
     } catch { summaryStatus.textContent = "无法访问剪贴板，请手动选择总结文本复制。"; }
   });
   window.addEventListener("pagehide", suspend);
+  mobile.addEventListener("change", syncTranslationOrder);
   window.addEventListener("reader:identitychange", suspend);
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape" || event.defaultPrevented
