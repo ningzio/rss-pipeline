@@ -91,7 +91,7 @@ def test_six_counts_match_rss_windows_and_video_fallback_without_bodies(client, 
         assert result["unread"] == result["total"]
         assert {(r["feed_id"], r["guid"]) for r in result["entries"]} == set(expected[view])
         assert set(result) == {"total", "unread", "entries"}
-        assert all(set(r) == {"feed_id", "guid", "read"} for r in result["entries"])
+        assert all({"feed_id", "guid", "read"} <= set(r) for r in result["entries"])
     assert "BODY_SENTINEL" not in response.text and "Fixture title" not in response.text
 
     def body_read_forbidden(*args, **kwargs):

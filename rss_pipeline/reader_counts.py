@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from .audio import native_id
 from .auth import fail, principal, require_reader_subject
 from .config import SourceView
 from .entry_visibility import active_source_keys, entry_is_visible
@@ -59,11 +60,15 @@ def _counts(subscriptions, workflows, pollers, read_store, subject, owner):
             )):
                 view = "article"
             identity = (workflow_id, row["guid"])
-            views[view][identity] = None
+            views[view][identity] = {"podcast_item": True} if view == "podcast" else {}
             # The audio catalog projects native audio into the podcast view,
             # including audio attached to articles in other subscriptions.
             if row["audio"]:
-                views["podcast"][identity] = None
+                views["podcast"][identity] = {
+                    **({"podcast_item": True} if view == "podcast" else {}),
+                    "audio_id": native_id(workflow_id, row["guid"]),
+                    "audio_kind": "native",
+                }
 
     if read_store is None:
         raise sqlite3.OperationalError("Reader state unavailable")
@@ -75,21 +80,42 @@ def _counts(subscriptions, workflows, pollers, read_store, subject, owner):
         # catalog's membership, without calling its body-loading registration.
         if db.execute("SELECT 1 FROM sqlite_master WHERE name='audio_assets'").fetchone():
             assets = db.execute(
-                "SELECT a.workflow_id,a.guid,a.link,e.source_key FROM audio_assets a "
+                "SELECT a.id,a.workflow_id,a.guid,a.kind,a.link,e.source_key, "
+                "COALESCE(p.completed,0) AS completed, l.asset_id IS NOT NULL AS in_library "
+                "FROM audio_assets a "
                 "LEFT JOIN entries e ON e.workflow_id=a.workflow_id AND e.guid=a.guid "
                 "AND e.state='published' LEFT JOIN audio_library l ON l.asset_id=a.id "
-                "WHERE a.kind='native' OR ?=0 OR l.asset_id IS NOT NULL", (owner,),
+                "LEFT JOIN audio_progress p ON p.asset_id=a.id",
             )
             for row in assets:
                 workflow = public.get(row["workflow_id"])
                 if workflow and _visible(workflow, row, active_source_keys(workflow, subscriptions)):
-                    views["podcast"][(workflow.id, row["guid"])] = None
+                    identity = (workflow.id, row["guid"])
+                    previous = views["podcast"].get(identity, {})
+                    views["podcast"][identity] = previous | {
+                        "audio_id": row["id"], "audio_kind": row["kind"],
+                        "audio_completed": bool(row["completed"]),
+                        "audio_library": bool(row["in_library"]),
+                    }
     result = {}
     for view, identities in views.items():
-        entries = [{"feed_id": feed, "guid": guid, "read": (feed, guid) in reads}
-                   for feed, guid in identities]
-        result[view] = {"total": len(entries), "unread": sum(not e["read"] for e in entries),
+        entries = [{"feed_id": feed, "guid": guid, "read": (feed, guid) in reads, **metadata}
+                   for (feed, guid), metadata in identities.items()]
+        unread = (sum(bool(item.get("audio_id")) and not item.get("audio_completed")
+                      for item in entries) if view == "podcast"
+                  else sum(not item["read"] for item in entries))
+        result[view] = {"total": len(entries), "unread": unread,
                         "entries": entries}
+    if owner:
+        # For administrator audio playback the existing UI exposes TTS only
+        # when saved to the library; ordinary readers retain their guest rules.
+        podcast = result["podcast"]
+        podcast["entries"] = [item for item in podcast["entries"]
+                              if item.get("audio_kind") != "tts" or item.get("audio_library")]
+        podcast["total"] = len(podcast["entries"])
+        podcast["unread"] = sum(bool(item.get("audio_id")) and not item["audio_completed"]
+                                for item in podcast["entries"]
+                                if item.get("audio_id"))
     return {"subject": subject, "views": result}
 
 
