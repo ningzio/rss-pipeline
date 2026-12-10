@@ -19,6 +19,7 @@ let pendingReadUndo = null;
 let readUndoTimer;
 let readUndoTicker;
 let readUndoAnimation;
+let readUndoStarting = false;
 const ALLOWED_TAGS = new Set([
   "a", "abbr", "b", "blockquote", "br", "caption", "code", "dd", "del", "details",
   "div", "dl", "dt", "em", "figcaption", "figure", "h1", "h2", "h3", "h4", "h5",
@@ -107,7 +108,7 @@ const chrome = createReaderChrome({
 });
 const listMeta = createListMeta({
   meta: $("list-meta"), scroller: $("timeline-scroll"), header: document.querySelector(".list-header"),
-  isProtected: () => Boolean(pendingReadUndo) || state.filtersOpen,
+  isProtected: () => readUndoStarting || Boolean(pendingReadUndo) || state.filtersOpen,
 });
 let shareBusy = false;
 let sidebarWidth = 248;
@@ -117,6 +118,7 @@ let refreshAfterSettings = false, settingsReturnAuthorized = false, settingsDirt
 let loadingScope = "", scopeController, scopeLoadPending = false;
 let viewCounts = null, countRequest = null, countStatus = "idle", countErrorContext = null;
 let countTimer, countIdle;
+let countReadSignature;
 
 function countContext() {
   const identity = IdentityAdapter.current();
@@ -140,6 +142,9 @@ function menuCount(view, source = "*") {
 
 function scheduleViewCounts(force = false) {
   if (!state.loaded || !force && viewCounts?.context === countContext() && countStatus === "ready") return;
+  // A read may commit while an older snapshot is in flight. Invalidate that
+  // request too, keeping the current local projection visible during refresh.
+  if (force) { countRequest?.controller.abort(); countRequest = null; }
   countStatus = "loading";
   countErrorContext = null;
   renderFilters();
@@ -157,7 +162,7 @@ function scheduleViewCounts(force = false) {
 async function refreshViewCounts(force = false) {
   const context = countContext();
   if (!force && viewCounts?.context === context && countStatus === "ready") return;
-  if (countRequest?.context === context) return countRequest.promise;
+  if (!force && countRequest?.context === context) return countRequest.promise;
   countRequest?.controller.abort();
   const controller = new AbortController();
   const identity = IdentityAdapter.current();
@@ -493,8 +498,9 @@ function updateReadUndoCountdown() {
 }
 
 function syncReadUndo() {
+  if (readUndoStarting) return;
   const batch = readState.pending;
-  if (!batch) { if (pendingReadUndo) { dismissReadUndo(); readScroll.reset(); } return; }
+  if (!batch) { if (!$("read-undo-toast").hidden) { dismissReadUndo(); readScroll.reset(); } return; }
   if (pendingReadUndo?.id === batch.id) return;
   dismissReadUndo(); pendingReadUndo = batch; listMeta.show(); readScroll.reset();
   const countLabel = state.activeView === "video" ? "条视频" : "篇文章";
@@ -510,7 +516,26 @@ function syncReadUndo() {
 }
 
 async function markWorkflowRead(event) {
-  await readState.bulk(filteredEntries());
+  if (readUndoStarting) return;
+  const entries = filteredEntries();
+  readUndoStarting = true;
+  dismissReadUndo();
+  // The batch is durable only after asynchronous storage finishes. Show the
+  // operation immediately so a hidden toast cannot imply it already expired.
+  $("read-undo-message").textContent = "正在标记已读…";
+  $("read-undo-seconds").textContent = "…";
+  $("read-undo-toast").setAttribute("aria-busy", "true");
+  for (const id of ["mark-workflow-read", "undo-read", "undo-read-countdown"]) $(id).disabled = true;
+  listMeta.show(); moveUndoToast(); $("read-undo-toast").hidden = false;
+  try {
+    await readState.bulk(entries);
+  } finally {
+    readUndoStarting = false;
+    $("read-undo-toast").removeAttribute("aria-busy");
+    for (const id of ["undo-read", "undo-read-countdown"]) $(id).disabled = false;
+    $("mark-workflow-read").disabled = !!readState.pendingSubject;
+    syncReadUndo(); updateReadState();
+  }
   if (event.detail === 0 && pendingReadUndo) $("undo-read").focus({ preventScroll: true });
 }
 async function undoWorkflowRead() { await readState.undo(); }
@@ -1327,7 +1352,7 @@ function updateReadState() {
   renderFilters();
   const unread = unreadCount(scopedEntries());
   $("mark-workflow-read").hidden = unread === 0 || state.sourceIndex;
-  $("mark-workflow-read").disabled = !!readState.pendingSubject;
+  $("mark-workflow-read").disabled = readUndoStarting || !!readState.pendingSubject;
   // Read typography can resize rows; preserve position instead of treating
   // the browser's scroll anchoring adjustment as an upward gesture.
   $("timeline-scroll").scrollTop = scrollTop;
@@ -2313,7 +2338,15 @@ window.addEventListener("popstate", routeFromLocation);
 window.addEventListener("hashchange", routeFromLocation);
 readState.subscribe(() => {
   updateReadState(); syncReadUndo();
-  if (viewCounts && viewCounts.context !== countContext()) scheduleViewCounts();
+  // reads changes after mark()/finishBulk() commits, including automatic reads
+  // and cross-tab updates. Queue identities change again on server ack, when
+  // a snapshot requested before synchronization can still contain old reads.
+  const signature = JSON.stringify([countContext(), [...(readState.reads || [])],
+    readState.data.outbox.filter(row => row.namespace === readState.namespace).map(row => row.id)]);
+  const changed = countReadSignature !== undefined && countReadSignature !== signature;
+  countReadSignature = signature;
+  if (changed) scheduleViewCounts(true);
+  else if (viewCounts && viewCounts.context !== countContext()) scheduleViewCounts();
 });
 window.addEventListener("reader:identitychange", scheduleViewCounts);
 
@@ -2329,7 +2362,7 @@ if ("serviceWorker" in navigator) {
 const readScroll = createReadScroll({
   scroller: $("timeline-scroll"), list: $("article-list"), header: document.querySelector(".list-header"),
   readState, entries: () => state.activeView === "podcast" ? [] : state.entries,
-  blocked: () => state.readerOpen || settingsActive || state.loading || state.sourceIndex || state.filtersOpen
+  blocked: () => readUndoStarting || state.readerOpen || settingsActive || state.loading || state.sourceIndex || state.filtersOpen
     || !!document.querySelector("dialog[open],.account-page:not([hidden])") || $("shell-root").inert
     || document.body.classList.contains("views-open"),
 });
