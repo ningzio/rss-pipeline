@@ -1,7 +1,7 @@
 """Authenticated request boundary and cached SSE replies for reader AI."""
 
-from collections.abc import AsyncIterator
 import json
+from collections.abc import AsyncIterator
 from typing import Self
 from uuid import uuid4
 
@@ -13,8 +13,8 @@ from ..config import Identifier, StrictModel
 from .artifacts import CachedArtifact
 from .models import ReaderAIKind
 from .policy import AIRequestContext
-from .usage import usage_scope
 from .service import prepare_generation
+from .usage import usage_scope
 
 MAX_BODY = 8192
 
