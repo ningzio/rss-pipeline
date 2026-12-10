@@ -18,6 +18,7 @@ let pendingReadUndo = null;
 let readUndoTimer;
 let readUndoTicker;
 let readUndoAnimation;
+let readUndoStarting = false;
 const ALLOWED_TAGS = new Set([
   "a", "abbr", "b", "blockquote", "br", "caption", "code", "dd", "del", "details",
   "div", "dl", "dt", "em", "figcaption", "figure", "h1", "h2", "h3", "h4", "h5",
@@ -105,7 +106,7 @@ const chrome = createReaderChrome({
 });
 const listMeta = createListMeta({
   meta: $("list-meta"), scroller: $("timeline-scroll"), header: document.querySelector(".list-header"),
-  isProtected: () => Boolean(pendingReadUndo) || state.filtersOpen,
+  isProtected: () => readUndoStarting || Boolean(pendingReadUndo) || state.filtersOpen,
 });
 let shareBusy = false;
 let sidebarWidth = 248;
@@ -490,8 +491,9 @@ function updateReadUndoCountdown() {
 }
 
 function syncReadUndo() {
+  if (readUndoStarting) return;
   const batch = readState.pending;
-  if (!batch) { if (pendingReadUndo) { dismissReadUndo(); readScroll.reset(); } return; }
+  if (!batch) { if (!$("read-undo-toast").hidden) { dismissReadUndo(); readScroll.reset(); } return; }
   if (pendingReadUndo?.id === batch.id) return;
   dismissReadUndo(); pendingReadUndo = batch; listMeta.show(); readScroll.reset();
   $("read-undo-message").textContent = "已将 " + batch.keys.length + " 篇文章标为已读";
@@ -506,7 +508,26 @@ function syncReadUndo() {
 }
 
 async function markWorkflowRead(event) {
-  await readState.bulk(filteredEntries());
+  if (readUndoStarting) return;
+  const entries = filteredEntries();
+  readUndoStarting = true;
+  dismissReadUndo();
+  // The batch is durable only after asynchronous storage finishes. Show the
+  // operation immediately so a hidden toast cannot imply it already expired.
+  $("read-undo-message").textContent = "正在标记已读…";
+  $("read-undo-seconds").textContent = "…";
+  $("read-undo-toast").setAttribute("aria-busy", "true");
+  for (const id of ["mark-workflow-read", "undo-read", "undo-read-countdown"]) $(id).disabled = true;
+  listMeta.show(); moveUndoToast(); $("read-undo-toast").hidden = false;
+  try {
+    await readState.bulk(entries);
+  } finally {
+    readUndoStarting = false;
+    $("read-undo-toast").removeAttribute("aria-busy");
+    for (const id of ["undo-read", "undo-read-countdown"]) $(id).disabled = false;
+    $("mark-workflow-read").disabled = !!readState.pendingSubject;
+    syncReadUndo(); updateReadState();
+  }
   if (event.detail === 0 && pendingReadUndo) $("undo-read").focus({ preventScroll: true });
 }
 async function undoWorkflowRead() { await readState.undo(); }
@@ -1317,7 +1338,7 @@ function updateReadState() {
   renderFilters();
   const unread = unreadCount(scopedEntries());
   $("mark-workflow-read").hidden = unread === 0 || state.sourceIndex;
-  $("mark-workflow-read").disabled = !!readState.pendingSubject;
+  $("mark-workflow-read").disabled = readUndoStarting || !!readState.pendingSubject;
   // Read typography can resize rows; preserve position instead of treating
   // the browser's scroll anchoring adjustment as an upward gesture.
   $("timeline-scroll").scrollTop = scrollTop;
@@ -2274,7 +2295,7 @@ if ("serviceWorker" in navigator) {
 const readScroll = createReadScroll({
   scroller: $("timeline-scroll"), list: $("article-list"), header: document.querySelector(".list-header"),
   readState, entries: () => state.activeView === "podcast" ? [] : state.entries,
-  blocked: () => state.readerOpen || settingsActive || state.loading || state.sourceIndex || state.filtersOpen
+  blocked: () => readUndoStarting || state.readerOpen || settingsActive || state.loading || state.sourceIndex || state.filtersOpen
     || !!document.querySelector("dialog[open],.account-page:not([hidden])") || $("shell-root").inert
     || document.body.classList.contains("views-open"),
 });
