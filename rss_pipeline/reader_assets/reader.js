@@ -121,17 +121,19 @@ function countContext() {
   return JSON.stringify([readState.namespace, identity.status === "authenticated" ? identity.subject : null]);
 }
 
-function menuCount(view) {
-  if (!viewCounts || viewCounts.context !== countContext() || countErrorContext === countContext()) return null;
+function menuCount(view, source = "*") {
+  if (!countKnown(view)) return null;
   const value = viewCounts.views[view];
-  if (view === "podcast") return audio.navigationCount(value.entries);
+  const feed = source === "*" ? null : state.feeds.find(feed => subscriptionIdentity(feed) === source);
+  const entries = source === "*" ? value.entries : value.entries.filter(item => item.feed_id === feed?.id);
+  if (view === "podcast") return audio.navigationCount(entries);
   // Existing read-state owns anonymous reads, optimistic reads and the bulk
   // undo overlay. The server's canonical reads remain authoritative.
-  const unread = value.entries.filter(item => !item.read && !isRead({
+  const unread = entries.filter(item => !item.read && !isRead({
     workflowId: item.feed_id, guid: item.guid,
     readKey: readKey({ workflowId: item.feed_id, guid: item.guid }),
   })).length;
-  return { total: value.total, unread };
+  return { total: entries.length, unread };
 }
 
 function scheduleViewCounts(force = false) {
@@ -937,11 +939,20 @@ function readableFeed(feed) {
   return feed.status !== "invalid" && feed.status !== "preparing";
 }
 
-function countKnown(view, source = "*") {
-  return state.loaded && !state.directoryError && (view !== "podcast" || state.audioLoaded)
-    && state.feeds.filter((feed) => normalizeView(feed.view) === view
-      && (source === "*" || subscriptionIdentity(feed) === source)).every((feed) =>
-      !readableFeed(feed) || state.loadedFeeds.has(feed.id) && !state.feedErrors.has(feed.id));
+function countKnown(view) {
+  return viewCounts?.context === countContext() && countErrorContext !== countContext()
+    && Boolean(viewCounts.views[view]);
+}
+
+function unavailableCount() {
+  return countErrorContext === countContext() ? "计数读取失败" : "未读数待读取";
+}
+
+function renderUnreadSummary() {
+  const value = menuCount(state.activeView, state.activeSource);
+  $("unread-summary").textContent = value
+    ? value.unread + (state.activeView === "podcast" ? " 条未听完" : " 篇未读") : unavailableCount();
+  $("continuity-summary").textContent = $("unread-summary").textContent;
 }
 
 function ensureScope() {
@@ -1033,13 +1044,23 @@ function renderSourceIndex() {
   const panel = $("continuity-source-index");
   panel.hidden = !state.sourceIndex;
   if (!state.sourceIndex) return;
-  $("continuity-source-summary").textContent = sourcesForView().length + " 个来源，"
-    + (countKnown(state.activeView) ? unreadCount(viewEntries()) + " 篇未读" : "未读数待读取");
+  const value = menuCount(state.activeView);
+  const unit = state.activeView === "podcast" ? " 条未听完" : " 篇未读";
+  const failed = countErrorContext === countContext();
+  const summary = $("continuity-source-summary");
+  summary.textContent = sourcesForView().length + " 个来源，"
+    + (value ? value.unread + unit : unavailableCount());
+  if (failed) {
+    const retry = document.createElement("button");
+    retry.type = "button"; retry.className = "text-button"; retry.textContent = "重试计数";
+    retry.addEventListener("click", () => void refreshViewCounts(true));
+    summary.append(" ", retry);
+  }
   const sources = [{ id: "*", title: "全部来源" }, ...sourcesForView()];
   const query = state.sourceQuery.toLocaleLowerCase();
   const rows = sources.filter(source => source.title.toLocaleLowerCase().includes(query));
   $("continuity-source-list").replaceChildren(...rows.map(source => {
-    const entries = source.id === "*" ? viewEntries() : viewEntries().filter(entry => entry.sourceId === source.id);
+    const value = menuCount(state.activeView, source.id);
     const row = document.createElement("button");
     row.type = "button"; row.className = "continuity-source-row"; row.dataset.source = source.id;
     row.classList.toggle("current", state.activeSource === source.id);
@@ -1047,13 +1068,13 @@ function renderSourceIndex() {
     row.append(sourceMonogram(source.title));
     const name = document.createElement("span"); name.className = "source-index-name"; name.textContent = source.title;
     const detail = document.createElement("span"); detail.className = "source-index-detail";
-    const known = countKnown(state.activeView, source.id);
     detail.textContent = { preparing:"准备中", paused:"暂停中", invalid:"订阅失效" }[source.status]
-      || (known ? entries.length + " 篇文章" : "待读取");
+      || (value ? value.total + (state.activeView === "podcast" ? " 条节目" : " 篇文章")
+        : failed ? "计数读取失败" : "待读取");
     name.append(detail);
     const count = document.createElement("span"); count.className = "source-index-count";
-    const number = document.createElement("b"); number.textContent = known ? unreadCount(entries) : "";
-    count.append(number, known ? " 篇未读" : " 待读取");
+    const number = document.createElement("b"); number.textContent = value ? value.unread : "";
+    count.append(number, value ? unit : failed ? " 计数读取失败" : " 待读取");
     row.append(name, count);
     const arrow = document.createElement("span"); arrow.innerHTML = icon('<path d="m8 4 6 6-6 6"/>'); row.append(arrow);
     return row;
@@ -1079,8 +1100,9 @@ function displayTitle(entry) {
 function sourcesForView() {
   const sources = new Map();
   for (const feed of state.feeds) {
-    if (normalizeView(feed.view) !== state.activeView && !(state.activeView === "podcast"
-        && viewEntries().some((entry) => entry.workflowId === feed.id))) continue;
+    if (normalizeView(feed.view) !== state.activeView
+        && !menuCount(state.activeView, subscriptionIdentity(feed))?.total
+        && !(state.activeView === "podcast" && viewEntries().some((entry) => entry.workflowId === feed.id))) continue;
     const id = subscriptionIdentity(feed);
     sources.set(id, { id, title: feed.title, status: feed.status, workflowId: feed.id });
   }
@@ -1141,7 +1163,7 @@ function renderFilters() {
   const nav = $("feed-filters");
   const existing = new Map(Array.from(nav.children, (node) => [node.dataset.source, node]));
   for (const [index, source] of sources.entries()) {
-    const entries = viewEntries().filter((entry) => source.id === "*" || entry.sourceId === source.id);
+    const value = menuCount(state.activeView, source.id);
     let button = existing.get(source.id);
     if (!button) {
       button = document.createElement("button");
@@ -1166,32 +1188,30 @@ function renderFilters() {
     statusLabel.hidden = !status;
     button.dataset.status = source.status || "ready";
     button.title = source.title + (status ? " · " + status : "");
-    const unread = state.activeView === "podcast" ? entries.filter(audio.unfinished).length : unreadCount(entries);
-    const known = countKnown(state.activeView, source.id);
-    button.lastElementChild.textContent = known ? unread : "…";
+    button.lastElementChild.textContent = value ? value.unread : countErrorContext === countContext() ? "—" : "…";
     button.classList.toggle("current", state.activeSource === source.id);
     button.setAttribute("aria-pressed", String(state.activeSource === source.id));
-    button.setAttribute("aria-label", button.title + "，" + (known
-      ? unread + (state.activeView === "podcast" ? " 条未听完" : " 篇未读") : "未读数待读取"));
+    button.setAttribute("aria-label", button.title + "，" + (value
+      ? value.unread + (state.activeView === "podcast" ? " 条未听完" : " 篇未读") : unavailableCount()));
     if (nav.children[index] !== button) nav.insertBefore(button, nav.children[index] || null);
   }
   for (const [id, node] of existing) if (!sources.some((source) => source.id === id)) node.remove();
   $("source-total").textContent = sources.length - 1;
   const selected = sources.find((source) => source.id === state.activeSource) || sources[0];
-  const unread = state.activeView === "podcast" ? scopedEntries().filter(audio.unfinished).length : unreadCount(scopedEntries());
+  const value = menuCount(state.activeView, state.activeSource);
   $("source-picker-name").textContent = document.body.classList.contains("continuity") && selected.id === "*" ? "全部来源" : selected.title;
-  $("source-picker-count").textContent = document.body.classList.contains("continuity") ? selected.id === "*" ? sources.length - 1 : "" : unread;
+  $("source-picker-count").textContent = document.body.classList.contains("continuity") ? selected.id === "*" ? sources.length - 1 : "" : value ? value.unread : "";
   $("toggle-workflows").title = selected.title;
   $("toggle-workflows").setAttribute("aria-label", "选择来源：" + selected.title + "，"
-    + (countKnown(state.activeView, state.activeSource)
-      ? unread + (state.activeView === "podcast" ? " 条未听完" : " 篇未读") : "未读数待读取"));
+    + (value ? value.unread + (state.activeView === "podcast" ? " 条未听完" : " 篇未读") : unavailableCount()));
+  renderUnreadSummary();
+  renderSourceIndex();
 }
 
 function renderTimeline() {
   readScroll?.reset();
   syncShell();
   renderFilters();
-  renderSourceIndex();
   audio.renderFilters();
   const entries = filteredEntries();
   media.reconcile(entries, state.activeView);
@@ -1206,9 +1226,6 @@ function renderTimeline() {
   $("timeline-title").textContent = document.body.classList.contains("continuity") && source ? source.title : view.title;
   $("list-title").textContent = source?.title || "全部" + view.title;
   const unread = unreadCount(scopedEntries());
-  $("unread-summary").textContent = state.activeView === "podcast" ? entries.filter(audio.unfinished).length + " 条未听完"
-    : !countKnown(state.activeView, state.activeSource) ? "未读数待读取" : unread + " 篇未读";
-  $("continuity-summary").textContent = $("unread-summary").textContent;
   $("mark-workflow-read").hidden = state.activeView === "podcast" || unread === 0;
   $("toggle-workflows").setAttribute("aria-expanded", String(state.sourceIndex || state.filtersOpen));
   $("toggle-workflows").setAttribute("aria-controls", document.body.classList.contains("continuity") ? "continuity-source-index" : "workflow-navigation");
@@ -1299,8 +1316,6 @@ function updateReadState() {
   }
   renderFilters();
   const unread = unreadCount(scopedEntries());
-  $("unread-summary").textContent = unread + " 篇未读";
-  $("continuity-summary").textContent = $("unread-summary").textContent;
   $("mark-workflow-read").hidden = unread === 0 || state.sourceIndex;
   $("mark-workflow-read").disabled = !!readState.pendingSubject;
   // Read typography can resize rows; preserve position instead of treating
