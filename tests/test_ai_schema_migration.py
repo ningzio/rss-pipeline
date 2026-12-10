@@ -28,6 +28,7 @@ def legacy_database(path):
     """Remove the new schema from a bootstrap, leaving the P1-1 schema exactly."""
     database = Database(path)
     with closing(database.connect()) as db, db:
+        db.execute("DROP INDEX IF EXISTS action_runs_entry")
         for table in ("ai_price_state", "ai_model_prices", "ai_price_versions",
                       "ai_usage", "entry_ai_artifacts", "schema_migrations"):
             db.execute(f"DROP TABLE IF EXISTS {table}")
@@ -195,6 +196,21 @@ def test_backfill_matches_successful_artifact_audit_and_keeps_all_variants(tmp_p
         assert len(rows) == 3  # Duplicate checkpoint output is idempotent; audit-only is not restored.
         first = next(r for r in rows if r["body"] == "First")
         assert (first["model_id"], first["language"]) == ("actual", "en")
+
+
+def test_conflicting_retained_audit_does_not_mislabel_checkpoint_output(tmp_path):
+    path = tmp_path / "conflicting-audit.sqlite3"
+    database = legacy_database(path)
+    with closing(database.connect()) as db, db:
+        kept = artifact(body="Checkpoint output whose audit was pruned")
+        row_id = entry(db, artifacts=[kept])
+        audit(db, row_id, 0, "ai_summary", {"lang": "fr", "provider": "wrong", "model": "wrong"},
+              artifacts=[artifact(body="Different output from another attempt")])
+    Database(path)
+    with closing(database.connect()) as db:
+        row = db.execute("SELECT * FROM entry_ai_artifacts").fetchone()
+        assert row["body"] == kept["body"]
+        assert (row["language"], row["provider_id"], row["model_id"]) == ("", None, None)
 
 
 def test_original_backup_precedes_older_schema_upgrades(tmp_path):

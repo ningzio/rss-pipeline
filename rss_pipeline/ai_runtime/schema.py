@@ -153,7 +153,12 @@ def _artifact_audit(artifact: dict, actions: list[dict]) -> dict | None:
     for row in reversed(candidates):
         if artifact in row["artifacts"]:
             return row
-    return candidates[0] if len(candidates) == 1 else None
+    # Pre-artifact audits have no output to compare. A nonempty, conflicting
+    # output is evidence for a different attempt, even if it is the only retained
+    # audit. Never use its language/model to relabel this artifact.
+    if len(candidates) == 1 and not candidates[0]["artifacts"]:
+        return candidates[0]
+    return None
 
 
 def _backfill(db: sqlite3.Connection, applied_at: int) -> dict[str, int]:
