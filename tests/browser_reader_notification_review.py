@@ -42,6 +42,8 @@ def install(context, base, mode="normal"):
             title = ("很长的更新标题：保留换行与完整可访问名称 " + "LongUnbrokenReleaseTitle" * 6
                      if index == 0 else f"更新说明 {index + 1}.0")
             body = "" if index == 1 else "<p>更新内容与变更说明，保留通知的完整正文。</p>" * 90
+            if index == 0:
+                body += f'<img src="{base}/fixtures/notification-body.jpg?feed={key}" alt="通知正文插图">'
             date = (now - timedelta(minutes=index * 30 + 10)).strftime(
                 "%a, %d %b %Y %H:%M:%S GMT")
             items.append(f"<item><guid>{guid}</guid><title>{escape(title)}</title>"
@@ -70,6 +72,8 @@ def install(context, base, mode="normal"):
 
     context.route("**/fixtures/updates-*.xml*", xml)
     context.route("**/fixtures/avatar.jpg", lambda route: route.fulfill(
+        path=str(ROOT / "tests/fixtures/reader-mountain.jpg"), content_type="image/jpeg"))
+    context.route("**/fixtures/notification-body.jpg*", lambda route: route.fulfill(
         path=str(ROOT / "tests/fixtures/reader-mountain.jpg"), content_type="image/jpeg"))
     return {"subscriptions": subscriptions, "view_counts": views, "held": held}
 
@@ -135,6 +139,7 @@ def presentation(page, output, label, width):
     assert "/reader/" in page.url
     expect(page.locator("#original-link")).to_have_attribute(
         "href", "https://fixtures.example.org/updates-a/0")
+    expect(page.locator('#article-content img[alt="通知正文插图"]')).to_be_attached()
     page.locator("#back-to-list").click()
     expect(page.locator("#reader-layer")).to_be_hidden()
     expect(page.locator(".entry.read")).to_have_count(1)
@@ -212,6 +217,8 @@ def case(browser, base, output, width, theme, mode="normal"):
     elif mode == "normal":
         expect(page.locator(".entry")).to_have_count(TOTAL)
         expect(page.locator("#refresh")).to_be_enabled()
+        expect(page.locator(".notification-list .entry-thumbnail")).to_have_count(0)
+        assert not any("/fixtures/notification-body.jpg" in item["url"] for item in requests)
         result["geometry"] = presentation(page, output, label, width)
         result["read_states"] = read_projection(page, output, label)
     else:

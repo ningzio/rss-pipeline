@@ -1416,7 +1416,7 @@ function renderEntry(entry) {
     summary.textContent = entry.excerpt;
     button.append(summary);
   }
-  if (entry.view !== "article" && entry.thumbnail) {
+  if (!["article", "notification"].includes(entry.view) && entry.thumbnail) {
     button.classList.add("has-thumbnail");
     const image = document.createElement("img");
     image.className = "entry-thumbnail";
