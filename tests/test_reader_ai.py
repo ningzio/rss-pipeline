@@ -291,10 +291,11 @@ def test_failed_hot_apply_keeps_last_reader_model_snapshot(client, monkeypatch):
     assert client.app.state.reader_ai_models.resolve("summary").model == "summary-v2"
 
 
-def test_reader_ai_does_not_implicitly_enable_generation_before_service_is_connected(client):
+def test_reader_ai_rejects_unavailable_usage_store_before_generation(client):
     saved = save_defaults(client, {"summary": reference()})
     assert saved.status_code == 200 and saved.json()["applied"]
     headers = login(client)
+    client.app.state.ai_usage_store = None
     assert_error(client.post(URL, json=payload(), headers=headers), 503, "ai_provider_unavailable")
 
 

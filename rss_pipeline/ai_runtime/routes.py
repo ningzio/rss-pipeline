@@ -6,11 +6,13 @@ from typing import Self
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import StreamingResponse
 from pydantic import Field, ValidationError, model_validator
 
 from ..auth import NO_STORE, fail, require_reader_subject
 from ..config import Identifier, StrictModel
 from .artifacts import CachedArtifact
+from .generation import produce
 from .models import ReaderAIKind
 from .policy import AIRequestContext
 from .service import prepare_generation
@@ -103,5 +105,14 @@ async def generate(request: Request, context: AIRequestContext = Depends(authori
         )
         return Response(content, media_type="text/event-stream",
                         headers={**NO_STORE, "X-Accel-Buffering": "no"})
-    # P1-7 connects the prepared article/model to metered realtime singleflight.
-    fail("ai_provider_unavailable", 503, "AI 生成服务暂不可用")
+    context = prepared.context
+    registry = request.app.state.ai_flights
+    key = (context.feed_id, context.guid, context.kind, context.language)
+
+    async def producer(flight):
+        await produce(prepared, request.app.state.ai_usage_store, flight)
+
+    return StreamingResponse(
+        registry.stream(key, producer), media_type="text/event-stream",
+        headers={**NO_STORE, "X-Accel-Buffering": "no"},
+    )

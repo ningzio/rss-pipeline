@@ -3,6 +3,7 @@
 import hashlib
 import json
 import sqlite3
+import time
 from dataclasses import dataclass
 from typing import Literal
 
@@ -49,6 +50,36 @@ def normalize_language(value: object) -> str:
         "繁体中文": "zh-hant", "繁體中文": "zh-hant", "zh-tw": "zh-hant",
         "english": "en", "英语": "en",
     }.get(language, language)
+
+
+def save_realtime_artifact(
+    db: sqlite3.Connection, *, feed_id: str, guid: str, kind: str, language: str,
+    body: str, provider_id: str, model_id: str,
+) -> CachedArtifact:
+    """One shared result per language/prompt version, in the caller's transaction."""
+    version = PROMPT_VERSIONS[kind]
+    variant = "realtime:" + _digest([kind, language, version])
+    identity = [feed_id, guid, kind, variant]
+    db.execute(
+        "INSERT INTO entry_ai_artifacts (artifact_id,feed_id,guid,kind,language,variant_key,"
+        "origin,format,body,provider_id,model_id,prompt_version,created_at) "
+        "VALUES(?,?,?,?,?,?,'realtime',?,?,?,?,?,?) "
+        "ON CONFLICT(feed_id,guid,kind,variant_key) DO NOTHING",
+        ("realtime-" + _digest(identity), feed_id, guid, kind, language, variant,
+         "html" if kind == "translation" else "text", body, provider_id, model_id,
+         version, int(time.time())),
+    )
+    row = db.execute(
+        "SELECT artifact_id,kind,language,origin,body FROM entry_ai_artifacts "
+        "WHERE feed_id=? AND guid=? AND kind=? AND variant_key=?",
+        (feed_id, guid, kind, variant),
+    ).fetchone()
+    result = CachedArtifact(**dict(row))
+    if result.body != body:
+        # This would require another writer outside our single-process registry.
+        # Do not acknowledge an artifact different from the streamed result.
+        raise ValueError("conflicting realtime artifact")
+    return result
 
 
 def _digest(value: object) -> str:

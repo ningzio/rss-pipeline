@@ -1,0 +1,142 @@
+"""Metered realtime producers; success becomes visible only after one commit."""
+
+import asyncio
+import sqlite3
+import time
+from contextlib import closing
+
+from .artifacts import find_preferred, save_realtime_artifact
+from .usage import UsageStore, error_code, insert_usage, usage_scope
+
+GENERATION_TIMEOUT_SECONDS = 175
+SUMMARY_INPUT_CHARS = 6000
+
+
+class GenerationUsage(UsageStore):
+    """Defer call records until the flight's short final transaction.
+
+    AIClients still owns per-call usage capture and immutable price snapshots.
+    On failure/cancellation records are flushed without any partial artifact.
+    """
+
+    def __init__(self, store):
+        super().__init__(store.database)
+        self.records: list[dict] = []
+
+    async def persist(self, record):
+        self.records.append(record)
+
+    def _write(self, save):
+        for attempt in range(4):
+            try:
+                with closing(self.database.connect()) as db, db:
+                    db.execute("PRAGMA busy_timeout=200")
+                    db.execute("BEGIN IMMEDIATE")
+                    result = save(db) if save is not None else None
+                    for record in self.records:
+                        insert_usage(db, record)
+                return result
+            except sqlite3.OperationalError as exc:
+                if exc.sqlite_errorcode not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                    raise
+                if attempt == 3:
+                    raise
+                time.sleep(0.02 * 2**attempt)
+
+    async def commit(self, save=None):
+        task = asyncio.create_task(asyncio.to_thread(self._write, save))
+        cancelled = False
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                cancelled = True
+        result = task.result()
+        if cancelled:
+            raise asyncio.CancelledError
+        return result
+
+
+def _cached(database, context):
+    with closing(database.connect()) as db:
+        return find_preferred(
+            db, feed_id=context.feed_id, guid=context.guid,
+            kind=context.kind, language=context.language,
+        )
+
+
+def done_data(artifact, estimated):
+    return {"artifact_id": artifact.artifact_id, "kind": artifact.kind,
+            "language": artifact.language, "origin": artifact.origin,
+            "usage": {"estimated": estimated}}
+
+
+async def produce(prepared, store, flight):
+    # Imports stay local: AIClients imports the streaming/metering primitives,
+    # while the existing action helpers themselves depend on AIClients.
+    from ..actions import ActionContext
+    from ..actions._translation import iter_translate_html
+    from ..items import plain_text
+
+    context = prepared.context
+    pending = GenerationUsage(store)
+    committed = False
+    failure = None
+    try:
+        cached = await asyncio.to_thread(_cached, store.database, context)
+        flight.emit("meta", {"request_id": flight.request_id, "kind": context.kind,
+                             "cache": ("preprocess" if cached.origin == "preprocess" else "runtime")
+                             if cached else "miss"})
+        if cached is not None:
+            await flight.delta(cached.body)
+            flight.emit("done", done_data(cached, False))
+            return
+
+        deadline = asyncio.get_running_loop().time() + GENERATION_TIMEOUT_SECONDS
+        with usage_scope(
+            pending, actor_kind="user", user_id=context.user_id, feed_id=context.feed_id,
+            guid=context.guid, kind=context.kind, request_id=flight.request_id, deadline=deadline,
+        ):
+            async with asyncio.timeout_at(deadline):
+                if context.kind == "summary":
+                    article = plain_text(prepared.item.body)[:SUMMARY_INPUT_CHARS]
+                    if not article:
+                        raise ValueError("empty summary source")
+                    body = await prepared.models.clients.summarize(
+                        prepared.model, article, context.language, on_delta=flight.delta,
+                    )
+                else:
+                    parts = []
+                    action = ActionContext(
+                        fetcher=None, ai=prepared.models.clients, full_text=False,
+                        ai_config=prepared.model,
+                    )
+                    async for part in iter_translate_html(prepared.item.body, context.language, action):
+                        parts.append(part)
+                        await flight.delta(part)
+                    body = "".join(parts)
+
+        def save(db):
+            return save_realtime_artifact(
+                db, feed_id=context.feed_id, guid=context.guid, kind=context.kind,
+                language=context.language, body=body, provider_id=prepared.model.provider.id,
+                model_id=prepared.model.model,
+            )
+
+        artifact = await pending.commit(save)
+        committed = True
+        flight.emit("done", done_data(artifact, any(
+            record["usage_quality"] != "provider" for record in pending.records
+        )))
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        # The finalizer below persists every real call even when artifact
+        # validation/storage failed. Never relay upstream exception messages.
+        code = "ai_timeout" if error_code(exc) == "provider_timeout" else "ai_provider_unavailable"
+        failure = {"code": code, "retryable": True}
+    finally:
+        if not committed and pending.records:
+            await pending.commit()
+    if failure is not None:
+        flight.emit("error", failure)

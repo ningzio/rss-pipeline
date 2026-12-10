@@ -28,6 +28,7 @@ from .ai_runtime.models import ReaderAIModels
 from .ai_runtime.policy import ReaderAIPolicy
 from .ai_runtime.pricing import ModelsDevAdapter, PriceStore, PriceSync
 from .ai_runtime.routes import router as reader_ai_router
+from .ai_runtime.singleflight import FlightRegistry
 from .ai_runtime.usage import UsageStore
 from .audio import AudioService
 from .audio_media import PublicMedia
@@ -288,6 +289,7 @@ def create_app(
                 settings.ai, models, credentials,
             )
             application.state.reader_ai_policy = ReaderAIPolicy()
+            application.state.ai_flights = FlightRegistry()
             application.state.audio_ai = models
             application.state.audio_providers = providers
             application.state.audio = None
@@ -487,6 +489,7 @@ def create_app(
             try:
                 yield
             finally:
+                await application.state.ai_flights.close()
                 if price_task is not None:
                     price_task.cancel()
                     await asyncio.gather(price_task, return_exceptions=True)
