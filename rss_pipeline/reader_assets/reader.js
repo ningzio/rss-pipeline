@@ -116,6 +116,7 @@ let refreshAfterSettings = false, settingsReturnAuthorized = false, settingsDirt
 let loadingScope = "", scopeController, scopeLoadPending = false;
 let viewCounts = null, countRequest = null, countStatus = "idle", countErrorContext = null;
 let countTimer, countIdle;
+let countReadSignature;
 
 function countContext() {
   const identity = IdentityAdapter.current();
@@ -139,6 +140,9 @@ function menuCount(view, source = "*") {
 
 function scheduleViewCounts(force = false) {
   if (!state.loaded || !force && viewCounts?.context === countContext() && countStatus === "ready") return;
+  // A read may commit while an older snapshot is in flight. Invalidate that
+  // request too, keeping the current local projection visible during refresh.
+  if (force) { countRequest?.controller.abort(); countRequest = null; }
   countStatus = "loading";
   countErrorContext = null;
   renderFilters();
@@ -156,7 +160,7 @@ function scheduleViewCounts(force = false) {
 async function refreshViewCounts(force = false) {
   const context = countContext();
   if (!force && viewCounts?.context === context && countStatus === "ready") return;
-  if (countRequest?.context === context) return countRequest.promise;
+  if (!force && countRequest?.context === context) return countRequest.promise;
   countRequest?.controller.abort();
   const controller = new AbortController();
   const identity = IdentityAdapter.current();
@@ -2279,7 +2283,15 @@ window.addEventListener("popstate", routeFromLocation);
 window.addEventListener("hashchange", routeFromLocation);
 readState.subscribe(() => {
   updateReadState(); syncReadUndo();
-  if (viewCounts && viewCounts.context !== countContext()) scheduleViewCounts();
+  // reads changes after mark()/finishBulk() commits, including automatic reads
+  // and cross-tab updates. Queue identities change again on server ack, when
+  // a snapshot requested before synchronization can still contain old reads.
+  const signature = JSON.stringify([countContext(), [...(readState.reads || [])],
+    readState.data.outbox.filter(row => row.namespace === readState.namespace).map(row => row.id)]);
+  const changed = countReadSignature !== undefined && countReadSignature !== signature;
+  countReadSignature = signature;
+  if (changed) scheduleViewCounts(true);
+  else if (viewCounts && viewCounts.context !== countContext()) scheduleViewCounts();
 });
 window.addEventListener("reader:identitychange", scheduleViewCounts);
 
