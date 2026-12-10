@@ -22,6 +22,16 @@ install -m 0600 .env.example .env
 
 在 `config.yaml` 选好源，并在 `ai.providers` 设置提供商的端点和模型目录。AI 动作通过 `ai_config: {provider: cpa-main, model: gpt-6.1-sol}` 引用目录中的模型。
 
+阅读页按需总结、全文翻译分别使用固定配置 `ai.reader_defaults.summary` 和
+`ai.reader_defaults.translation`，值均为 `{provider, model}`，引用同一提供商注册表中的
+对话模型。可通过现有配置 API 或高级 YAML 修改，保存配置或密钥后热更新，无需重启。
+这些是全局配置，不建用户默认模型表或选择 UI；客户端请求不能携带 provider/model。
+未配置某类模型时返回 `503 ai_model_unconfigured`，密钥缺失则返回
+`503 ai_provider_unavailable`。AI 请求必须使用普通阅读账户登录，写请求还需同源 Origin
+和匹配的 `X-Reader-Subject`；未登录返回 401。配额策略接缝当前默认放行。
+目前只交付模型与请求策略地基；文章授权、artifact、计量和 SSE 生成由后续单元接入，
+模型已配置时生成入口暂返回 `503 ai_provider_unavailable`。
+
 ```sh
 docker compose up --build -d
 docker compose logs -f rss-pipeline
