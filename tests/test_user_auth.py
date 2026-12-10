@@ -13,6 +13,7 @@ from fastapi import Depends
 from fastapi.testclient import TestClient
 
 from rss_pipeline import auth
+from rss_pipeline import users as users_module
 from rss_pipeline.app import create_app
 from rss_pipeline.config import Config
 from rss_pipeline.store import Database
@@ -502,3 +503,51 @@ def test_profile_picture_refreshes_existing_sessions_and_survives_other_provider
     assert linked["email"] == ALICE.email
     store.login(replace(ALICE, picture=None), [], [], "fixture")
     assert store.session(token)["picture_url"] == updated.picture
+
+
+def test_session_touch_uses_five_minute_throttle(client, monkeypatch):
+    now = [2_000_000]
+    monkeypatch.setattr(users_module.time, "time", lambda: now[0])
+    store = client.app.state.user_store
+    token, session = store.login(ALICE, ["google_email:alice@example.com"], [], "fixture")
+    with closing(store.database.connect()) as db, db:
+        db.execute(
+            "UPDATE user_sessions SET last_seen_at=? WHERE id=?",
+            (now[0] - 301, session["id"]),
+        )
+    store.session(token)
+    with closing(store.database.connect()) as db:
+        assert db.execute(
+            "SELECT last_seen_at FROM user_sessions WHERE id=?", (session["id"],)
+        ).fetchone()[0] == now[0]
+
+    now[0] += 300
+    store.session(token)
+    with closing(store.database.connect()) as db:
+        assert db.execute(
+            "SELECT last_seen_at FROM user_sessions WHERE id=?", (session["id"],)
+        ).fetchone()[0] == now[0] - 300
+
+    now[0] += 1
+    store.session(token)
+    with closing(store.database.connect()) as db:
+        assert db.execute(
+            "SELECT last_seen_at FROM user_sessions WHERE id=?", (session["id"],)
+        ).fetchone()[0] == now[0]
+
+
+def test_sessions_are_ordered_by_last_seen_then_id(client, monkeypatch):
+    now = [2_100_000]
+    monkeypatch.setattr(users_module.time, "time", lambda: now[0])
+    store = client.app.state.user_store
+    first_token, first = store.login(ALICE, ["google_email:alice@example.com"], [], "first")
+    second_token, second = store.login(ALICE, [], [], "second")
+    third_token, third = store.login(ALICE, [], [], "third")
+    assert first_token and second_token and third_token
+    values = {first["id"]: now[0] - 100, second["id"]: now[0] - 500, third["id"]: now[0] - 100}
+    with closing(store.database.connect()) as db, db:
+        for session_id, last_seen in values.items():
+            db.execute("UPDATE user_sessions SET last_seen_at=? WHERE id=?", (last_seen, session_id))
+    rows = store.sessions(first["user_id"])
+    expected = sorted(values, key=lambda session_id: (-values[session_id], session_id))
+    assert [row["id"] for row in rows] == expected

@@ -123,7 +123,7 @@ class UserStore:
         now = int(time.time())
         with closing(self.database.connect()) as db, db:
             session = self._session(db, token_hash(value), now)
-            if session["last_seen_at"] < now - 3600:
+            if session["last_seen_at"] < now - 300:
                 db.execute(
                     "UPDATE user_sessions SET last_seen_at=? WHERE token_hash=?",
                     (now, session["token_hash"]),
@@ -316,7 +316,7 @@ class UserStore:
                 for row in db.execute(
                     """SELECT id,auth_provider,created_at,expires_at,
                 last_seen_at,user_agent FROM user_sessions WHERE user_id=? AND expires_at>?
-                ORDER BY created_at DESC,id""",
+                ORDER BY last_seen_at DESC,id""",
                     (user_id, int(time.time())),
                 )
             ]

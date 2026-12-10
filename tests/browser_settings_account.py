@@ -65,6 +65,24 @@ def run(base, output):
             before = len(sessions)
             before_rows = page.locator(".settings-account-panel .ac-row").count()
             assert before >= 2 and sum(item["current"] for item in sessions) == 1, sessions
+            sessions_panel = page.locator(".settings-account-panel")
+            expect(sessions_panel).not_to_contain_text("约")
+            expect(sessions_panel).not_to_contain_text("近似")
+            expect(sessions_panel).not_to_contain_text("不代表实时在线")
+            first_row = sessions_panel.locator(".ac-row").first
+            expected_active = page.evaluate(
+                "seconds => new Date(seconds * 1000).toLocaleString(undefined, "
+                "{ dateStyle: 'medium', timeStyle: 'short' })",
+                sessions[0]["last_seen_at"],
+            )
+            expected_login = page.evaluate(
+                "seconds => new Date(seconds * 1000).toLocaleString(undefined, "
+                "{ dateStyle: 'medium', timeStyle: 'short' })",
+                sessions[0]["created_at"],
+            )
+            expect(first_row).to_contain_text(f"最近活跃 {expected_active}")
+            expect(first_row).to_contain_text(f"登录于 {expected_login}")
+            assert re.search(r"\d{1,2}:\d{2}", first_row.inner_text())
             page.get_by_role("button", name="退出此设备", exact=True).first.click()
             page.locator("dialog.ac-confirm").get_by_role("button", name="确认退出", exact=True).click()
             expect(page.locator(".settings-account-panel .ac-row")).to_have_count(before_rows - 1)

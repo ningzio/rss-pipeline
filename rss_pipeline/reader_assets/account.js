@@ -257,6 +257,9 @@ function row(title, description, action) {
   const node = element("div", "", "ac-row"); const text = element("div"); text.append(element("strong", title));
   if (description) text.append(element("small", description)); node.append(text); if (action) node.append(action); return node;
 }
+function localDateTime(seconds) {
+  return new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
 function section(parent, title, copy) { const node = element("section", "", "ac-section"); node.append(element("h2", title)); if (copy) node.append(element("p", copy, "ac-muted")); parent.append(node); return node; }
 function heading(parent, title, copy) { const h = element("h1", title); h.tabIndex = -1; parent.append(h); if (copy) parent.append(element("p", copy, "ac-muted")); return h; }
 export async function showAccount(path = "/reader/account") {
@@ -370,17 +373,16 @@ async function renderIdentities(main, identity) {
   main.append(button("退出登录", () => confirmLogout(), "ac-quiet ac-danger"));
 }
 async function renderSessions(main) {
-  heading(main, "活跃会话", "设备名称由浏览器信息估计；活跃时间按小时近似，不代表实时在线。");
+  heading(main, "活跃会话", "设备名称由浏览器信息估计。");
   const { sessions } = (await authRequest("/sessions")).data;
   for (const item of sessions) {
     const ua = item.user_agent || "未知浏览器";
     const device = /iPhone|iPad/.test(ua) ? "Safari · iPhone / iPad" : /Android/.test(ua) ? "Android 浏览器" : /Chrome/.test(ua) ? "Chrome · 电脑" : /Safari/.test(ua) ? "Safari · 电脑" : "浏览器设备";
-    const last = new Date(item.last_seen_at * 1000); last.setMinutes(0, 0, 0);
     const control = button(item.current ? "退出当前设备" : "退出此设备", () => confirmAction("退出此设备？", "此设备的本站会话将立即失效，公开阅读仍可继续。", "确认退出", async () => {
       const response = await authRequest(`/sessions/${encodeURIComponent(item.id)}`, { method: "DELETE" });
       if (response.data.signed_out) { await identityChanged(); closeAccount(); } else await showAccount(pagePath);
     }), "ac-quiet");
-    main.append(row(device + (item.current ? " · 当前设备" : ""), `${NAMES[item.auth_provider] || "登录"} · 最近活跃约 ${last.toLocaleString()} · 登录于 ${new Date(item.created_at * 1000).toLocaleDateString()}`, control));
+    main.append(row(device + (item.current ? " · 当前设备" : ""), `${NAMES[item.auth_provider] || "登录"} · 最近活跃 ${localDateTime(item.last_seen_at)} · 登录于 ${localDateTime(item.created_at)}`, control));
   }
   main.append(button("退出全部设备", () => confirmLogout(true), "ac-danger"));
 }
