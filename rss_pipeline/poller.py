@@ -196,6 +196,8 @@ class Poller:
                     ):
                         raise ValueError("AI provider or model is unavailable for this action")
                     resolved = ResolvedAI(provider, model) if provider and model else None
+                    if action.requires and resolved:
+                        metadata.update(provider=provider.id, model=model)
                     params = action.schema.model_validate(values)
                     context = ActionContext(self.fetcher, self.ai, full_text, resolved)
                     # A consumer must explicitly name the artifact kinds it reads.

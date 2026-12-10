@@ -52,43 +52,30 @@ def rendered_item(item, workflow=None):
 
 
 @pytest.mark.parametrize("mode", ["replace", "bilingual"])
-def test_summary_then_translation_isolated_and_merged_once(tmp_path, mode):
+def test_summary_then_translation_stay_separate_from_source_and_xml(tmp_path, mode):
     ai = fixture_ai()
     original = article()
     poller = queue(tmp_path, [summary_step(), translate_step(mode=mode)], ai, original)
     asyncio.run(poller.run_once(run_id="summary-translation"))
     (item,) = poller.store.latest(1)
-    assert item.content == (original.content if mode == "bilingual" else translated(original.content))
-    assert item.summary == (original.summary if mode == "bilingual" else translated(original.content))
-    assert item.title == "标题"
+    assert item.content == original.content and item.summary == original.summary
+    assert item.title == original.title
     ai.summarize.assert_awaited_once()
     assert ai.summarize.call_args.args[1] == "Read the guide."
     assert [call.args[1] for call in ai.translate.await_args_list] == [
-        original.title, original.content,
+        original.content,
     ]
     assert item.artifacts[0] == Artifact(
         kind="summary", position="lead", format="text", body='A <summary> & "fact"',
         action="ai_summary", action_index=0,
     )
-    if mode == "bilingual":
-        assert item.artifacts[1] == Artifact(
-            kind="translation", position="lead", format="html", body=translated(original.content),
-            action="ai_translate", action_index=1,
-        )
-    else:
-        assert len(item.artifacts) == 1
-    expected = (
-        "<p><strong>AI 摘要</strong></p><p>A &lt;summary&gt; &amp; &quot;fact&quot;</p><hr>"
-        + ("<p><strong>AI 翻译</strong></p>" + translated(original.content) + "<hr>"
-           if mode == "bilingual" else "")
-        + "<p><strong>原文</strong></p>" + item.content
+    assert item.artifacts[1] == Artifact(
+        kind="translation", position="lead", format="html", body=translated(original.content),
+        action="ai_translate", action_index=1,
     )
     output = rendered_item(item)
-    assert output.findtext("description") == expected
-    assert output.findtext(f"{{{CONTENT_NS}}}encoded") == expected
-    assert expected.count("AI 摘要") == 1
-    assert expected.count("AI 翻译") == (1 if mode == "bilingual" else 0)
-    assert expected.count("A &lt;summary&gt;") == 1
+    assert output.findtext("description") == original.summary
+    assert output.findtext(f"{{{CONTENT_NS}}}encoded") == original.content
     detail = poller.store.run_detail("summary-translation")["items"][0]["actions"]
     assert detail[0]["artifacts"] == [item.artifacts[0].model_dump()]
     assert detail[1]["artifacts"] == [a.model_dump() for a in item.artifacts[1:]]
@@ -104,11 +91,8 @@ def test_translation_then_summary_preserves_lead_production_order(tmp_path):
         ("translation", "lead"), ("summary", "lead"),
     ]
     assert ai.summarize.call_args.args[1] == "Read the guide."
-    assert rendered_item(item).findtext("description") == (
-        "<p><strong>AI 翻译</strong></p>" + translated(original.content) + "<hr>"
-        "<p><strong>AI 摘要</strong></p><p>A &lt;summary&gt; &amp; &quot;fact&quot;</p><hr>"
-        + "<p><strong>原文</strong></p>" + original.content
-    )
+    assert rendered_item(item).findtext("description") == original.summary
+    assert rendered_item(item).findtext(f"{{{CONTENT_NS}}}encoded") == original.content
 
 
 def test_two_summaries_append_in_chain_order_without_summarizing_each_other(tmp_path):
@@ -125,11 +109,8 @@ def test_two_summaries_append_in_chain_order_without_summarizing_each_other(tmp_
     assert [(a.body, a.action, a.action_index) for a in item.artifacts] == [
         ("First summary.", "ai_summary", 0), ("Second summary.", "ai_summary", 1),
     ]
-    assert rendered_item(item).findtext("description") == (
-        "<p><strong>AI 摘要</strong></p><p>First summary.</p><hr>"
-        "<p><strong>AI 摘要</strong></p><p>Second summary.</p><hr>"
-        "<p><strong>原文</strong></p>" + original.content
-    )
+    assert rendered_item(item).findtext("description") == original.summary
+    assert rendered_item(item).findtext(f"{{{CONTENT_NS}}}encoded") == original.content
 
 
 def test_generic_outputs_append_and_consumers_must_declare_kinds(tmp_path, monkeypatch):
@@ -208,8 +189,7 @@ def test_checkpoint_restores_artifacts_and_saved_plan_without_repeating_summary(
     if recovery == "interrupted":
         reopened.begin_action(pending.row_id)
     elif recovery == "failed":
-        # Title succeeds, body fails: neither title nor a partial artifact commits.
-        ai.translate.side_effect = ["标题", TimeoutError("fixture-private-value")]
+        ai.translate.side_effect = TimeoutError("fixture-private-value")
     restarted = Poller(
         # Changing the active chain must not alter the queued plan.
         poller.workflow.model_copy(update={"actions": []}), reopened,
@@ -220,9 +200,9 @@ def test_checkpoint_restores_artifacts_and_saved_plan_without_repeating_summary(
     assert result.content == article().content
     assert result.artifacts[0] == pending.item.artifacts[0]
     assert len(result.artifacts) == (2 if recovery == "completed" else 1)
-    assert result.title == ("标题" if recovery == "completed" else article().title)
+    assert result.title == article().title
     ai.summarize.assert_awaited_once()
-    assert ai.translate.await_count == (0 if recovery == "interrupted" else 2)
+    assert ai.translate.await_count == (0 if recovery == "interrupted" else 1)
     assert reopened.pending() == []
     (audit,) = reopened.run_detail("after-restart")["items"][0]["actions"]
     assert audit["action_index"] == 1 and audit["outcome"] == recovery
@@ -231,7 +211,7 @@ def test_checkpoint_restores_artifacts_and_saved_plan_without_repeating_summary(
     asyncio.run(restarted.run_once())
     assert reopened.latest(1) == [result]
     assert ai.summarize.await_count == 1
-    assert ai.translate.await_count == (0 if recovery == "interrupted" else 2)
+    assert ai.translate.await_count == (0 if recovery == "interrupted" else 1)
 
 
 def test_completed_chain_restores_artifacts_when_interrupted_before_publish(tmp_path, monkeypatch):
@@ -248,7 +228,7 @@ def test_completed_chain_restores_artifacts_when_interrupted_before_publish(tmp_
     asyncio.run(restarted.run_once(run_id="publish-recovery"))
     assert store.latest(1) == [pending.item]
     ai.summarize.assert_awaited_once()
-    assert ai.translate.await_count == 2
+    assert ai.translate.await_count == 1
     assert store.run_detail("publish-recovery")["items"][0]["actions"] == []
 
 
@@ -281,7 +261,7 @@ def test_filter_and_later_summary_read_only_the_current_body(tmp_path):
     ], ai)
     asyncio.run(poller.run_once())
     assert ai.decide.call_args.args[1] == {
-        "title": "标题", "source": "Fixture", "excerpt": "Read the guide.",
+        "title": article().title, "source": "Fixture", "excerpt": "Read the guide.",
     }
     assert [call.args[1] for call in ai.summarize.await_args_list] == [
         "Read the guide.", "Read the guide.",
@@ -301,10 +281,8 @@ def test_empty_body_uses_source_excerpt_without_putting_artifacts_into_body_fiel
     assert ai.summarize.call_args.args[1] == "Read the guide."
     assert ai.translate.call_args.args[1] == original.summary
     assert item.artifacts[1].body == translated(original.summary)
-    assert rendered_item(item).findtext("description").endswith(
-        "<hr><p><strong>AI 翻译</strong></p>" + translated(original.summary)
-        + "<hr><p><strong>原文</strong></p>" + original.summary
-    )
+    assert rendered_item(item).findtext("description") == "Read the guide."
+    assert rendered_item(item).findtext(f"{{{CONTENT_NS}}}encoded") == ""
 
 
 def test_empty_body_never_uses_an_artifact_as_summary_input(tmp_path):
@@ -326,7 +304,7 @@ def test_empty_body_never_uses_an_artifact_as_summary_input(tmp_path):
 
 
 @pytest.mark.parametrize("content", ["<p>Current body.</p>", ""])
-def test_feed_merge_partitions_stably_and_escapes_text_once(content):
+def test_feed_ignores_all_artifact_positions_and_formats(content):
     item = article(content).model_copy(update={"summary": "<p>Source excerpt.</p>"})
     item.artifacts = [
         Artifact(kind="summary", position="lead", format="text", body="<tag> & data",
@@ -338,38 +316,24 @@ def test_feed_merge_partitions_stably_and_escapes_text_once(content):
         Artifact(kind="translation", position="trail", format="html", body="<p>Second tail</p>",
                  action="ai_translate", action_index=3),
     ]
-    expected = (
-        "<p><strong>AI 摘要</strong></p><p>&lt;tag&gt; &amp; data</p><hr>"
-        "<p>Second lead &lt;text&gt;</p><hr>"
-        "<p><strong>原文</strong></p>" + (content or "<p>Source excerpt.</p>")
-        + "<hr><p><strong>AI 翻译</strong></p><p>First tail</p>"
-        "<hr><p><strong>AI 翻译</strong></p><p>Second tail</p>"
-    )
     output = rendered_item(item)
-    assert output.findtext("description") == output.findtext(f"{{{CONTENT_NS}}}encoded") == expected
+    assert output.findtext("description") == "Source excerpt."
+    assert output.findtext(f"{{{CONTENT_NS}}}encoded") == content
     assert item.content == content
     assert [a.action_index for a in item.artifacts] == [0, 1, 2, 3]
 
 
-@pytest.mark.parametrize("kind,label", [
-    ("summary", "AI 摘要"), ("translation", "AI 翻译"), ("future-kind", None),
-])
+@pytest.mark.parametrize("kind", ["summary", "translation", "future-kind"])
 @pytest.mark.parametrize("format", ["text", "html"])
 @pytest.mark.parametrize("position", ["lead", "trail"])
-def test_artifact_labels_follow_kind_for_each_format_and_position(kind, label, format, position):
+def test_artifacts_of_each_kind_format_and_position_are_absent_from_xml(kind, format, position):
     item = article().model_copy(update={"artifacts": [
         Artifact(kind=kind, position=position, format=format, body="<p>Data &amp; text</p>",
                  action="fixture_output", action_index=0),
     ]})
-    body = ("<p>&lt;p&gt;Data &amp;amp; text&lt;/p&gt;</p>" if format == "text"
-            else "<p>Data &amp; text</p>")
-    block = (f"<p><strong>{label}</strong></p>" if label else "") + body
-    expected = (
-        f"{block}<hr><p><strong>原文</strong></p>{item.content}" if position == "lead"
-        else f"{item.content}<hr>{block}"
-    )
     output = rendered_item(item)
-    assert output.findtext("description") == output.findtext(f"{{{CONTENT_NS}}}encoded") == expected
+    assert output.findtext("description") == item.summary
+    assert output.findtext(f"{{{CONTENT_NS}}}encoded") == item.content
 
 
 def test_artifacts_without_a_body_do_not_add_empty_separators():
@@ -379,7 +343,8 @@ def test_artifacts_without_a_body_do_not_add_empty_separators():
         Artifact(kind="note", position="trail", format="html", body="<p>Only tail</p>",
                  action="fixture_note", action_index=1),
     ]})
-    assert rendered_item(item).findtext("description") == "<p>Only lead</p><hr><p>Only tail</p>"
+    assert rendered_item(item).findtext("description") == ""
+    assert rendered_item(item).findtext(f"{{{CONTENT_NS}}}encoded") == ""
 
 
 @pytest.mark.parametrize("content", ["", " \n\t ", "<p><br></p>"])
@@ -389,23 +354,21 @@ def test_lead_artifacts_with_an_empty_body_do_not_add_original_label(content):
                  action="ai_summary", action_index=0),
     ]})
     output = rendered_item(item)
-    for tag in ("description", f"{{{CONTENT_NS}}}encoded"):
-        assert "<strong>AI 摘要</strong>" in output.findtext(tag)
-        assert "<strong>原文</strong>" not in output.findtext(tag)
+    assert output.findtext("description") == ""
+    assert output.findtext(f"{{{CONTENT_NS}}}encoded") == content
     assert item.content == content and item.summary == ""
     assert len(item.artifacts) == 1
 
 
-def test_image_only_body_receives_original_label_and_is_preserved():
+def test_image_only_body_is_preserved_without_ai_or_original_labels():
     body = '<p><img src="https://example.org/photo.jpg" alt="Photo"></p>'
     item = article(body).model_copy(update={"artifacts": [
         Artifact(kind="summary", position="lead", format="text", body="A photo",
                  action="ai_summary", action_index=0),
     ]})
     output = rendered_item(item)
-    expected = "<p><strong>AI 摘要</strong></p><p>A photo</p><hr>"
-    expected += "<p><strong>原文</strong></p>" + body
-    assert output.findtext("description") == output.findtext(f"{{{CONTENT_NS}}}encoded") == expected
+    assert output.findtext("description") == item.summary
+    assert output.findtext(f"{{{CONTENT_NS}}}encoded") == body
     assert item.content == body
 
 
@@ -415,7 +378,7 @@ def test_empty_lead_that_renders_nothing_does_not_add_original_label():
                  action="fixture_note", action_index=0),
     ]})
     output = rendered_item(item)
-    assert output.findtext("description") == item.content
+    assert output.findtext("description") == item.summary
     assert output.findtext(f"{{{CONTENT_NS}}}encoded") == item.content
 
 

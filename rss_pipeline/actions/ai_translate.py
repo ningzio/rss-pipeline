@@ -1,16 +1,15 @@
-from html import escape
 from typing import Literal
 
 from pydantic import ConfigDict, Field, field_validator
 
 from ..config import StrictModel
-from ..items import ArtifactOutput, Item, plain_text
+from ..items import ArtifactOutput, Item
 from . import Action, ActionContext, ActionResult
 from ._translation import translate_html
 
 
 class Params(StrictModel):
-    """翻译当前位置的标题与正文，保留 HTML、链接、图片与代码。"""
+    """将当前位置的正文翻译为独立产物，保留 HTML、链接、图片与代码。"""
 
     model_config = ConfigDict(title="AI 翻译")
 
@@ -18,7 +17,7 @@ class Params(StrictModel):
     mode: Literal["replace", "bilingual"] = Field(
         default="replace",
         title="翻译模式",
-        description="replace：替换标题与正文；bilingual：标题替换，原文前以 <hr> 分隔全文译文。",
+        description="兼容旧配置；两种模式均保存独立译文，标题、摘要与正文保持不变。",
     )
 
     @field_validator("target_language")
@@ -32,24 +31,16 @@ class Params(StrictModel):
 async def run(item: Item, params: Params, context: ActionContext) -> ActionResult:
     if context.ai_config is None:
         raise ValueError("AI provider and model are required")
-    title = plain_text(await translate_html(escape(item.title), params.target_language, context))
-    original = item.body
-    translated = await translate_html(original, params.target_language, context)
-    # Publish atomically only after every chunk succeeded. Bilingual output never
-    # rewrites the body or source excerpt; presentation belongs to feed rendering.
-    if params.mode == "bilingual":
-        return ActionResult(
-            item.model_copy(update={"title": title}),
-            artifacts=[
-                ArtifactOutput(
-                    kind="translation", position="lead", format="html", body=translated
-                )
-            ],
-        )
-    # Keep the legacy description fallback in the body's language for replacement
-    # translations without artifacts. This contains only the body, never a merge.
+    translated = await translate_html(item.body, params.target_language, context)
+    # Return the complete output only after every chunk passed validation. The
+    # explicit audit flag distinguishes modern compatibility modes from legacy
+    # replace actions whose original body was irreversibly overwritten.
     return ActionResult(
-        item.model_copy(update={"title": title, "content": translated, "summary": translated})
+        item,
+        metadata={"body_rewritten": False},
+        artifacts=[
+            ArtifactOutput(kind="translation", position="lead", format="html", body=translated)
+        ],
     )
 
 

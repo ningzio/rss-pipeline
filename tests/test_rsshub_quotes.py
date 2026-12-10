@@ -12,7 +12,7 @@ from test_ai_translate import action_records, chat_response, step
 from test_pipeline import TECH, SourceResponses, config
 
 from rss_pipeline.ai import AIClients
-from rss_pipeline.app import CONTENT_NS, _merge_content, _render_feed
+from rss_pipeline.app import CONTENT_NS, _render_feed
 from rss_pipeline.config import SourceConfig
 from rss_pipeline.items import Artifact, clean_html, parse_feed
 from rss_pipeline.poller import Poller
@@ -166,7 +166,7 @@ def test_quote_wrapper_cleanup_does_not_drop_image_only_siblings():
 
 
 @pytest.mark.parametrize("bilingual", [False, True])
-def test_legacy_original_and_translation_recover_without_mutating_stored_items(bilingual):
+def test_legacy_original_quote_recovers_and_artifact_is_not_merged(bilingual):
     raw = ET.fromstring(FIXTURE.read_bytes()).findtext("channel/item/description")
     raw = raw.replace(' class="rsshub-quote"', "")
     translation = translate_fixture(raw).replace("Link:", "链接：")
@@ -177,19 +177,17 @@ def test_legacy_original_and_translation_recover_without_mutating_stored_items(b
     item = sample().model_copy(update={
         "content": raw, "artifacts": [artifact] if bilingual else [],
     })
-    merged = _merge_content(item)
-    expected = 2 if bilingual else 1
-    assert len(quotes(merged)) == expected
-    assert "Link:" not in merged and "链接：" not in merged
-    if bilingual:
-        assert "移动端" in quotes(merged)[0].text_content()
-        assert item.artifacts[0].body == translation
-    assert "We removed" in quotes(merged)[-1].text_content()
-    assert item.content == raw
     feed = ET.fromstring(_render_feed(
         config(TECH).workflows[0], "https://example.org/feed.xml", [FeedEntry(item, None, None)],
     ))
-    assert len(quotes(feed.findtext(f"channel/item/{{{CONTENT_NS}}}encoded"))) == expected
+    output = feed.findtext(f"channel/item/{{{CONTENT_NS}}}encoded")
+    assert len(quotes(output)) == 1
+    assert "Link:" not in output and "链接：" not in output
+    assert "We removed" in quotes(output)[0].text_content()
+    assert "移动端" not in output
+    assert item.content == raw
+    if bilingual:
+        assert item.artifacts[0].body == translation
     unrelated = '<div>Ordinary article.<small>Link: <a href="' + PERMALINK + '">'
     unrelated += PERMALINK + "</a></small></div>"
     assert normalize_rsshub_quotes(unrelated) == unrelated
@@ -226,13 +224,15 @@ def test_quote_survives_ingestion_actions_storage_and_feed(tmp_path, monkeypatch
     assert "Justin" in sent
     assert len(quotes(item.content)) == 1
     assert action_records(store)[0][0] == "completed"
-    if mode == "bilingual":
-        assert "We removed" in item.content
-        assert len(quotes(item.artifacts[0].body)) == 1
-        assert "移动端" in item.artifacts[0].body
-    else:
-        assert "移动端" in item.content and not item.artifacts
-    assert len(quotes(_merge_content(item))) == (2 if mode == "bilingual" else 1)
+    assert "We removed" in item.content
+    assert len(quotes(item.artifacts[0].body)) == 1
+    assert "移动端" in item.artifacts[0].body
+    feed = ET.fromstring(_render_feed(
+        workflow, TECH, [FeedEntry(item, None, None)],
+    ))
+    output = feed.findtext(f"channel/item/{{{CONTENT_NS}}}encoded")
+    assert len(quotes(output)) == 1 and "We removed" in output
+    assert "移动端" not in output
 
 
 def test_model_dropping_quote_class_fails_atomically_and_preserves_original(tmp_path, monkeypatch):

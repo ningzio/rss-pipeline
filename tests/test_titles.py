@@ -95,15 +95,14 @@ def test_normalization_preserves_fallback_guid_and_does_not_rewrite_stored_title
 
 
 @pytest.mark.parametrize("mode", ["bilingual", "replace"])
-def test_ingestion_shortens_title_before_translation_and_publishes_it_to_feed(tmp_path, mode):
+def test_ingestion_shortens_title_and_translation_keeps_it_unchanged(tmp_path, mode):
     settings = config(TECH, actions=[step(mode=mode)])
     workflow = settings.workflows[0]
     body = f"<p>{ENGLISH}</p>"
     raw = feed(ENGLISH, body)
     short = "Reading long posts should be comfortable on a phone.…"
-    translated_title = "手机上的长推文也应便于阅读。…"
     translated_body = "<p>全文译文，完整保留原意。</p>"
-    ai = SimpleNamespace(translate=AsyncMock(side_effect=[translated_title, translated_body]))
+    ai = SimpleNamespace(translate=AsyncMock(return_value=translated_body))
     store = Store(Database(tmp_path / "titles.sqlite3"), workflow.id)
     store.ingest(workflow.sources[0].key, [], {}, workflow.actions)
     fetcher = SourceResponses(**{TECH: [(200, {}, raw), (304, {}, b"")]})
@@ -111,16 +110,14 @@ def test_ingestion_shortens_title_before_translation_and_publishes_it_to_feed(tm
                     {provider.id: provider for provider in settings.ai.providers})
     asyncio.run(poller.run_once())
     (item,) = store.latest(1)
-    assert [call.args[1] for call in ai.translate.await_args_list] == [short, body]
-    assert item.title == translated_title
-    assert item.content == (body if mode == "bilingual" else translated_body)
-    if mode == "bilingual":
-        assert item.summary == body
-        assert item.artifacts[0].body == translated_body
+    assert [call.args[1] for call in ai.translate.await_args_list] == [body]
+    assert item.title == short
+    assert item.content == item.summary == body
+    assert item.artifacts[0].body == translated_body
     output = ET.fromstring(_render_feed(workflow, TECH, store.latest_entries(10)))
     entry = output.find("channel/item")
-    assert entry.findtext("title") == translated_title
-    assert item.content in entry.findtext(f"{{{CONTENT_NS}}}encoded")
+    assert entry.findtext("title") == short
+    assert entry.findtext(f"{{{CONTENT_NS}}}encoded") == body
     asyncio.run(poller.run_once())
     assert store.latest(1) == [item]
-    assert ai.translate.await_count == 2
+    assert ai.translate.await_count == 1

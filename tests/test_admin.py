@@ -686,7 +686,12 @@ def test_hot_apply_uses_new_source_actions_profiles_and_ai_key(config_files, mon
         feed = client.get("/feeds/tech.xml?token=feed-test-token")
         # Replacing the configured source hides its cached history from public
         # output while the newly configured source remains visible.
-        assert "New summary" in feed.text and "Cached article" not in feed.text
+        assert "New article" in feed.text and "Cached article" not in feed.text
+        assert "New summary" not in feed.text
+        with closing(original_store.database.connect()) as db:
+            (artifact,) = db.execute("SELECT * FROM entry_ai_artifacts").fetchall()
+            assert (artifact["body"], artifact["language"], artifact["provider_id"],
+                    artifact["model_id"]) == ("New summary", "en", "cpa-main", "new-model")
         assert ET.fromstring(feed.content).findtext("channel/ttl") == "1"
 
 
@@ -841,7 +846,14 @@ def test_startup_migrates_config_backs_up_private_bytes_and_processes_v1_queue(
             )
         ]
         assert fetcher.requests == [(TECH, {"If-None-Match": "before"})]
-        assert "仍按旧模型摘要。" in client.get("/feeds/tech.xml?token=feed-test-token").text
+        feed = client.get("/feeds/tech.xml?token=feed-test-token").text
+        assert "Queued article" in feed and "仍按旧模型摘要。" not in feed
+        assert store.latest(1)[0].artifacts[0].body == "仍按旧模型摘要。"
+        with closing(db.connect()) as connection:
+            (artifact,) = connection.execute("SELECT * FROM entry_ai_artifacts").fetchall()
+            assert (artifact["body"], artifact["model_id"], artifact["language"]) == (
+                "仍按旧模型摘要。", "gpt-6.1-sol", "zh",
+            )
         files = list(destination.parent.glob("config.yaml.*.pre-config-db.bak"))
         assert len(files) == 1
         assert files[0].read_text() == legacy
@@ -872,6 +884,10 @@ def test_startup_migrates_config_backs_up_private_bytes_and_processes_v1_queue(
             "openai/replacement-model",
         )
         assert len(received) == 2
+        with closing(db.connect()) as connection:
+            assert [row[0] for row in connection.execute(
+                "SELECT model_id FROM entry_ai_artifacts ORDER BY created_at,rowid",
+            )] == ["gpt-6.1-sol", "replacement-model"]
         feed = client.get("/feeds/tech.xml?token=feed-test-token").text
         assert "Queued article" in feed and "Next article" in feed
 

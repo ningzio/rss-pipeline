@@ -10,6 +10,8 @@ import json
 import sqlite3
 import time
 
+from .artifacts import normalize_language
+
 MIGRATION = "reader-ai-v1"
 BACKUP_SUFFIX = ".pre-ai-schema.bak"
 
@@ -125,18 +127,6 @@ def _digest(value: object) -> str:
     return hashlib.sha256(encoded.encode()).hexdigest()
 
 
-def _language(value: object) -> str:
-    if not isinstance(value, str):
-        return ""
-    language = value.strip().replace("_", "-").casefold()
-    # Explicit aliases only; do not infer language from generated prose.
-    return {
-        "简体中文": "zh", "zh-cn": "zh", "zh-hans": "zh",
-        "繁体中文": "zh-hant", "繁體中文": "zh-hant", "zh-tw": "zh-hant",
-        "english": "en", "英语": "en",
-    }.get(language, language)
-
-
 def _step(plan: list, index: int, action: str) -> dict:
     if 0 <= index < len(plan) and plan[index].get("type") == action:
         return plan[index]
@@ -179,7 +169,7 @@ def _backfill(db: sqlite3.Connection, applied_at: int) -> dict[str, int]:
                 continue
             step = _step(plan, action["action_index"], action["action"])
             mode = action["metadata"].get("mode", step.get("params", {}).get("mode"))
-            if mode == "replace":
+            if mode == "replace" and action["metadata"].get("body_rewritten") is not False:
                 # No pre-replace snapshot exists in the old schema. Preserve
                 # the body/title as stored, and retain this fact after audits
                 # are pruned. A configured but unsuccessful step is no evidence.
@@ -198,7 +188,7 @@ def _backfill(db: sqlite3.Connection, applied_at: int) -> dict[str, int]:
             audit = _artifact_audit(artifact, actions)
             metadata = audit["metadata"] if audit else {}
             key = "lang" if kind == "summary" else "target_language"
-            language = _language(metadata.get(key, params.get(key)))
+            language = normalize_language(metadata.get(key, params.get(key)))
             reference = step.get("ai_config")
             reference = reference if isinstance(reference, dict) else {}
             variant = "legacy:" + _digest([

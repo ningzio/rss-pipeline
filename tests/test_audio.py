@@ -22,7 +22,7 @@ from rss_pipeline.audio_media import PublicMedia
 from rss_pipeline.audio_routes import ITUNES_NS
 from rss_pipeline.config import Config, SourceConfig
 from rss_pipeline.config_db import ConfigDB
-from rss_pipeline.items import AudioEnclosure, Item, PodcastMetadata, parse_source_feed
+from rss_pipeline.items import Artifact, AudioEnclosure, Item, PodcastMetadata, parse_source_feed
 from rss_pipeline.network import FetchResponse
 from rss_pipeline.store import Database, FeedEntry, Store
 
@@ -202,6 +202,29 @@ def test_projected_audio_article_preserves_video_descriptor(audio_app):
         assert response.json() == {
             "html": item.body, "video": video_item.video.model_dump(mode="json"),
         }
+        assert not ai.calls
+
+
+@pytest.mark.parametrize("content", ["<p>Original audio article.</p>", ""])
+def test_projected_audio_article_never_merges_ai_artifacts(audio_app, content):
+    app, _, ai, database = audio_app
+    store = Store(database, "articles")
+    item = store.published_item("native").model_copy(update={
+        "content": content, "summary": "Source excerpt", "artifacts": [
+            Artifact(kind="translation", position="lead", format="html", body="<p>译文</p>",
+                     action="ai_translate", action_index=0),
+        ],
+    })
+    with closing(database.connect()) as db, db:
+        db.execute("UPDATE entries SET item=? WHERE workflow_id='articles' AND guid='native'",
+                   (item.model_dump_json(),))
+    with TestClient(app) as client:
+        assets = client.get("/reader/api/audio").json()["assets"]
+        native = next(asset for asset in assets if asset["kind"] == "native")
+        response = client.get(f"/reader/api/audio/assets/{native['id']}/article")
+        assert response.status_code == 200
+        assert response.json()["html"] == (content or item.summary)
+        assert store.published_item("native") == item
         assert not ai.calls
 
 

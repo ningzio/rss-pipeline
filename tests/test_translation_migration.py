@@ -103,15 +103,8 @@ def test_translation_migration_preserves_wal_backup_and_is_idempotent(tmp_path, 
         if state == "published":
             (item,) = Store(reopened, "fixture-artifacts").latest(1)
             output = rendered_item(item)
-            expected = (
-                "<p><strong>AI 摘要</strong></p><p>Summary</p><hr>"
-                "<p><strong>AI 翻译</strong></p><p>First translation</p><hr>"
-                "<p><strong>AI 翻译</strong></p><p>Already lead</p><hr>"
-                "<p><strong>AI 翻译</strong></p><p>Second translation</p><hr>"
-                "<p><strong>原文</strong></p>" + article().content + "<hr><p>Unchanged note</p>"
-            )
-            assert output.findtext("description") == expected
-            assert output.findtext(f"{{{CONTENT_NS}}}encoded") == expected
+            assert output.findtext("description") == article().summary
+            assert output.findtext(f"{{{CONTENT_NS}}}encoded") == article().content
         elif state == "pending":
             (pending,) = Store(reopened, "fixture-artifacts").pending()
             assert pending.next_action == 5 and pending.inflight

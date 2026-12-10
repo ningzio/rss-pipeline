@@ -177,10 +177,11 @@ def test_dimensions_survive_pipeline_restart_and_rss_output(tmp_path, mode):
     assert Images(published.content).images[0]["height"] == "800"
     if mode:
         assert "Mountain photography" in published.content
-        translated = published.artifacts[0].body if mode == "bilingual" else published.content
+        translated = published.artifacts[0].body
         assert "阅读指南" in translated
+        assert "Read the guide" in published.content and "阅读指南" not in published.content
         assert Images(translated).images == Images(published.content).images
-        assert ai.translate.await_count == 2
+        assert ai.translate.await_count == 1
     else:
         ai.translate.assert_not_called()
     restarted = Store(Database(store.database.path), workflow.id)
@@ -195,13 +196,13 @@ def test_dimensions_survive_pipeline_restart_and_rss_output(tmp_path, mode):
     entry = ET.fromstring(response.content).find("channel/item")
     content = entry.findtext(f"{{{CONTENT_NS}}}encoded")
     images = Images(content).images
-    assert len(images) == (2 if mode == "bilingual" else 1)
+    assert len(images) == 1
     assert all(image["width"] == "1200" and image["height"] == "800" for image in images)
-    if mode == "bilingual":
-        assert entry.findtext("description") == content
+    assert content == published.content
+    assert "阅读指南" not in content and "阅读指南" not in entry.findtext("description")
     (reparsed,) = parse_feed(response.content, workflow.sources[0], TECH)
     assert Images(reparsed.content).images == images
-    assert ai.translate.await_count == (2 if mode else 0)
+    assert ai.translate.await_count == (1 if mode else 0)
 
 
 def test_first_success_retains_dimensions_and_bypasses_actions(tmp_path):

@@ -132,11 +132,9 @@ def test_legacy_bilingual_recovery_backs_up_and_restores_independent_artifacts(t
         ("translation", 2, "lead", translation),
     ]
     output = rendered_item(restored)
-    merged = output.findtext(f"{{{CONTENT_NS}}}encoded")
-    assert merged == output.findtext("description")
-    assert merged.count("AI 摘要") == merged.count("AI 翻译") == 1
-    assert merged.index("完整译文") < merged.index("Original &amp; complete.")
-    assert "<pre>a\n b</pre>" in merged
+    assert output.findtext(f"{{{CONTENT_NS}}}encoded") == original
+    assert output.findtext("description") == "Original & complete. A quote a b"
+    assert "<pre>a\n b</pre>" in original
     backup = Path(str(path) + ".pre-inline-artifacts.bak")
     assert backup.stat().st_mode & 0o777 == 0o600
     with closing(sqlite3.connect(backup)) as db:
