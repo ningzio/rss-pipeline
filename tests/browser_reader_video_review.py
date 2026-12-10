@@ -144,6 +144,7 @@ def unread_filter(page, output, label):
     rows.first.locator(".video-preview").click()
     expect(page.locator(".video-inline iframe")).to_have_count(1)
     page.locator("#mark-workflow-read").click()
+    expect(page.locator("#read-undo-message")).to_have_text("已将 3 条视频标为已读")
     expect(rows).to_have_count(0)
     expect(page.locator(".video-inline iframe, .video-inline video")).to_have_count(0)
     expect(page.locator("#empty-title")).to_have_text("没有未读视频")

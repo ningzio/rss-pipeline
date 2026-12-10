@@ -494,7 +494,9 @@ function syncReadUndo() {
   if (!batch) { if (pendingReadUndo) { dismissReadUndo(); readScroll.reset(); } return; }
   if (pendingReadUndo?.id === batch.id) return;
   dismissReadUndo(); pendingReadUndo = batch; listMeta.show(); readScroll.reset();
-  $("read-undo-message").textContent = "已将 " + batch.keys.length + " 篇文章标为已读";
+  const countLabel = state.activeView === "video" ? "条视频"
+    : state.activeView === "social" ? "条帖子" : "篇文章";
+  $("read-undo-message").textContent = "已将 " + batch.keys.length + " " + countLabel + "标为已读";
   moveUndoToast(); $("read-undo-toast").hidden = false;
   updateReadUndoCountdown();
   const remaining = readState.remaining(batch);
