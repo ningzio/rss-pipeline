@@ -114,6 +114,8 @@ def presentation(page, output, label, width):
     measured = geometry(page)
     for row in measured:
         assert abs(row["baseline"]["source"]["y"] - row["baseline"]["time"]["y"]) < .1, row
+        assert abs(row["baseline"]["source"]["h"] - row["baseline"]["time"]["h"]) < .1, row
+        assert row["elements"][".entry-time"]["style"]["fontSize"] == "12px", row
         assert row["border"]["borderBottom"].startswith("1px solid"), row
         assert row["style"]["boxShadow"] == "none", row
         content = row["elements"][".entry-content"]["box"]
@@ -125,6 +127,7 @@ def presentation(page, output, label, width):
             assert excerpt["style"]["webkitLineClamp"] == "1", row
         assert row["elements"][".source-monogram img"]["style"]["objectFit"] == "cover", row
     capture(page, output, label + "-list", detail=True)
+    expect(page.locator("#list-keyboard-hint")).to_have_text("Enter 打开通知　J / K 切换通知")
     # Native button and complete accessible label keep wrapped titles operable.
     rows.first.focus()
     page.keyboard.press("Enter")
@@ -154,6 +157,7 @@ def read_projection(page, output, label):
     page.locator('.continuity-source-row[data-source="*"]').click()
     page.locator('[data-read-filter="unread"]').click()
     expect(page.locator(".entry")).to_have_count(23)
+    filter_box = page.locator(".entry-filters").bounding_box()
     page.locator("#mark-workflow-read").click()
     expect(page.locator("#undo-read")).to_be_enabled()
     expect(page.locator("#read-undo-message")).to_have_text("已将 23 条通知标为已读")
@@ -163,6 +167,7 @@ def read_projection(page, output, label):
     expect(page.locator("#empty-action")).to_have_text("查看全部通知")
     expect(page.locator("#unread-summary")).to_have_text("0 条未读")
     expect(page.locator('#view-rail [data-view="notification"] .count')).to_have_text("0 / 24")
+    assert page.locator(".entry-filters").bounding_box() == filter_box
     capture(page, output, label + "-unread-empty")
     page.locator("#undo-read").click()
     expect(page.locator(".entry.unread")).to_have_count(23)

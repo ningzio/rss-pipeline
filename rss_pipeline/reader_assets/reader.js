@@ -1262,6 +1262,8 @@ function renderTimeline() {
   }[source?.status];
   $("timeline-title").textContent = document.body.classList.contains("continuity") && source ? source.title : view.title;
   $("list-title").textContent = source?.title || "全部" + view.title;
+  $("list-keyboard-hint").textContent = state.activeView === "notification"
+    ? "Enter 打开通知　J / K 切换通知" : "Enter 打开文章　J / K 切换文章";
   const unread = unreadCount(scopedEntries());
   $("mark-workflow-read").hidden = state.activeView === "podcast" || unread === 0;
   $("toggle-workflows").setAttribute("aria-expanded", String(state.sourceIndex || state.filtersOpen));
