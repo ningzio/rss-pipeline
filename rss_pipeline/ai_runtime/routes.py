@@ -1,16 +1,20 @@
-"""Authenticated request boundary for the reader generation service."""
+"""Authenticated request boundary and cached SSE replies for reader AI."""
 
 from collections.abc import AsyncIterator
+import json
 from typing import Self
+from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import Field, ValidationError, model_validator
 
-from ..auth import fail, require_reader_subject
+from ..auth import NO_STORE, fail, require_reader_subject
 from ..config import Identifier, StrictModel
+from .artifacts import CachedArtifact
 from .models import ReaderAIKind
 from .policy import AIRequestContext
 from .usage import usage_scope
+from .service import prepare_generation
 
 MAX_BODY = 8192
 
@@ -81,8 +85,23 @@ async def authorize_generation(
 
 @router.post("/generate")
 async def generate(request: Request, context: AIRequestContext = Depends(authorize_generation)):
-    models = request.app.state.reader_ai_models
-    models.resolve(context.kind)
-    # Article authorization, artifact persistence and SSE generation are connected
-    # in subsequent implementation units. Never call a model before they exist.
+    prepared = await prepare_generation(request, context)
+    if isinstance(prepared, CachedArtifact):
+        # A finite cache reply needs no producer/flight. Serialize before sending
+        # headers so every validation/storage error remains an ordinary HTTP error.
+        events = (
+            ("meta", {"request_id": uuid4().hex, "kind": prepared.kind,
+                      "cache": "preprocess" if prepared.origin == "preprocess" else "runtime"}),
+            ("delta", {"text": prepared.body}),
+            ("done", {"artifact_id": prepared.artifact_id, "kind": prepared.kind,
+                      "language": prepared.language, "origin": prepared.origin,
+                      "usage": {"estimated": False}}),
+        )
+        content = "".join(
+            f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+            for name, data in events
+        )
+        return Response(content, media_type="text/event-stream",
+                        headers={**NO_STORE, "X-Accel-Buffering": "no"})
+    # P1-7 connects the prepared article/model to metered realtime singleflight.
     fail("ai_provider_unavailable", 503, "AI 生成服务暂不可用")
