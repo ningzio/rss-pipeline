@@ -1048,7 +1048,7 @@ function renderSourceIndex() {
       || (known ? entries.length + " 篇文章" : "待读取");
     name.append(detail);
     const count = document.createElement("span"); count.className = "source-index-count";
-    const number = document.createElement("b"); number.textContent = known ? unreadCount(entries) : "…";
+    const number = document.createElement("b"); number.textContent = known ? unreadCount(entries) : "";
     count.append(number, known ? " 篇未读" : " 待读取");
     row.append(name, count);
     const arrow = document.createElement("span"); arrow.innerHTML = icon('<path d="m8 4 6 6-6 6"/>'); row.append(arrow);
@@ -1282,7 +1282,10 @@ function updateEntryState(button, entry) {
 function updateReadState() {
   if (state.activeView === "podcast") { renderTimeline(); return; }
   if (!state.readerOpen && document.body.classList.contains("continuity") && (state.unreadOnly || state.sourceIndex)) {
-    if (state.sourceIndex) { renderTimeline(); return; }
+    // The unread filter is a projection of read state. Rebuild it after a
+    // read-state update so rows that just became read leave the list instead
+    // of disagreeing with the zero-unread summary.
+    renderTimeline(); return;
   }
   const scrollTop = $("timeline-scroll").scrollTop;
   const entriesByKey = new Map(state.entries.map((entry) => [entry.key, entry]));

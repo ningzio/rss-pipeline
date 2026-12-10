@@ -229,7 +229,7 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
   .continuity :is(.entry-with-audio,.continuity-entry-row) .entry-source { padding-right:0; }
   .continuity .footer-note { font-size:12px; line-height:1.6; }
   .continuity .footer-note span:last-child { display:none; }
-  .continuity .continuity-source-row { gap:16px; grid-template-columns:28px minmax(0,1fr) auto 16px; }
+  .continuity .continuity-source-row { gap:16px; grid-template-columns:28px minmax(0,1fr) auto 20px; }
   .continuity .source-index-heading h1 { font-size:28px; }
   .continuity .source-index-heading p { font-size:13px; margin-top:8px; }
   .continuity .source-index-name { font-size:16px; }
