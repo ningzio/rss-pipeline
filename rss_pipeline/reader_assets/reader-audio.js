@@ -283,6 +283,16 @@ export function createAudioController(hooks) {
     return true;
   }
   function progressValue(id) { return progress[id] || {}; }
+  function navigationCount(items) {
+    const visible = items.filter(item => {
+      if (item.audio_kind === "native") return true;
+      if (item.audio_kind === "tts") return authenticated
+        ? Boolean(item.audio_library || library.has(item.audio_id)) : !dismissedTTS.has(item.audio_id);
+      return item.podcast_item;
+    });
+    return { total: visible.length, unread: visible.filter(item => item.audio_id
+      && !item.audio_completed && !progressValue(item.audio_id).completed).length };
+  }
   function persistQueue() {
     remember(scope + ":queue", queue);
     remember("auto-next", autoNext);
@@ -768,7 +778,7 @@ export function createAudioController(hooks) {
   }
   setInterval(() => { if ((hooks.podcastActive() || current && !media.paused)
     && [...assets.values()].some((asset) => ACTIVE.has(asset.state) || asset.state === "downloading")) refresh(); }, 2500);
-  return { refresh, renderEntry, viewEntries, parentAsset, updateControls, renderFilters, extraEntries, loadEntry,
+  return { refresh, renderEntry, viewEntries, parentAsset, updateControls, renderFilters, extraEntries, loadEntry, navigationCount,
     isPodcast: (entry) => Boolean(parentAsset(entry)) || entry.view === "podcast",
     unfinished: (entry) => Boolean(parentAsset(entry)) && !progressValue(parentAsset(entry).id).completed,
     subscription: () => openPanel("subscription"), requestListen };
