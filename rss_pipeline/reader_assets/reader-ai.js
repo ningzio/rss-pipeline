@@ -408,4 +408,3 @@ export function mountReaderAI(options) {
   }, true);
   return { sync, suspend, closeTopLayer };
 }
-
