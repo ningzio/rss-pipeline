@@ -1,5 +1,5 @@
-import { readState } from "./read-state.js?v=20261210.004";
-import { IdentityAdapter } from "./identity.js?v=20261210.004";
+import { readState } from "./read-state.js?v=20261210.005";
+import { IdentityAdapter } from "./identity.js?v=20261210.005";
 
 const element = (tag, text, cls = "") => { const node = document.createElement(tag); node.textContent = text; node.className = cls; return node; };
 const button = (text, action) => { const node = element("button", text, "button button-quiet"); node.type = "button"; node.addEventListener("click", action); return node; };

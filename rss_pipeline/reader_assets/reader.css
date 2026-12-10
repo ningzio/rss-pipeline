@@ -1,6 +1,6 @@
-@import url("read-state.css?v=20261210.004");
-@import url("fonts.css?v=20261210.004");
-@import url("reader-audio.css?v=20261210.004");
+@import url("read-state.css?v=20261210.005");
+@import url("fonts.css?v=20261210.005");
+@import url("reader-audio.css?v=20261210.005");
 
 .reader-video { margin-block: 24px; }
 .video-stage { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: var(--paper); }
