@@ -494,7 +494,8 @@ function syncReadUndo() {
   if (!batch) { if (pendingReadUndo) { dismissReadUndo(); readScroll.reset(); } return; }
   if (pendingReadUndo?.id === batch.id) return;
   dismissReadUndo(); pendingReadUndo = batch; listMeta.show(); readScroll.reset();
-  $("read-undo-message").textContent = "已将 " + batch.keys.length + " 篇文章标为已读";
+  const countLabel = state.activeView === "video" ? "条视频" : "篇文章";
+  $("read-undo-message").textContent = "已将 " + batch.keys.length + " " + countLabel + "标为已读";
   moveUndoToast(); $("read-undo-toast").hidden = false;
   updateReadUndoCountdown();
   const remaining = readState.remaining(batch);
@@ -948,10 +949,14 @@ function unavailableCount() {
   return countErrorContext === countContext() ? "计数读取失败" : "未读数待读取";
 }
 
+function unreadUnit(view) {
+  return view === "podcast" ? " 条未听完" : view === "video" ? " 条未读" : " 篇未读";
+}
+
 function renderUnreadSummary() {
   const value = menuCount(state.activeView, state.activeSource);
   $("unread-summary").textContent = value
-    ? value.unread + (state.activeView === "podcast" ? " 条未听完" : " 篇未读") : unavailableCount();
+    ? value.unread + unreadUnit(state.activeView) : unavailableCount();
   $("continuity-summary").textContent = $("unread-summary").textContent;
 }
 
@@ -1023,7 +1028,7 @@ function scopedEntries() {
 
 function filteredEntries() {
   const entries = scopedEntries();
-  return state.unreadOnly && ["article", "social", "notification"].includes(state.activeView) ? entries.filter(entry => !isRead(entry)) : entries;
+  return state.unreadOnly && ["article", "social", "video", "notification"].includes(state.activeView) ? entries.filter(entry => !isRead(entry)) : entries;
 }
 
 function sourceMonogram(title, imageURL = "") {
@@ -1045,7 +1050,7 @@ function renderSourceIndex() {
   panel.hidden = !state.sourceIndex;
   if (!state.sourceIndex) return;
   const value = menuCount(state.activeView);
-  const unit = state.activeView === "podcast" ? " 条未听完" : " 篇未读";
+  const unit = unreadUnit(state.activeView);
   const failed = countErrorContext === countContext();
   const summary = $("continuity-source-summary");
   summary.textContent = sourcesForView().length + " 个来源，"
@@ -1069,7 +1074,7 @@ function renderSourceIndex() {
     const name = document.createElement("span"); name.className = "source-index-name"; name.textContent = source.title;
     const detail = document.createElement("span"); detail.className = "source-index-detail";
     detail.textContent = { preparing:"准备中", paused:"暂停中", invalid:"订阅失效" }[source.status]
-      || (value ? value.total + (state.activeView === "podcast" ? " 条节目" : " 篇文章")
+      || (value ? value.total + (state.activeView === "podcast" ? " 条节目" : state.activeView === "video" ? " 条视频" : " 篇文章")
         : failed ? "计数读取失败" : "待读取");
     name.append(detail);
     const count = document.createElement("span"); count.className = "source-index-count";
@@ -1192,7 +1197,7 @@ function renderFilters() {
     button.classList.toggle("current", state.activeSource === source.id);
     button.setAttribute("aria-pressed", String(state.activeSource === source.id));
     button.setAttribute("aria-label", button.title + "，" + (value
-      ? value.unread + (state.activeView === "podcast" ? " 条未听完" : " 篇未读") : unavailableCount()));
+      ? value.unread + unreadUnit(state.activeView) : unavailableCount()));
     if (nav.children[index] !== button) nav.insertBefore(button, nav.children[index] || null);
   }
   for (const [id, node] of existing) if (!sources.some((source) => source.id === id)) node.remove();
@@ -1203,7 +1208,7 @@ function renderFilters() {
   $("source-picker-count").textContent = document.body.classList.contains("continuity") ? selected.id === "*" ? sources.length - 1 : "" : value ? value.unread : "";
   $("toggle-workflows").title = selected.title;
   $("toggle-workflows").setAttribute("aria-label", "选择来源：" + selected.title + "，"
-    + (value ? value.unread + (state.activeView === "podcast" ? " 条未听完" : " 篇未读") : unavailableCount()));
+    + (value ? value.unread + unreadUnit(state.activeView) : unavailableCount()));
   renderUnreadSummary();
   renderSourceIndex();
 }
@@ -1271,11 +1276,13 @@ function renderTimeline() {
   }
   const unreadEmpty = document.body.classList.contains("continuity") && !failed && state.unreadOnly && scopedEntries().length && !entries.length;
   if (unreadEmpty) {
-    $("empty-title").textContent = "未读已经读完";
-    $("empty-copy").textContent = "所有文章仍在这里，可以切回全部继续阅读。";
+    $("empty-title").textContent = state.activeView === "video" ? "没有未读视频" : "未读已经读完";
+    $("empty-copy").textContent = state.activeView === "video"
+      ? "所有视频仍在这里，可以切回全部继续浏览。"
+      : "所有文章仍在这里，可以切回全部继续阅读。";
   }
   $("empty-action").hidden = !unreadEmpty && (failed || (!noSources && !source));
-  $("empty-action").textContent = unreadEmpty ? "查看全部文章" : noSources ? "查看文章" : "查看全部" + view.title;
+  $("empty-action").textContent = unreadEmpty ? "查看全部" + (state.activeView === "video" ? "视频" : "文章") : noSources ? "查看文章" : "查看全部" + view.title;
 }
 
 function entryRow(key) {

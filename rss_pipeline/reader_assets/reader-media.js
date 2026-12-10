@@ -148,7 +148,8 @@ export function createMediaRenderer({ safeFragment, title, source, relativeTime,
       if (!descriptor) return; // The reader's delegated handler opens the fallback article.
       event.stopPropagation();
       stop();
-      const player = createVideoPlayer(descriptor, { title: title(entry), original: entry.link });
+      // The card's original link stays visible alongside the inline player.
+      const player = createVideoPlayer(descriptor, { title: title(entry), original: "" });
       if (!player) return;
       const host = node("div", "video-inline");
       const collapse = node("button", "text-button", "收起播放器");
