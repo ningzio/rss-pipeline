@@ -179,34 +179,45 @@ def _split_text(text: str):
         yield text
 
 
-async def _node(node: str | _Element, language: str, context: ActionContext) -> str:
+async def _node(node: str | _Element, language: str, context: ActionContext):
     source = _render(node)
     if not _has_prose(node):
-        return source
+        yield source
+        return
     if len(source) <= MAX_CHUNK_CHARS:
-        return await _fragment(source, language, context)
+        yield await _fragment(source, language, context)
+        return
     if isinstance(node, str):
-        parts = []
         for chunk in _split_text(node):
-            parts.append(await _fragment(chunk, language, context))
-        return "".join(parts)
+            yield await _fragment(chunk, language, context)
+        return
 
     # Prefer complete block siblings; recurse into an oversized block instead of
     # dropping its tail. Parent wrappers remain outside the model's input.
-    parts, pending = [], ""
+    if node.start:
+        yield node.start
+    pending = ""
     for child in node.children:
         rendered = _render(child)
         if pending and len(pending) + len(rendered) > MAX_CHUNK_CHARS:
-            parts.append(await _fragment(pending, language, context))
+            yield await _fragment(pending, language, context)
             pending = ""
         if len(rendered) > MAX_CHUNK_CHARS:
-            parts.append(await _node(child, language, context))
+            async for part in _node(child, language, context):
+                yield part
         else:
             pending += rendered
     if pending:
-        parts.append(await _fragment(pending, language, context))
-    return node.start + "".join(parts) + node.end
+        yield await _fragment(pending, language, context)
+    if node.end:
+        yield node.end
+
+
+async def iter_translate_html(source: str, language: str, context: ActionContext):
+    """Yield only validated model fragments and original, trusted wrappers."""
+    async for part in _node(_HTML(source).root, language, context):
+        yield part
 
 
 async def translate_html(source: str, language: str, context: ActionContext) -> str:
-    return await _node(_HTML(source).root, language, context)
+    return "".join([part async for part in iter_translate_html(source, language, context)])

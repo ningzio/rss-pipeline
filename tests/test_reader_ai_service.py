@@ -200,8 +200,9 @@ def test_miss_is_language_and_kind_specific_before_model_resolution(client, kind
     assert_error(client.post(URL, json=payload(kind), headers=headers),
                  503, "ai_model_unconfigured")
     assert save_defaults(client, {kind: reference()}).json()["applied"]
-    assert_error(client.post(URL, json=payload(kind), headers=headers),
-                 503, "ai_provider_unavailable")
+    context = AIRequestContext(headers["X-Reader-Subject"], "fixture-feed", "fixture-guid", kind, "zh")
+    prepared = client.portal.call(prepare_generation, SimpleNamespace(app=client.app), context)
+    assert isinstance(prepared, GenerationInput) and prepared.model.model == reference()["model"]
 
 
 def test_cache_sqlite_error_is_safe_http_error_before_sse(client):
