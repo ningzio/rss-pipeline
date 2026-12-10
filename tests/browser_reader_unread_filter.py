@@ -37,6 +37,16 @@ def verify(page, base, output, label):
     # The same projection must update within a selected source, while all-mode
     # continues to show its read rows and undo restores them in either filter.
     source(page, "小众软件")
+    page.locator("#toggle-workflows").click()
+    expect(page.locator("#continuity-source-index")).to_be_visible()
+    arrow_geometry = page.locator(".continuity-source-row").evaluate_all("""rows => rows.map(row => {
+      const r = row.getBoundingClientRect(), icon = row.lastElementChild.querySelector('svg').getBoundingClientRect();
+      return {rowRight:r.right, arrowRight:icon.right, delta:icon.right-r.right};
+    })""")
+    assert all(item["delta"] <= 0 for item in arrow_geometry), arrow_geometry
+    page.screenshot(path=str(output / f"{label}-source-arrows.png"))
+    page.locator(".continuity-source-row").filter(has_text="小众软件").click()
+    expect(page.locator("#continuity-source-index")).to_be_hidden()
     expect(page.locator(".entry.unread")).to_have_count(18)
     page.locator("#mark-workflow-read").click()
     expect(page.locator(".entry")).to_have_count(0)

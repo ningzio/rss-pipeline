@@ -7,6 +7,8 @@ const SHELL = [
   "/reader/assets/reader.css?v=20261210.004",
   "/reader/assets/account.css?v=20261210.004",
   "/reader/assets/account.js?v=20261210.004",
+  "/reader/assets/settings-routing.js?v=20261210.004",
+  "/reader/assets/settings-icons.js?v=20261210.004",
   "/reader/assets/identity.js?v=20261210.004",
   "/reader/assets/read-state.js?v=20261210.004",
   "/reader/assets/read-state.css?v=20261210.004",
@@ -27,6 +29,10 @@ const SHELL = [
   "/reader/assets/icon-180.png?v=20261210.004",
   "/reader/assets/fonts/song-common.woff2?v=20261210.004",
   "/reader/assets/fonts/literata-latin.woff2?v=20261210.004",
+  "/admin/assets/visual.js?v=20261210.004",
+  "/admin/assets/runs.js?v=20261210.004",
+  "/admin/assets/canvas.js?v=20261210.004",
+  "/admin/assets/full_text.js?v=20261210.004",
 ];
 
 self.addEventListener("install", (event) => {
@@ -47,7 +53,9 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/reader/api/") || url.pathname.startsWith("/feeds/")) return;
   const documentPath = url.pathname === "/reader" || url.pathname === "/reader/" || url.pathname.startsWith("/reader/feeds/");
-  if (!documentPath && !url.pathname.startsWith("/reader/assets/")) return;
+  const applicationAssetPath = url.pathname.startsWith("/reader/assets/")
+    || url.pathname.startsWith("/admin/assets/");
+  if (!documentPath && !applicationAssetPath) return;
 
   event.respondWith(
     caches.open(CACHE_NAME).then(async (cache) => {
