@@ -6,6 +6,7 @@ fixture and --artifacts outside the repository.
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -59,6 +60,10 @@ def main():
         expect(page.locator("body")).to_have_class("continuity sources-collapsed", timeout=8000)
         expect(page.locator("#view-bottom [data-view]")).to_have_count(6)
         expect(page.locator("#feed-status")).to_contain_text("读取失败")
+        unknown_counts = page.locator("#view-bottom .count").all_text_contents()
+        assert len(unknown_counts) == 6 and all(not value.strip() for value in unknown_counts), unknown_counts
+        for button in page.locator("#view-bottom [data-view]").all():
+            expect(button).to_have_attribute("aria-label", re.compile("未读数待读取"))
         page.screenshot(path=str(output / "390-light-offline-shell.png"))
         result = {
             "chromium": browser.version,
@@ -66,6 +71,8 @@ def main():
             "cache": CACHE,
             "required_modules_cached": list(SHELL_MODULES),
             "offline_shell_booted": True,
+            "unknown_count_placeholders_removed": True,
+            "accessible_unknown_count_status_preserved": True,
             "offline_feed_error_has_recovery": page.locator("#feed-status").inner_text(),
             "page_errors": errors,
             "offline_requests": events,

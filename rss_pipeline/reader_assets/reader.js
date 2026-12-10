@@ -1048,7 +1048,7 @@ function renderSourceIndex() {
       || (known ? entries.length + " 篇文章" : "待读取");
     name.append(detail);
     const count = document.createElement("span"); count.className = "source-index-count";
-    const number = document.createElement("b"); number.textContent = known ? unreadCount(entries) : "…";
+    const number = document.createElement("b"); number.textContent = known ? unreadCount(entries) : "";
     count.append(number, known ? " 篇未读" : " 待读取");
     row.append(name, count);
     const arrow = document.createElement("span"); arrow.innerHTML = icon('<path d="m8 4 6 6-6 6"/>'); row.append(arrow);
