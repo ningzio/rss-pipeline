@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS audio_jobs (
     id TEXT PRIMARY KEY, asset_id TEXT NOT NULL UNIQUE REFERENCES audio_assets(id),
     text_snapshot TEXT NOT NULL, segments TEXT NOT NULL, ai TEXT NOT NULL,
     state TEXT NOT NULL, completed INTEGER NOT NULL DEFAULT 0,
-    error TEXT, usage TEXT NOT NULL DEFAULT '[]', updated_at REAL NOT NULL
+    error TEXT, usage TEXT NOT NULL DEFAULT '[]', updated_at REAL NOT NULL,
+    user_id TEXT
 );
 CREATE TABLE IF NOT EXISTS audio_library (
     asset_id TEXT PRIMARY KEY REFERENCES audio_assets(id), added_at REAL NOT NULL,
@@ -56,7 +57,12 @@ class AudioStore:
         with closing(database.connect()) as db, db:
             if not db.execute("SELECT 1 FROM sqlite_master WHERE name='audio_assets'").fetchone():
                 Database._backup(db, database.path, ".pre-audio.bak")
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(audio_jobs)")}
+            if columns and "user_id" not in columns:
+                Database._backup(db, database.path, ".pre-audio-usage.bak")
             db.executescript(SCHEMA)
+            if columns and "user_id" not in columns:
+                db.execute("ALTER TABLE audio_jobs ADD COLUMN user_id TEXT")
             db.execute("UPDATE audio_jobs SET state='failed',error='interrupted' "
                        "WHERE state IN ('queued','generating','encoding')")
 
@@ -107,11 +113,14 @@ class AudioStore:
     def create_job(self, job: dict) -> None:
         with closing(self.database.connect()) as db, db:
             db.execute("INSERT INTO audio_jobs "
-                       "(id,asset_id,text_snapshot,segments,ai,state,updated_at) VALUES(?,?,?,?,?,?,?)",
-                       (*job.values(), time.time()))
+                       "(id,asset_id,text_snapshot,segments,ai,state,user_id,updated_at) "
+                       "VALUES(?,?,?,?,?,?,?,?)",
+                       (*(job.get(key) for key in (
+                           "id", "asset_id", "text_snapshot", "segments", "ai", "state", "user_id",
+                       )), time.time()))
 
     def update_job(self, job_id: str, **values):
-        assert set(values) <= {"state", "completed", "error", "usage"}
+        assert set(values) <= {"state", "completed", "error", "usage", "user_id"}
         values["updated_at"] = time.time()
         with closing(self.database.connect()) as db, db:
             db.execute(f"UPDATE audio_jobs SET {','.join(k + '=?' for k in values)} WHERE id=?",

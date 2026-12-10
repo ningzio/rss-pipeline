@@ -1,5 +1,6 @@
 """Authenticated request boundary for the reader generation service."""
 
+from collections.abc import AsyncIterator
 from typing import Self
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -9,6 +10,7 @@ from ..auth import fail, require_reader_subject
 from ..config import Identifier, StrictModel
 from .models import ReaderAIKind
 from .policy import AIRequestContext
+from .usage import usage_scope
 
 MAX_BODY = 8192
 
@@ -45,7 +47,7 @@ class GenerateRequest(StrictModel):
 
 async def authorize_generation(
     request: Request, user: dict = Depends(require_ai_subject),
-) -> AIRequestContext:
+) -> AsyncIterator[AIRequestContext]:
     # Parse after authentication, so malformed anonymous requests also return 401.
     body = bytearray()
     async for chunk in request.stream():
@@ -65,7 +67,16 @@ async def authorize_generation(
         kind=parameters.kind, language=parameters.language,
     )
     await request.app.state.reader_ai_policy.check(context)
-    return context
+    store = request.app.state.ai_usage_store
+    if store is None:
+        fail("ai_provider_unavailable", 503, "AI 计量服务暂不可用")
+    # Producer tasks inherit the authenticated initiator. Cache hits and flight
+    # subscribers create no ModelCall, and therefore no extra usage rows.
+    with usage_scope(
+        store, actor_kind="user", user_id=context.user_id, feed_id=context.feed_id,
+        guid=context.guid, kind=context.kind,
+    ):
+        yield context
 
 
 @router.post("/generate")

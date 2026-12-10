@@ -140,7 +140,9 @@ async def generate(value: GenerateRequest, request: Request):
                                         "message": "未朗读代码和复杂表格。确认只朗读其余正文？"},
                             headers=NO_STORE)
     try:
-        asset = await service(request).request(value.workflow_id, item)
+        asset = await service(request).request(
+            value.workflow_id, item, user_id=require_admin(request)["user_id"],
+        )
     except ValueError as exc:
         _safe_error(exc)
     return JSONResponse(asset, status_code=202 if asset["state"] in ACTIVE_STATES else 200,
@@ -152,7 +154,7 @@ async def retry(asset_id: str, request: Request):
     asset = readable_asset(request, asset_id)
     try:
         if asset["kind"] == "tts":
-            await service(request).retry(asset_id)
+            await service(request).retry(asset_id, user_id=require_admin(request)["user_id"])
         else:
             if (not service(request).store.in_library(asset_id)
                     or not service(request).store.library()["feed_enabled"]):

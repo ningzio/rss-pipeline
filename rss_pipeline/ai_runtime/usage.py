@@ -18,6 +18,11 @@ from uuid import uuid4
 
 
 def _value(value, key, default=None):
+    fields = getattr(value, "model_fields_set", None)
+    if fields is not None and key in type(value).model_fields and key not in fields:
+        # SDK defaults (notably Decisions' zero counters/default cache details)
+        # are not evidence that the provider actually supplied that dimension.
+        return default
     return value.get(key, default) if isinstance(value, Mapping) else getattr(value, key, default)
 
 
@@ -81,7 +86,7 @@ def normalize_usage(
     details = _value(usage, "prompt_tokens_details") or _value(usage, "input_tokens_details")
     reads = _first(details, "cached_tokens", "cache_read_tokens")
     if reads is None:
-        reads = _first(usage, "cache_read_input_tokens", "cached_tokens",
+        reads = _first(usage, "cache_read_input_tokens", "cached_tokens", "prompt_cache_hit_tokens",
                        "cachedContentTokenCount", "cached_content_token_count")
     writes = _first(details, "cache_creation_tokens", "cache_write_tokens")
     if writes is None:
@@ -99,7 +104,7 @@ def normalize_usage(
         inputs -= reads + writes
     complete = inputs is not None and outputs is not None
     quality = "provider" if complete else (
-        "partial_estimated" if incomplete or inputs is not None or outputs is not None
+        "partial_estimated" if incomplete or inputs is not None or outputs is not None or cache_known
         else "estimated"
     )
     return NormalizedUsage(
@@ -113,7 +118,7 @@ def normalize_usage(
 _COUNTERS = (
     "prompt_tokens", "completion_tokens", "input_tokens", "output_tokens",
     "cache_read_input_tokens", "cache_creation_input_tokens", "cache_creation_tokens",
-    "cache_write_tokens",
+    "cache_write_tokens", "prompt_cache_hit_tokens",
     "cached_tokens", "promptTokenCount", "candidatesTokenCount", "thoughtsTokenCount",
     "cachedContentTokenCount", "prompt_token_count", "candidates_token_count",
     "thoughts_token_count", "cached_content_token_count",

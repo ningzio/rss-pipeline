@@ -7,7 +7,13 @@ from unittest.mock import AsyncMock
 import pytest
 
 from rss_pipeline.ai import AIClients, ResolvedAI
-from rss_pipeline.ai_runtime.usage import UsageStore, estimate_tokens, normalize_usage, usage_scope
+from rss_pipeline.ai_runtime.usage import (
+    ModelCall,
+    UsageStore,
+    estimate_tokens,
+    normalize_usage,
+    usage_scope,
+)
 from rss_pipeline.config import AIProvider
 from rss_pipeline.store import Database
 
@@ -154,3 +160,64 @@ def test_missing_credentials_do_not_create_phantom_calls(ledger, sdk):
         asyncio.run(AIClients({}, usage_store=store).summarize(model(), "text", "zh"))
     assert rows(database) == []
     sdk.acompletion.assert_not_called()
+
+
+def test_real_sdk_usage_objects_keep_cache_write_and_missing_dimensions_distinct(ledger):
+    from litellm import ModelResponse, Usage
+    from litellm.types.decisions import DecisionsUsage, OpenAIDecisionUsage
+
+    database, store = ledger
+    inputs = [
+        ModelResponse(usage=Usage(prompt_tokens=100, completion_tokens=12,
+                                  cache_read_input_tokens=20, cache_creation_input_tokens=10)),
+        {"usage": OpenAIDecisionUsage(input_tokens=100, output_tokens=12, total_tokens=112,
+                                     input_tokens_details={"cached_tokens": 20,
+                                                           "cache_write_tokens": 10})},
+        {"usage": DecisionsUsage(input_tokens=100, output_tokens=12, cached_tokens=20,
+                                 cache_write_tokens=10)},
+        {"usage": DecisionsUsage(input_tokens=100)},
+    ]
+
+    async def run():
+        with usage_scope(store, request_id="sdk-objects"):
+            for response in inputs:
+                async with ModelCall(model(), "ai_filter", ("input",), store) as call:
+                    call.capture(response)
+                    call.add_output("中文abcd")
+    asyncio.run(run())
+    records = rows(database)
+    assert len(records) == 4
+    assert all((r["input_tokens"], r["output_tokens"], r["cache_read_tokens"],
+                r["cache_write_tokens"], r["usage_quality"]) == (70, 12, 20, 10, "provider")
+               for r in records[:3])
+    assert (records[3]["input_tokens"], records[3]["output_tokens"],
+            records[3]["cache_detail_known"], records[3]["usage_quality"]) == (
+        100, 3, 0, "partial_estimated",
+    )
+
+
+@pytest.mark.parametrize("mode", ["provider", "missing_final", "abort"])
+def test_streaming_boundary_captures_final_usage_or_estimates_deltas(ledger, mode):
+    database, store = ledger
+
+    async def run():
+        with usage_scope(store, actor_kind="user", user_id="alice", request_id="stream"):
+            try:
+                async with ModelCall(model(), "summary", ("private input",), store) as call:
+                    for text in ("中文", "abcd", "efgh"):
+                        call.add_output(text)
+                    if mode == "provider":
+                        response = {"usage": {"prompt_tokens": 20, "completion_tokens": 10}}
+                        call.capture(response)
+                        call.capture(response)  # Cumulative chunks replace, never sum.
+                    if mode == "abort":
+                        raise asyncio.CancelledError
+            except asyncio.CancelledError:
+                pass
+    asyncio.run(run())
+    record, = rows(database)
+    assert record["usage_quality"] == {
+        "provider": "provider", "missing_final": "estimated", "abort": "partial_estimated",
+    }[mode]
+    assert record["output_tokens"] == (10 if mode == "provider" else 4)
+    assert record["status"] == ("aborted" if mode == "abort" else "completed")

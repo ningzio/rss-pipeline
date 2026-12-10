@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from .actions import ActionContext, registry
 from .ai import AIClients, ResolvedAI
+from .ai_runtime.usage import UsageStore, usage_scope
 from .config import AIProvider, AIReference, FullTextMode, SourceConfig, WorkflowConfig
 from .full_text_detection import current_status, needs_check, sample_source
 from .items import Artifact, parse_source_feed
@@ -211,8 +212,13 @@ class Poller:
                     })
                     if action.requires:
                         await asyncio.to_thread(self.store.begin_action, entry.row_id)
-                    async with asyncio.timeout(action.timeout):
-                        result = await action.run(action_item, params, context)
+                    async with asyncio.timeout(action.timeout) as timeout:
+                        with usage_scope(
+                            UsageStore(self.store.database), actor_kind="workflow",
+                            workflow_id=self.workflow.id, feed_id=self.workflow.id,
+                            guid=item.guid, kind=step.type, deadline=timeout.when(),
+                        ):
+                            result = await action.run(action_item, params, context)
                     produced = [
                         Artifact.model_validate({
                             **artifact.model_dump(), "action": step.type, "action_index": index
