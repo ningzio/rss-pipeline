@@ -37,7 +37,32 @@ AIClients 在每次 LiteLLM 模型调用结束时写一条 `ai_usage`，覆盖�
 标记 `estimated` 或 `partial_estimated`；普通输入已扣除包含在上游总数中的缓存读写 token，
 缓存明细缺失用 `cache_detail_known=0` 表示。缺少音频输出 token 时不把音频字节当 token，
 输出计数暂为 0，质量标记仍明确为估算。流水仅含身份、模型、数值与稳定错误码，不保存原文、
-提示词、模型正文或供应商错误内容；费用字段在价格单元接入前保留 NULL。
+提示词、模型正文或供应商错误内容。
+
+价格从 [Models.dev](https://models.dev) 的 `https://models.dev/api.json` 导入，
+单价单位为 USD / 百万 token。无本地活动版本时后台尝试同步，此后每日同步；启动和阅读请求
+不等待价格网络请求。HTTP ETag 与原始 payload SHA-256 用于增量检查；新版本先进入 staging，
+完整校验后同事务激活并替换旧版本。网络、schema 错误或超过 20% 的既有可计价模型失去价格时，
+保留活动版本，失败记录只存稳定错误码。缺少的缓存写入费率保留 NULL。
+
+自定义中转模型需在 `ai.providers[].models[]` 配置明确的 `source_model_id`，例如
+`{id: relay-model, source_model_id: openai/gpt-4o}`。值为完整的 Models.dev 提供商/模型 ID，
+模型 ID 内可以包含 `/`。只在确认上游身份后配置，不按显示名称猜测。使用官方默认端点的
+builtin 提供商可按精确的 `builtin_id/model-id` 查价；替换端点或源提供商 ID 不同时也需 alias。
+该字段通过现有 YAML/配置 API 保存并热更新，不需要重新导入价格。
+
+每次调用开始时固定活动价格快照，结束时将版本、来源、币种和四维费率复制到 `ai_usage`，
+用 Decimal 计算成本；切价、改 alias 或重启均不回算历史。普通输入与输出需有费率；发生缓存
+读写时还需对应费率。缺价保留全部 token，`cost_usd=NULL`，查询显示 `price_status=missing_rate`；
+已计价显示 `priced`，明确的零费率才产生零成本。现有四维账本无法表达分层上下文、音频或独立
+推理加价，这类源模型保留为缺价，不把基础文本价格套到其他计费维度。
+
+本地运维可手动重试同步，或只读查看近期流水（含缺价状态）。同步失败返回非零退出码。
+
+```sh
+python -m rss_pipeline.ai_runtime.pricing --database data/_pipeline.sqlite3 sync
+python -m rss_pipeline.ai_runtime.pricing --database data/_pipeline.sqlite3 usage --limit 100
+```
 
 工作流调用以 `actor_kind=workflow` 记账；阅读页调用归首个启动生成的登录用户，缓存读取不新建
 流水。管理端优化和 TTS 使用真实登录用户，紧急管理凭据及旧音频任务记为 `system`。

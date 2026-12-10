@@ -26,6 +26,7 @@ from .admin import router as admin_router
 from .ai import AIClients
 from .ai_runtime.models import ReaderAIModels
 from .ai_runtime.policy import ReaderAIPolicy
+from .ai_runtime.pricing import ModelsDevAdapter, PriceStore, PriceSync
 from .ai_runtime.routes import router as reader_ai_router
 from .ai_runtime.usage import UsageStore
 from .audio import AudioService
@@ -479,9 +480,16 @@ def create_app(
                 asyncio.create_task(watch_config(), name="config-revision")
                 if isinstance(config_store, ConfigDB) else None
             )
+            price_sync = PriceSync(PriceStore(database), ModelsDevAdapter(model_http)) \
+                if database is not None else None
+            application.state.ai_price_sync = price_sync
+            price_task = price_sync.start() if price_sync is not None else None
             try:
                 yield
             finally:
+                if price_task is not None:
+                    price_task.cancel()
+                    await asyncio.gather(price_task, return_exceptions=True)
                 if watcher is not None:
                     watcher.cancel()
                     await asyncio.gather(watcher, return_exceptions=True)
