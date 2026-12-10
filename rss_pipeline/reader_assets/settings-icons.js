@@ -1,4 +1,4 @@
-import { icon } from "/admin/assets/visual.js?v=20261210.005";
+import { icon } from "/admin/assets/visual.js?v=20261210.006";
 
 const ICON_PATHS = {
   account: ["M8 8a4 4 0 1 0 8 0 4 4 0 0 0-8 0", "M4 21v-2a8 8 0 0 1 16 0v2"],

@@ -1,10 +1,10 @@
-import { accountAvatar, openLogin, openAccountMenu, configureSettingsAccount, accountHasChanges, discardAccountDraft, refreshAccessVersion, renderSettingsAccount, showAccount } from "./account.js?v=20261210.005";
-import { refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261210.005";
-import { icon, element, button, input, select, field, modal } from "/admin/assets/visual.js?v=20261210.005";
-import { settingsIcon } from "./settings-icons.js?v=20261210.005";
-import { SettingsEditor, VIEWS } from "./settings-editor.js?v=20261210.005";
-import { SETTINGS_TABS, settingsLocation, settingsURL, settingsPath } from "./settings-routing.js?v=20261210.005";
-import { renderPreferences } from "./read-preferences.js?v=20261210.005";
+import { accountAvatar, openLogin, openAccountMenu, configureSettingsAccount, accountHasChanges, discardAccountDraft, refreshAccessVersion, renderSettingsAccount, showAccount } from "./account.js?v=20261210.006";
+import { refreshIdentity, identityChanged, IdentityAdapter } from "./identity.js?v=20261210.006";
+import { icon, element, button, input, select, field, modal } from "/admin/assets/visual.js?v=20261210.006";
+import { settingsIcon } from "./settings-icons.js?v=20261210.006";
+import { SettingsEditor, VIEWS } from "./settings-editor.js?v=20261210.006";
+import { SETTINGS_TABS, settingsLocation, settingsURL, settingsPath } from "./settings-routing.js?v=20261210.006";
+import { renderPreferences } from "./read-preferences.js?v=20261210.006";
 const BASE = "/reader/settings";
 const SUBSCRIPTIONS = "/reader/api/settings/subscriptions";
 const AUTH = "/reader/api/auth";
@@ -315,7 +315,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
   function topbar() {
     const header = element("header", "settings-topbar");
     const brand = element("a", "settings-brand"); brand.href = "/reader"; brand.dataset.return = ""; brand.setAttribute("aria-label", "漫读首页");
-    brand.innerHTML = '<img src="/reader/assets/icon.svg?v=20261210.005" width="28" height="28" alt=""><span>漫读</span>';
+    brand.innerHTML = '<img src="/reader/assets/icon.svg?v=20261210.006" width="28" height="28" alt=""><span>漫读</span>';
     const tools = element("div", "settings-topbar-tools");
     const refresh = button("", () => {
       if ((dirty || yamlDirty || accountHasChanges()) && !window.confirm("刷新会丢弃未保存的设置和账户草稿。继续？")) return;
