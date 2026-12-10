@@ -8,7 +8,6 @@ import sqlite3
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from email.utils import format_datetime
-from html import escape
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -45,7 +44,7 @@ from .config_db import ConfigDB
 from .config_file import ConfigFile
 from .config_secrets import SecretStore, resolve_secret
 from .entry_visibility import active_source_keys, entry_is_visible, identify_entry_source
-from .items import Artifact, Item, plain_text, xml_text
+from .items import plain_text, xml_text
 from .network import Fetcher, LimitedFetcher, PublicFetcher, public_connector
 from .oauth import OAuthService
 from .poller import Poller
@@ -80,35 +79,6 @@ CONTENT_NS = "http://purl.org/rss/1.0/modules/content/"
 ET.register_namespace("content", CONTENT_NS)
 MEDIA_NS = "http://search.yahoo.com/mrss/"
 ET.register_namespace("media", MEDIA_NS)
-ARTIFACT_LABELS = {
-    "summary": "AI 摘要",
-    "translation": "AI 翻译",
-}
-
-
-def _render_label(label: str) -> str:
-    return f"<p><strong>{escape(label)}</strong></p>"
-
-
-def _render_artifact(artifact: Artifact) -> str:
-    body = f"<p>{escape(artifact.body)}</p>" if artifact.format == "text" else artifact.body
-    if label := ARTIFACT_LABELS.get(artifact.kind):
-        return _render_label(label) + body
-    return body
-
-
-def _merge_content(item: Item) -> str:
-    # Lists are appended in chain order; partitioning by position is stable.
-    lead = [block for a in item.artifacts if a.position == "lead" and (block := _render_artifact(a))]
-    trail = [_render_artifact(a) for a in item.artifacts if a.position == "trail"]
-    body = item.body
-    if lead and (plain_text(body) or re.search(r"<img\b", body, re.IGNORECASE)):
-        body = _render_label("原文") + body
-    # Recover identifiable pre-fix X quotes in stored bodies and translation
-    # artifacts as well, without rewriting the database or calling AI again.
-    return normalize_rsshub_quotes("<hr>".join(block for block in [*lead, body, *trail] if block))
-
-
 _RELEASE_NOTES_TITLE = re.compile(r"^Release notes from\s+(.+)$")
 
 
@@ -193,15 +163,11 @@ def _render_feed(
                 )
             if video.poster:
                 ET.SubElement(element, f"{{{MEDIA_NS}}}thumbnail", url=xml_text(video.poster))
-        if item.artifacts:
-            # Both RSS reader paths get the same final presentation; downstream
-            # actions never see this merged string in either body field.
-            description = content = _merge_content(item)
-        else:
-            # Historical items may already contain inline AI blocks. Preserve
-            # that presentation, repairing only identifiable RSSHub quotations.
-            description = plain_text(item.summary or item.content)
-            content = normalize_rsshub_quotes(item.content)
+        # AI output lives in artifacts only. Preserve source excerpts and full
+        # text, repairing identifiable RSSHub quotations without changing storage.
+        # Historical replace bodies remain as stored; never label them original.
+        description = plain_text(item.summary or item.content)
+        content = normalize_rsshub_quotes(item.content)
         ET.SubElement(element, "description").text = xml_text(description)
         ET.SubElement(element, f"{{{CONTENT_NS}}}encoded").text = xml_text(content)
         if source and source.media_public and item.audio:

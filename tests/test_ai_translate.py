@@ -141,15 +141,11 @@ def test_modes_preserve_html_links_images_and_code(mode):
         )
     )
     result = asyncio.run(run(item, Params(mode=mode), context(ai)))
-    assert result.item.title == "标题"
-    assert result.item.content == (body if mode == "bilingual" else expected)
-    assert result.item.summary == (item.summary if mode == "bilingual" else expected)
-    if mode == "bilingual":
-        assert [artifact.model_dump() for artifact in result.artifacts] == [
-            {"kind": "translation", "position": "lead", "format": "html", "body": expected}
-        ]
-    else:
-        assert result.artifacts == []
+    assert result.item == item
+    assert [artifact.model_dump() for artifact in result.artifacts] == [
+        {"kind": "translation", "position": "lead", "format": "html", "body": expected}
+    ]
+    assert [call.args[1] for call in ai.translate.await_args_list] == [body]
     assert result.item.guid == item.guid
     assert result.item.link == item.link
     assert item.title == "A title" and item.content == body
@@ -176,18 +172,13 @@ def test_litellm_protocols_audit_and_restart_do_not_rebill(tmp_path, sdk, mode, 
     }
     asyncio.run(poller.run_once())
     (result,) = poller.store.latest(10)
-    assert result.title == "标题"
-    assert result.content == (item.content if mode == "bilingual" else translated(item.content))
-    assert result.summary == (item.summary if mode == "bilingual" else translated(item.content))
-    if mode == "bilingual":
-        assert [artifact.model_dump() for artifact in result.artifacts] == [
-            {
-                "kind": "translation", "position": "lead", "format": "html",
-                "body": translated(item.content), "action": "ai_translate", "action_index": 0,
-            }
-        ]
-    else:
-        assert result.artifacts == []
+    assert (result.title, result.content, result.summary) == (item.title, item.content, item.summary)
+    assert [artifact.model_dump() for artifact in result.artifacts] == [
+        {
+            "kind": "translation", "position": "lead", "format": "html",
+            "body": translated(item.content), "action": "ai_translate", "action_index": 0,
+        }
+    ]
     assert action_records(poller.store) == [
         (
             "completed",
@@ -196,12 +187,13 @@ def test_litellm_protocols_audit_and_restart_do_not_rebill(tmp_path, sdk, mode, 
                 "model": "gpt-6.1-sol",
                 "target_language": "中文",
                 "mode": mode,
+                "body_rewritten": False,
             },
         )
     ]
     method = sdk.aresponses if protocol == "openai-responses" else sdk.acompletion
     other = sdk.acompletion if protocol == "openai-responses" else sdk.aresponses
-    assert method.await_count == 2
+    assert method.await_count == 1
     other.assert_not_called()
     kwargs = method.call_args.kwargs
     assert kwargs["model"] == "openai/gpt-6.1-sol"
@@ -219,7 +211,7 @@ def test_litellm_protocols_audit_and_restart_do_not_rebill(tmp_path, sdk, mode, 
     )
     asyncio.run(restarted.run_once())
     assert restarted.store.latest(10) == [result]
-    assert method.await_count == 2
+    assert method.await_count == 1
     assert len(action_records(restarted.store)) == 1
 
 
@@ -246,7 +238,8 @@ def test_long_articles_reassemble_every_character_with_bounded_inputs(content):
     result = asyncio.run(
         run(article(content), Params(), context(SimpleNamespace(translate=translate)))
     )
-    assert result.item.content == content.replace("Read", "阅读").replace("guide", "指南")
+    assert result.item.content == content
+    assert result.artifacts[0].body == content.replace("Read", "阅读").replace("guide", "指南")
     assert all(len(source) <= MAX_CHUNK_CHARS for source in calls)
     assert not any("const x" in source for source in calls)
     if len(content) > MAX_CHUNK_CHARS and "<pre>" not in content:
@@ -303,7 +296,7 @@ def test_any_chunk_failure_is_atomic_passes_through_and_records_failed(tmp_path,
 )
 def test_incomplete_or_changed_html_fails_without_partial_changes(tmp_path, sdk, reply):
     poller, original = queued(tmp_path, sdk)
-    sdk.acompletion.side_effect = [chat_response("标题"), reply]
+    sdk.acompletion.return_value = reply
     asyncio.run(poller.run_once())
     assert poller.store.latest(10) == [original]
     assert action_records(poller.store)[0][0] == "failed"
@@ -349,7 +342,7 @@ def test_responses_incomplete_translation_fails(tmp_path, sdk, field):
 )
 def test_changed_links_and_code_reject_entire_action(tmp_path, sdk, body, response):
     poller, original = queued(tmp_path, sdk, content=body)
-    sdk.acompletion.side_effect = [chat_response("标题"), chat_response(response)]
+    sdk.acompletion.return_value = chat_response(response)
     asyncio.run(poller.run_once())
     assert poller.store.latest(10) == [original]
     assert action_records(poller.store)[0][0] == "failed"
@@ -362,12 +355,14 @@ def test_empty_body_summary_fallback_and_same_language_still_calls_ai():
         article("").model_copy(update={"summary": "<p>Read the guide.</p>"}),
     ]:
         result = asyncio.run(run(item, Params(), context(ai)))
-        assert result.item.content == (item.content or item.summary)
-    assert ai.translate.await_count == 4
+        assert result.item == item
+        assert result.artifacts[0].body == (item.content or item.summary)
+    assert ai.translate.await_count == 2
     ai.translate.reset_mock()
     result = asyncio.run(run(article("").model_copy(update={"summary": ""}), Params(), context(ai)))
     assert result.item.content == ""
-    ai.translate.assert_awaited_once()
+    ai.translate.assert_not_awaited()
+    assert result.artifacts[0].body == ""
 
 
 def test_first_fetch_bypasses_translation(tmp_path, sdk):
@@ -428,11 +423,12 @@ def test_many_successful_requests_can_exceed_the_normal_action_deadline(tmp_path
         assert elapsed > 30
 
     asyncio.run(scenario())
-    assert poller.store.latest(10)[0].content == translated(original.content)
+    assert poller.store.latest(10)[0].content == original.content
+    assert poller.store.latest(10)[0].artifacts[0].body == translated(original.content)
     assert action_records(poller.store)[0][0] == "completed"
 
 
-def test_translation_uses_current_chain_content_and_summary_uses_translation(tmp_path, monkeypatch):
+def test_translation_and_summary_use_current_full_text_without_ai_rewrites(tmp_path, monkeypatch):
     async def full_text(item, params, context):
         return ActionResult(item.model_copy(update={"content": "<p>Read the guide in full.</p>"}))
 
@@ -454,7 +450,7 @@ def test_translation_uses_current_chain_content_and_summary_uses_translation(tmp
     store.ingest(workflow.sources[0].key, [], {}, workflow.actions)
     store.ingest(workflow.sources[0].key, [article()], {}, workflow.actions)
     ai = context().ai
-    ai.summarize = AsyncMock(return_value="译文的摘要")
+    ai.summarize = AsyncMock(return_value="全文的摘要")
     poller = Poller(
         workflow,
         store,
@@ -464,8 +460,11 @@ def test_translation_uses_current_chain_content_and_summary_uses_translation(tmp
     )
     asyncio.run(poller.run_once())
     assert "in full" in ai.translate.call_args.args[1]
-    assert ai.summarize.call_args.args[1] == "阅读指南 in full."
+    assert ai.summarize.call_args.args[1] == "Read the guide in full."
     (item,) = store.latest(10)
-    assert item.title == "标题" and "阅读指南" in item.content
-    assert item.artifacts[0].body == "译文的摘要"
-    assert "译文的摘要" not in item.content
+    assert item.title == article().title and item.content == "<p>Read the guide in full.</p>"
+    assert item.summary == article().summary
+    assert [(a.kind, a.body) for a in item.artifacts] == [
+        ("translation", "<p>阅读指南 in full.</p>"), ("summary", "全文的摘要"),
+    ]
+    assert "全文的摘要" not in item.content

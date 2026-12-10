@@ -18,6 +18,7 @@ from .auth import require_admin
 from .config import Identifier, StrictModel
 from .entry_visibility import active_source_keys, entry_is_visible
 from .items import xml_text
+from .rsshub_html import normalize_rsshub_quotes
 
 ITUNES_NS = "http://www.itunes.com/dtds/podcast-1.0.dtd"
 ET.register_namespace("itunes", ITUNES_NS)
@@ -194,15 +195,13 @@ async def artwork(asset_id: str, request: Request):
 
 @router.get("/reader/api/audio/assets/{asset_id}/article")
 async def audio_article(asset_id: str, request: Request):
-    from .app import _merge_content
-
     asset = readable_asset(request, asset_id)
     poller = request.app.state.pollers.get(asset["workflow_id"])
     item = await asyncio.to_thread(poller.store.published_item, asset["guid"]) if poller else None
     if item is None:
         raise HTTPException(404, headers=NO_STORE)
     return JSONResponse({
-        "html": _merge_content(item) if item.artifacts else item.body,
+        "html": normalize_rsshub_quotes(item.body),
         "video": item.video.model_dump(mode="json") if item.video else None,
     }, headers=NO_STORE)
 

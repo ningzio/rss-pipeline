@@ -13,6 +13,7 @@ from typing import Any
 from pydantic import TypeAdapter
 
 from .ai_runtime import schema as ai_schema
+from .ai_runtime.artifacts import save_preprocess_artifacts
 from .config import ActionStep
 from .github_images import normalize_github_images
 from .items import Artifact, Item
@@ -559,15 +560,27 @@ class Store:
                 ),
             )
             if entry.rowcount:
+                created_at = time.time()
                 db.execute(
                     "INSERT INTO action_runs "
                     "(entry_id, action_index, action, outcome, metadata, artifacts, run_id, created_at) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         row_id, index, name, outcome, json.dumps(metadata),
-                        ARTIFACTS.dump_json(artifacts or []).decode(), run_id, time.time(),
+                        ARTIFACTS.dump_json(artifacts or []).decode(), run_id, created_at,
                     ),
                 )
+                if outcome == "completed" and artifacts:
+                    saved = db.execute(
+                        "SELECT guid,plan FROM entries WHERE id=?", (row_id,),
+                    ).fetchone()
+                    plan = json.loads(saved["plan"])
+                    step = plan[index] if 0 <= index < len(plan) else {}
+                    save_preprocess_artifacts(
+                        db, feed_id=self.workflow_id, guid=saved["guid"], action_index=index,
+                        action=name, params=step.get("params", {}), metadata=metadata,
+                        artifacts=artifacts, created_at=created_at,
+                    )
 
                 if run_id:
                     self._record_entry(

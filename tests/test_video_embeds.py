@@ -321,7 +321,8 @@ def test_video_and_enclosures_survive_actions_restart_and_publication(tmp_path, 
     after = Store(Database(poller.store.database.path), poller.workflow.id).latest(1)[0]
     assert after.video == item.video
     assert after.enclosures == item.enclosures
-    assert len(after.artifacts) == (2 if mode == "bilingual" else 1)
+    assert len(after.artifacts) == 2
+    assert after.content == item.content and after.title == item.title
     assert rendered_item(after).find(f"{{{MEDIA_NS}}}player").get("url") == PLAYER
 
 

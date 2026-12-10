@@ -29,4 +29,6 @@ async def run(item: Item, params: Params, context: ActionContext) -> ActionResul
     )
 
 
-ACTION = Action("ai_summary", Params, run, requires="chat")
+ACTION = Action(
+    "ai_summary", Params, run, requires="chat", audit_params=("lang", "max_input_chars"),
+)
