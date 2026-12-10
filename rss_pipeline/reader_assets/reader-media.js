@@ -1,4 +1,4 @@
-import { createVideoPlayer } from "./reader-video.js?v=20261210.006";
+import { createVideoPlayer } from "./reader-video.js?v=20261210.316";
 
 const IMAGE_REFERRER_POLICIES = new Map([
   // Verified CDN behavior: no Referer returns 403; an origin Referer returns the image.
@@ -83,7 +83,12 @@ export function createMediaRenderer({ safeFragment, title, source, relativeTime,
     button.append(caption);
     const details = node("div", "picture-meta");
     details.append(node("span", "", source(entry)), node("span", "read-label"));
-    row.append(button, node("h2", "picture-title", title(entry)), details);
+    const heading = node("h2", "picture-title");
+    const open = node("button", "", title(entry));
+    open.type = "button";
+    open.setAttribute("aria-label", "查看图文：" + title(entry));
+    heading.append(open);
+    row.append(button, heading, details);
     return row;
   }
 
