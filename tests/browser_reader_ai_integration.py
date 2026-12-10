@@ -1,0 +1,286 @@
+"""Reader AI integration in Chromium, using real sessions, HTTP SSE and synthetic LiteLLM.
+
+Run with --artifacts outside the repository. Model I/O is replaced only at the
+LiteLLM boundary; authentication, generation, persistence and UI are real."""
+
+import argparse
+import asyncio
+import hashlib
+import json
+import os
+import socket
+import subprocess
+import tempfile
+import time
+from contextlib import asynccontextmanager, closing
+from pathlib import Path
+from urllib.request import urlopen
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def serve(state, port):
+    import uvicorn
+    from fastapi import Response
+
+    import rss_pipeline.ai as ai_module
+    from rss_pipeline.ai_runtime.pricing import PriceSync
+    from rss_pipeline.app import create_app
+    from rss_pipeline.auth import COOKIE_NAME
+    from rss_pipeline.config import Config
+    from rss_pipeline.items import Item
+    from rss_pipeline.users import Identity
+
+    os.environ['RSS_PIPELINE_CONFIG_BACKEND'] = 'db'
+    os.environ['STREAM_FIXTURE_API_KEY'] = 'synthetic-fixture-only'
+    PriceSync.start = lambda self: None
+    settings = Config(ai={
+        'providers': [{'id': 'stream-fixture', 'source': 'custom', 'name': 'Fixture',
+                       'api_base': 'https://fixture.invalid/v1', 'protocol': 'openai-chat',
+                       'models': [{'id': 'model'}]}],
+        'reader_defaults': {kind: {'provider': 'stream-fixture', 'model': 'model'}
+                            for kind in ('summary', 'translation')},
+    }, workflows=[{'id': 'stream-feed', 'interval': '1d', 'enabled': False,
+                   'sources': [{'id': 'current', 'url': 'https://fixture.invalid/rss.xml'}]}])
+    calls = []
+
+    class SDK:
+        async def acompletion(self, **kwargs):
+            calls.append({'stream': kwargs.get('stream', False)})
+            if kwargs.get('stream'):
+                async def chunks():
+                    for text in ('实时中文 😀', '第二段\n\nevent: error'):
+                        yield {'choices': [{'delta': {'content': text}, 'finish_reason': None}]}
+                        await asyncio.sleep(0.3)
+                    yield {'choices': [{'delta': {}, 'finish_reason': 'stop'}]}
+                    yield {'choices': [], 'usage': {'prompt_tokens': 20, 'completion_tokens': 9}}
+                return chunks()
+            await asyncio.sleep(0.04)
+            text = kwargs['messages'][-1]['content'].replace('Read the guide.', '读指南。')
+            return {'choices': [{'message': {'content': text}, 'finish_reason': 'stop'}],
+                    'usage': {'prompt_tokens': 17, 'completion_tokens': 21}}
+
+    sdk = SDK()
+    ai_module.import_module = lambda _: sdk
+    app = create_app(settings, state)
+    original_lifespan = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(application):
+        async with original_lifespan(application):
+            store = app.state.pollers['stream-feed'].store
+            store.ingest('current', [Item(
+                guid='urn:rss-pipeline:' + hashlib.sha256(name.encode()).hexdigest(),
+                title='Fixture ' + name, source='Fixture', link='https://fixture.invalid/' + name,
+                published=None, summary='', content='<section>' + '<p>Read the guide.</p>' * 500
+                + '<pre><code>x &lt; y</code></pre></section>',
+            ) for name in ('desktop-light', 'desktop-dark', 'mobile-light', 'mobile-dark')], {}, [])
+            yield
+
+    app.router.lifespan_context = lifespan
+
+    @app.get('/fixture/login/{name}')
+    async def login(name: str, response: Response):
+        token, user = app.state.user_store.login(
+            Identity('google', 'stream-' + name, name), ['google:stream-' + name], [], 'fixture',
+        )
+        response.set_cookie(COOKIE_NAME, token, httponly=True, samesite='lax')
+        return {'subject': user['user_id']}
+
+    @app.get('/fixture/status')
+    async def status():
+        database = app.state.ai_usage_store.database
+        with closing(database.connect()) as db:
+            return {'calls': len(calls), 'stream_calls': sum(c['stream'] for c in calls),
+                    'artifacts': db.execute('SELECT COUNT(*) FROM entry_ai_artifacts').fetchone()[0],
+                    'usage': [dict(r) for r in db.execute(
+                        'SELECT user_id,kind,status,usage_quality FROM ai_usage')],
+                    'active_flights': len(app.state.ai_flights.flights)}
+
+    uvicorn.run(app, host='127.0.0.1', port=port, log_level='warning', proxy_headers=True)
+
+
+def check_browser(base, output):
+    from playwright.sync_api import expect, sync_playwright
+
+    results = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        for width, height, name in ((1440, 900, 'desktop-light'), (1440, 900, 'desktop-dark'),
+                                    (390, 844, 'mobile-light'), (390, 844, 'mobile-dark')):
+            theme = name.rsplit('-', 1)[1]
+            contexts, pages, identities, errors, requests, responses = [], [], [], [], [], []
+            for user in ('alice', 'bob'):
+                context = browser.new_context(viewport={'width': width, 'height': height},
+                                              service_workers='block', color_scheme=theme)
+                identity = context.request.get(base + '/fixture/login/' + user).json()['subject']
+                page = context.new_page()
+                page.on('pageerror', lambda error: errors.append(str(error)))
+                page.on('console', lambda msg: errors.append(msg.text) if msg.type == 'error' else None)
+                page.on('request', lambda request: requests.append({
+                    'method': request.method, 'body': request.post_data_json,
+                }) if '/reader/api/ai/' in request.url else None)
+                page.on('response', lambda response: responses.append({
+                    'status': response.status, 'content_type': response.headers.get('content-type'),
+                    'cache_control': response.headers.get('cache-control'),
+                }) if '/reader/api/ai/' in response.url else None)
+                page.goto(base + '/reader')
+                expect(page.locator('#reader-account')).to_have_attribute('aria-label', '账户菜单')
+                expect(page.locator('.entry', has_text='Fixture ' + name)).to_be_visible()
+                page.locator('.entry', has_text='Fixture ' + name).click()
+                expect(page.locator('#reader-ai')).to_be_visible()
+                contexts.append(context)
+                pages.append(page)
+                identities.append(identity)
+            before = contexts[0].request.get(base + '/fixture/status').json()
+            assert before['stream_calls'] == len(results)  # Page load never generates AI.
+            assert before['calls'] == len(before['usage'])
+            assert before['artifacts'] == 2 * len(results)
+            assert not requests, requests
+            a, b = pages
+            a.locator('#reader-ai').click()
+            a.locator('#reader-ai-summary').click()
+            expect(a.locator('#reader-ai-summary-copy')).to_contain_text('实时中文')
+            b.locator('#reader-ai').click()
+            b.locator('#reader-ai-summary').click()
+            for page in pages:
+                expect(page.locator('#reader-ai-summary-status')).to_contain_text('已完成')
+                expect(page.locator('#reader-ai-summary-copy')).to_have_text('实时中文 😀第二段\n\nevent: error')
+            a.screenshot(path=str(output / (name + '-summary.png')))
+            state = contexts[0].request.get(base + '/fixture/status').json()
+            assert state['stream_calls'] == before['stream_calls'] + 1
+            assert state['usage'][-1]['user_id'] == identities[0]
+            assert state['usage'][-1]['status'] == 'completed'
+            # Existing production parser reads actual HTTP SSE byte-by-byte too.
+            parser_result = b.evaluate('''async ({subject, guid}) => {
+                const {createSSEParser} = await import('/reader/assets/reader-ai.js');
+                const response = await fetch('/reader/api/ai/generate', {
+                    method: 'POST', credentials: 'same-origin', cache: 'no-store',
+                    headers: {'Content-Type':'application/json', 'X-Reader-Subject':subject},
+                    body: JSON.stringify({feed_id:'stream-feed', guid, kind:'summary', language:'zh'})
+                });
+                const events = [], parser = createSSEParser(event => events.push(event));
+                const reader = response.body.getReader();
+                while (true) {
+                    const {done, value} = await reader.read();
+                    if (done) break;
+                    for (const byte of value) parser.feed(new Uint8Array([byte]));
+                }
+                parser.finish();
+                return {status:response.status, events};
+            }''', {'subject': identities[1], 'guid': 'urn:rss-pipeline:' + hashlib.sha256(name.encode()).hexdigest()})
+            assert parser_result['status'] == 200
+            assert [event['event'] for event in parser_result['events']] == ['meta', 'delta', 'done']
+            assert parser_result['events'][0]['data']['cache'] == 'runtime'
+            assert parser_result['events'][1]['data']['text'] == '实时中文 😀第二段\n\nevent: error'
+            a.locator('#reader-ai-panel-close').click()
+            a.locator('#reader-ai').click()
+            a.locator('#reader-ai-summary').click()
+            expect(a.locator('#reader-ai-summary-status')).to_contain_text('已完成')
+            assert contexts[0].request.get(base + '/fixture/status').json()['calls'] == state['calls']
+            a.locator('#reader-ai-panel-close').click()
+            a.locator('#reader-ai').click()
+            a.locator('#reader-ai-translation-action').click()
+            expect(a.locator('#reader-ai-result-content')).to_contain_text('读指南')
+            expect(a.locator('#reader-ai-translation-state')).to_contain_text('翻译完成', timeout=10000)
+            assert a.locator('#reader-ai-source-content').inner_text().count('Read the guide.') == 500
+            assert a.locator('#reader-ai-result-content').inner_text().count('读指南。') == 500
+            assert a.locator('#reader-ai-translation-heading').inner_text().startswith('Fixture ' + name)
+            a.screenshot(path=str(output / (name + '-translation.png')))
+            assert not errors, errors
+            after = contexts[0].request.get(base + '/fixture/status').json()
+            assert after['active_flights'] == 0
+            assert after['calls'] == len(after['usage'])
+            assert len(requests) == len(responses) == 5
+            assert all(response['status'] == 200
+                       and response['content_type'].startswith('text/event-stream')
+                       and response['cache_control'] == 'no-store' for response in responses)
+            for page in pages:
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            # Anonymous users follow the actual login guide without issuing AI HTTP.
+            guest = browser.new_context(viewport={'width': width, 'height': height},
+                                        color_scheme=theme, service_workers='block')
+            page = guest.new_page()
+            ai_requests = []
+            page.on('request', lambda request: ai_requests.append(request.url)
+                    if '/reader/api/ai/' in request.url else None)
+            page.on('pageerror', lambda error: errors.append(str(error)))
+            page.on('console', lambda msg: errors.append(msg.text) if msg.type == 'error' else None)
+            page.goto(base + '/reader')
+            expect(page.locator('#reader-account')).to_have_attribute('aria-label', '登录')
+            page.locator('.entry', has_text='Fixture ' + name).click()
+            expect(page.locator('#reader-ai')).to_be_visible()
+            page.locator('#reader-ai').click()
+            page.locator('#reader-ai-summary').click()
+            expect(page.locator('#reader-ai-login-guide')).to_be_visible()
+            page.screenshot(path=str(output / (name + '-guest-guide.png')))
+            page.locator('#reader-ai-login-continue').click()
+            expect(page.locator('#reader-ai-login-guide')).to_be_hidden()
+            expect(page.locator('#reader-layer')).to_be_visible()
+            assert not ai_requests and not errors, (ai_requests, errors)
+            assert guest.request.get(base + '/fixture/status').json() == after
+            guest.close()
+            results.append({'viewport': [width, height], 'theme': theme,
+                            'anonymous_login_guide': True, 'anonymous_ai_requests': ai_requests,
+                            'real_user_clicks': True,
+                            'real_http_sse': True, 'shared_stream_calls': 1,
+                            'late_subscriber_prefix': True, 'runtime_cache_no_call': True,
+                            'actual_fetch_bytewise_parser': parser_result,
+                            'page_load_ai_requests': 0, 'requests': requests, 'responses': responses,
+                            'translation_paragraphs': 500, 'title_original': True,
+                            'javascript_errors': errors, 'ledger': after})
+            for context in contexts:
+                context.close()
+        result = {'browser': browser.version, 'source_root': str(ROOT),
+                  'fixture': 'isolated SQLite + synthetic LiteLLM boundary, actual /generate and reader UI',
+                  'matrix': results}
+        browser.close()
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--serve', action='store_true')
+    parser.add_argument('--state', type=Path)
+    parser.add_argument('--port', type=int)
+    parser.add_argument('--artifacts', type=Path)
+    args = parser.parse_args()
+    if args.serve:
+        serve(args.state, args.port)
+        return
+    if args.artifacts is None:
+        parser.error('--artifacts is required for browser verification')
+    output = args.artifacts.resolve()
+    assert not output.is_relative_to(ROOT), 'Evidence must stay outside the repo'
+    output.mkdir(parents=True, exist_ok=True)
+    with socket.socket() as probe:
+        probe.bind(('127.0.0.1', 0))
+        port = probe.getsockname()[1]
+    base = f'http://127.0.0.1:{port}'
+    with tempfile.TemporaryDirectory(prefix='reader-ai-integration-') as state:
+        with (output / 'browser-fixture.log').open('w') as log:
+            process = subprocess.Popen([str(ROOT / '.venv/bin/python'), __file__, '--serve',
+                                        '--state', state, '--port', str(port)],
+                                       cwd=ROOT, env={**os.environ, 'PYTHONPATH': str(ROOT)},
+                                       stdout=log, stderr=log)
+            try:
+                for _ in range(100):
+                    try:
+                        urlopen(base + '/healthz', timeout=.3).close()
+                        break
+                    except OSError:
+                        if process.poll() is not None:
+                            raise RuntimeError('fixture server exited')
+                        time.sleep(.1)
+                else:
+                    raise RuntimeError('fixture server did not start')
+                result = check_browser(base, output)
+                (output / 'browser-results.json').write_text(json.dumps(result, ensure_ascii=False, indent=2))
+                print(json.dumps(result, ensure_ascii=False, indent=2))
+            finally:
+                process.terminate()
+                process.wait(timeout=10)
+
+
+if __name__ == '__main__':
+    main()
