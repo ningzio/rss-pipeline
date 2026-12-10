@@ -1023,7 +1023,7 @@ function scopedEntries() {
 
 function filteredEntries() {
   const entries = scopedEntries();
-  return state.unreadOnly && ["article", "social", "notification"].includes(state.activeView) ? entries.filter(entry => !isRead(entry)) : entries;
+  return state.unreadOnly && ["article", "social", "video", "notification"].includes(state.activeView) ? entries.filter(entry => !isRead(entry)) : entries;
 }
 
 function sourceMonogram(title, imageURL = "") {
@@ -1271,11 +1271,13 @@ function renderTimeline() {
   }
   const unreadEmpty = document.body.classList.contains("continuity") && !failed && state.unreadOnly && scopedEntries().length && !entries.length;
   if (unreadEmpty) {
-    $("empty-title").textContent = "未读已经读完";
-    $("empty-copy").textContent = "所有文章仍在这里，可以切回全部继续阅读。";
+    $("empty-title").textContent = state.activeView === "video" ? "没有未读视频" : "未读已经读完";
+    $("empty-copy").textContent = state.activeView === "video"
+      ? "所有视频仍在这里，可以切回全部继续浏览。"
+      : "所有文章仍在这里，可以切回全部继续阅读。";
   }
   $("empty-action").hidden = !unreadEmpty && (failed || (!noSources && !source));
-  $("empty-action").textContent = unreadEmpty ? "查看全部文章" : noSources ? "查看文章" : "查看全部" + view.title;
+  $("empty-action").textContent = unreadEmpty ? "查看全部" + (state.activeView === "video" ? "视频" : "文章") : noSources ? "查看文章" : "查看全部" + view.title;
 }
 
 function entryRow(key) {
