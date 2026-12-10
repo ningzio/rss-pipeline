@@ -503,7 +503,7 @@ function syncReadUndo() {
   if (!batch) { if (!$("read-undo-toast").hidden) { dismissReadUndo(); readScroll.reset(); } return; }
   if (pendingReadUndo?.id === batch.id) return;
   dismissReadUndo(); pendingReadUndo = batch; listMeta.show(); readScroll.reset();
-  const countLabel = state.activeView === "video" ? "条视频" : "篇文章";
+  const countLabel = entryCountUnit(state.activeView);
   $("read-undo-message").textContent = "已将 " + batch.keys.length + " " + countLabel + "标为已读";
   moveUndoToast(); $("read-undo-toast").hidden = false;
   updateReadUndoCountdown();
@@ -978,7 +978,11 @@ function unavailableCount() {
 }
 
 function unreadUnit(view) {
-  return view === "podcast" ? " 条未听完" : view === "video" ? " 条未读" : " 篇未读";
+  return view === "podcast" ? " 条未听完" : ["video", "notification"].includes(view) ? " 条未读" : " 篇未读";
+}
+
+function entryCountUnit(view) {
+  return { video: "条视频", notification: "条通知" }[view] || "篇文章";
 }
 
 function renderUnreadSummary() {
@@ -1102,7 +1106,7 @@ function renderSourceIndex() {
     const name = document.createElement("span"); name.className = "source-index-name"; name.textContent = source.title;
     const detail = document.createElement("span"); detail.className = "source-index-detail";
     detail.textContent = { preparing:"准备中", paused:"暂停中", invalid:"订阅失效" }[source.status]
-      || (value ? value.total + (state.activeView === "podcast" ? " 条节目" : state.activeView === "video" ? " 条视频" : " 篇文章")
+      || (value ? value.total + " " + (state.activeView === "podcast" ? "条节目" : entryCountUnit(state.activeView))
         : failed ? "计数读取失败" : "待读取");
     name.append(detail);
     const count = document.createElement("span"); count.className = "source-index-count";
@@ -1258,6 +1262,8 @@ function renderTimeline() {
   }[source?.status];
   $("timeline-title").textContent = document.body.classList.contains("continuity") && source ? source.title : view.title;
   $("list-title").textContent = source?.title || "全部" + view.title;
+  $("list-keyboard-hint").textContent = state.activeView === "notification"
+    ? "Enter 打开通知　J / K 切换通知" : "Enter 打开文章　J / K 切换文章";
   const unread = unreadCount(scopedEntries());
   $("mark-workflow-read").hidden = state.activeView === "podcast" || unread === 0;
   $("toggle-workflows").setAttribute("aria-expanded", String(state.sourceIndex || state.filtersOpen));
@@ -1286,7 +1292,8 @@ function renderTimeline() {
   $("feed-status").hidden = !sourceMessage && !failed && !(state.loading && entries.length);
   $("feed-status").textContent = failed
     ? (entries.length ? "部分订阅读取失败，已保留可阅读的内容。可点击刷新重试。" : "订阅读取失败，请点击刷新重试。")
-    : sourceMessage || "正在刷新，已显示的文章可以继续阅读。";
+    : sourceMessage || (state.activeView === "notification"
+      ? "正在刷新，已显示的通知可以继续查看。" : "正在刷新，已显示的文章可以继续阅读。");
   const empty = !state.sourceIndex && !entries.length && !state.loading;
   $("empty-state").hidden = !empty;
   const noSources = !sources.length;
@@ -1303,14 +1310,16 @@ function renderTimeline() {
     $("empty-copy").textContent = "订阅原声播客，或在文章中点“听”按需生成朗读。也可以切换类型和状态筛选。";
   }
   const unreadEmpty = document.body.classList.contains("continuity") && !failed && state.unreadOnly && scopedEntries().length && !entries.length;
+  const unreadNoun = { video: "视频", notification: "通知" }[state.activeView] || "文章";
   if (unreadEmpty) {
-    $("empty-title").textContent = state.activeView === "video" ? "没有未读视频" : "未读已经读完";
+    $("empty-title").textContent = ["video", "notification"].includes(state.activeView) ? "没有未读" + unreadNoun : "未读已经读完";
     $("empty-copy").textContent = state.activeView === "video"
       ? "所有视频仍在这里，可以切回全部继续浏览。"
-      : "所有文章仍在这里，可以切回全部继续阅读。";
+      : state.activeView === "notification" ? "所有通知仍在这里，可以切回全部继续查看。"
+        : "所有文章仍在这里，可以切回全部继续阅读。";
   }
   $("empty-action").hidden = !unreadEmpty && (failed || (!noSources && !source));
-  $("empty-action").textContent = unreadEmpty ? "查看全部" + (state.activeView === "video" ? "视频" : "文章") : noSources ? "查看文章" : "查看全部" + view.title;
+  $("empty-action").textContent = unreadEmpty ? "查看全部" + unreadNoun : noSources ? "查看文章" : "查看全部" + view.title;
 }
 
 function entryRow(key) {
@@ -1407,7 +1416,7 @@ function renderEntry(entry) {
     summary.textContent = entry.excerpt;
     button.append(summary);
   }
-  if (entry.view !== "article" && entry.thumbnail) {
+  if (!["article", "notification"].includes(entry.view) && entry.thumbnail) {
     button.classList.add("has-thumbnail");
     const image = document.createElement("img");
     image.className = "entry-thumbnail";
