@@ -44,25 +44,48 @@ def run(base, output):
                 expect(menu.locator(".ac-menu-items a")).to_have_text(LABELS)
                 assert [a.get_attribute("href") for a in menu.locator(".ac-menu-items a").all()] == [
                     f"/reader/settings?tab={tab}" for tab in TABS]
+                if width == 390 and theme == "light":
+                    page.screenshot(path=str(output / "390-light-avatar-menu.png"))
                 page.keyboard.press("Escape")
-                picker = page.get_by_role("button", name="设置分区", exact=True)
+                picker = page.locator(".settings-section-picker")
                 if width < 960:
-                    expect(picker).to_be_visible()
-                    picker.click()
-                    expect(page.locator(".settings-nav")).to_be_visible()
+                    expect(picker).to_have_count(0)
+                    expect(page.locator(".settings-nav-shell")).not_to_be_visible()
+                    for tab, label in zip(TABS, LABELS):
+                        page.locator("#settings-account").click()
+                        menu = page.locator("dialog.ac-menu")
+                        link = menu.get_by_role("link", name=label, exact=True)
+                        expect(link).to_have_attribute("href", f"/reader/settings?tab={tab}")
+                        link.click()
+                        expect(page.locator(f'#settings-root[data-tab="{tab}"]')).to_be_visible()
+                        expect(page.get_by_role("heading", name="设置", exact=True)).to_be_focused()
+                        assert page.evaluate("new URLSearchParams(location.search).get('tab')") == tab, page.url
+                    page.locator("#settings-account").click()
+                    page.locator("dialog.ac-menu").get_by_role("link", name="聚合工作流", exact=True).click()
+                    expect(page.locator('#settings-root[data-tab="workflows"]')).to_be_visible()
+                    page.go_back()
+                    expect(page.locator('#settings-root[data-tab="ai"]')).to_be_visible()
+                    page.go_forward()
+                    expect(page.locator('#settings-root[data-tab="workflows"]')).to_be_visible()
+                    page.get_by_role("button", name="编辑聚合 草稿保留", exact=True).click()
                 else:
-                    expect(picker).not_to_be_visible()
-                page.get_by_role("link", name="AI 与密钥", exact=True).click()
-                expect(page).to_have_url(base + "/reader/settings?tab=ai")
-                if width < 960:
-                    expect(page.locator(".settings-nav")).not_to_be_visible()
-                    picker.click()
-                page.get_by_role("link", name="聚合工作流", exact=True).click()
+                    expect(picker).to_have_count(0)
+                    expect(page.locator(".settings-nav-shell")).to_be_visible()
+                    nav_boxes = [page.locator(".settings-nav-link").nth(index).bounding_box() for index in range(5)]
+                    content_box = page.locator(".settings-content").bounding_box()
+                    assert all(box for box in nav_boxes) and content_box
+                    assert nav_boxes[0]["x"] < content_box["x"]
+                    assert [box["y"] for box in nav_boxes] == sorted(box["y"] for box in nav_boxes)
+                    page.get_by_role("link", name="AI 与密钥", exact=True).click()
+                    expect(page).to_have_url(base + "/reader/settings?tab=ai")
+                    page.get_by_role("link", name="聚合工作流", exact=True).click()
+                assert page.evaluate("new URLSearchParams(location.search).get('tab')") == "workflows", page.url
                 expect(page.get_by_label("显示名称", exact=True)).to_have_value("草稿保留")
-                page.go_back()
-                expect(page.locator('#settings-root[data-tab="ai"]')).to_be_visible()
-                page.go_forward()
-                expect(page.get_by_label("显示名称", exact=True)).to_have_value("草稿保留")
+                if width >= 960:
+                    page.go_back()
+                    expect(page.locator('#settings-root[data-tab="ai"]')).to_be_visible()
+                    page.go_forward()
+                    expect(page.get_by_label("显示名称", exact=True)).to_have_value("草稿保留")
                 assert page.locator("#settings-root").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
                 page.screenshot(path=str(output / f"shell-{width}-{theme}.png"))
                 page.get_by_label("显示名称", exact=True).fill("英文文章")

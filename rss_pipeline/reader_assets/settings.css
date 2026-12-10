@@ -459,7 +459,6 @@ body.settings-active dialog.provider-dialog {border-radius:8px}
 #settings-root .settings-nav-link {display:flex;align-items:center;justify-content:flex-start;min-height:48px;padding:12px 14px;margin:0;border:0;border-radius:4px;text-decoration:none;font-size:14px;color:var(--muted)}
 #settings-root .settings-nav-link:hover {background:var(--hover)}
 #settings-root .settings-nav-link[aria-current=page] {background:var(--selected);color:var(--accent);font-weight:600}
-#settings-root .settings-section-picker {display:none}
 #settings-root .settings-content {min-width:0;padding:0;margin:0}
 #settings-root .settings-notice {margin-bottom:20px}
 #settings-root .settings-savebar {left:0;padding-inline:max(24px,calc((100vw - 1180px) / 2));z-index:54}
@@ -474,14 +473,7 @@ body.settings-active dialog.provider-dialog {border-radius:8px}
 @media(max-width:959px) {
   #settings-root .settings-workspace {padding:24px 24px 120px}
   #settings-root .settings-frame {display:block}
-  #settings-root .settings-nav-shell {position:relative;top:auto;padding:0;margin-bottom:24px;border:0;z-index:25}
-  #settings-root .settings-section-picker {display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:52px;border:1px solid var(--edge);background:var(--paper);font-size:13px;padding:12px 14px}
-  #settings-root .settings-section-picker>span {margin-right:auto;color:var(--muted);font-size:12px}
-  #settings-root .settings-section-picker strong {font-weight:600}
-  #settings-root .settings-section-picker svg {width:16px;height:16px}
-  #settings-root .settings-nav {display:none;position:absolute;top:calc(100% + 6px);left:0;right:0;padding:6px;border:1px solid var(--edge);border-radius:4px;background:var(--paper);max-height:calc(100dvh - 160px);overflow:auto}
-  #settings-root.settings-nav-open .settings-nav {display:grid}
-  #settings-root .settings-nav-link {min-height:48px}
+  #settings-root .settings-nav-shell {display:none}
 }
 @media(max-width:767px) {
   #settings-root {--shell-top:64px}

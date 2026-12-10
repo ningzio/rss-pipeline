@@ -28,10 +28,14 @@ def capture(page, output, name):
 
 def navigate(page, path):
     tab = {"aggregations": "workflows", "keys": "ai"}.get(path, path)
-    picker = page.get_by_role("button", name="设置分区", exact=True)
-    if picker.is_visible():
-        picker.click()
-    page.locator(f'#settings-root a[data-tab="{tab}"]').filter(visible=True).first.click()
+    labels = {"workflows": "聚合工作流", "ai": "AI 与密钥"}
+    if page.locator(".settings-nav-shell").is_visible():
+        page.locator(f'.settings-nav a[data-tab="{tab}"]').click()
+    else:
+        expect(page.locator(".settings-section-picker")).to_have_count(0)
+        page.locator("#settings-account").click()
+        page.locator("dialog.ac-menu").get_by_role("link", name=labels[tab], exact=True).click()
+    expect(page.locator(f'#settings-root[data-tab="{tab}"]')).to_be_visible()
 
 
 def compact_reader(page, base, output, prefix, width, result):
@@ -151,7 +155,8 @@ def main(base, output):
                 page.locator("#reader-account").click()
                 page.locator("dialog.ac-menu").get_by_role("link", name="订阅与视图", exact=True).click()
                 if width == 390:
-                    expect(page.get_by_role("button", name="设置分区", exact=True)).to_be_visible()
+                    expect(page.locator(".settings-section-picker")).to_have_count(0)
+                    expect(page.locator(".settings-nav-shell")).not_to_be_visible()
                     capture(page, output, prefix + "-settings-home")
                 expect(page.locator(".settings-sub-row").nth(6)).to_be_visible()
                 capture(page, output, prefix + "-subscriptions")
