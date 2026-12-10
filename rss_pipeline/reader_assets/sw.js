@@ -16,6 +16,7 @@ const SHELL = [
   "/reader/assets/read-preferences.js?v=20261210.316",
   "/reader/assets/fonts.css?v=20261210.316",
   "/reader/assets/reader.js?v=20261210.316",
+  "/reader/assets/reader-ai.js?v=20261210.316",
   "/reader/assets/reader-chrome.js?v=20261210.316",
   "/reader/assets/reader-continuity.js?v=20261210.316",
   "/reader/assets/continuity.css?v=20261210.316",

@@ -1,4 +1,4 @@
-import { configureAccount, initAccount, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261210.316";
+import { configureAccount, initAccount, openLogin, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261210.316";
 import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261210.316";
 import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261210.316";
 import { createSocialRenderer } from "./reader-social.js?v=20261210.316";
@@ -11,6 +11,7 @@ import { readState } from "./read-state.js?v=20261210.316";
 import { IdentityAdapter } from "./identity.js?v=20261210.316";
 import { createReadScroll } from "./read-scroll.js?v=20261210.316";
 import { mountReadChrome } from "./read-preferences.js?v=20261210.316";
+import { mountReaderAI } from "./reader-ai.js?v=20261210.316";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
@@ -100,7 +101,8 @@ const audio = createAudioController({
 const chrome = createReaderChrome({
   layer: $("reader-layer"), scroller: $("article-view"), tools: $("reader-tools"),
   backToTop: $("back-to-top"), close: $("close-reader"),
-  isProtected: () => $("image-lightbox").open || $("audio-panel")?.open || !$("share-toast").hidden || shareBusy,
+  isProtected: () => $("image-lightbox").open || $("audio-panel")?.open || !$("share-toast").hidden || shareBusy
+    || !$("reader-ai-menu").hidden || !$("reader-ai-panel").hidden || !$("reader-ai-translation").hidden,
   isShort: () => !$("article-body-empty").hidden,
 });
 const listMeta = createListMeta({
@@ -199,6 +201,7 @@ async function refreshViewCounts(force = false) {
 
 async function openSettings(path = "/reader/settings", fromHistory = false) {
   if (!settingsActive) {
+    readerAI.suspend();
     media.stop();
     clearTimeout(preparationTimer);
     settingsReturnAuthorized = false;
@@ -1611,6 +1614,7 @@ function showArticle(entry) {
     $("article-title").focus({ preventScroll: true });
     chrome.reset();
   }
+  readerAI.sync(entry);
 }
 
 function navigationEntries() {
@@ -1652,6 +1656,7 @@ function showTimeline() {
   videoPlayer?.dispose();
   videoPlayer = null;
   state.activeArticle = null;
+  readerAI.sync(null);
   state.readerOpen = false;
   state.exitPending = false;
   $("reader-layer").close();
@@ -2132,7 +2137,10 @@ window.addEventListener("pageshow", updateReadUndoCountdown);
 
 $("back-to-list").addEventListener("click", closeReader);
 $("close-reader").addEventListener("click", closeReader);
-$("reader-layer").addEventListener("cancel", (event) => { event.preventDefault(); if (!chrome.escape()) closeReader(); });
+$("reader-layer").addEventListener("cancel", (event) => {
+  if (readerAI.closeTopLayer()) { event.preventDefault(); return; }
+  event.preventDefault(); if (!chrome.escape()) closeReader();
+});
 $("reader-layer").addEventListener("keydown", (event) => {
   if (event.key !== "Tab" || desktop.matches) return;
   const targets = Array.from($("reader-layer").querySelectorAll("button, a[href], [tabindex='0']"))
@@ -2227,6 +2235,46 @@ $("original-link").addEventListener("click", (event) => {
   if ($("original-link").getAttribute("aria-disabled") === "true") event.preventDefault();
 });
 $("share-article").addEventListener("click", shareArticle);
+
+const readerAI = mountReaderAI({
+  trigger: $("reader-ai"),
+  menu: $("reader-ai-menu"),
+  summaryAction: $("reader-ai-summary"),
+  translationAction: $("reader-ai-translation-action"),
+  panel: $("reader-ai-panel"),
+  panelClose: $("reader-ai-panel-close"),
+  summaryStatus: $("reader-ai-summary-status"),
+  summaryWaiting: $("reader-ai-summary-waiting"),
+  summaryCopy: $("reader-ai-summary-copy"),
+  summaryError: $("reader-ai-summary-error"),
+  summaryRetry: $("reader-ai-summary-retry"),
+  copyButton: $("reader-ai-copy"),
+  translation: $("reader-ai-translation"),
+  translationHeading: $("reader-ai-translation-heading"),
+  translationClose: $("reader-ai-translation-close"),
+  translationState: $("reader-ai-translation-state"),
+  translationError: $("reader-ai-translation-error"),
+  translationRetry: $("reader-ai-translation-retry"),
+  translationPanes: $("reader-ai-translation").querySelector(".reader-ai-translation-panes"),
+  sourceContent: $("reader-ai-source-content"),
+  resultContent: $("reader-ai-result-content"),
+  focusButtons: $("reader-ai-translation").querySelectorAll("button[data-translation-focus]"),
+  loginGuide: $("reader-ai-login-guide"),
+  loginMessage: $("reader-ai-login-message"),
+  loginStart: $("reader-ai-login-start"),
+  loginContinue: $("reader-ai-login-continue"),
+  originalScroller: $("article-view"),
+  getIdentity: () => IdentityAdapter.current(),
+  getEntry: () => state.activeArticle,
+  getTitle: () => $("article-title").textContent,
+  makeOriginalContent: () => $("article-content").cloneNode(true),
+  renderTranslatedHTML(markup, container, baseURL) {
+    const scrollTop = container.scrollTop;
+    container.replaceChildren(safeArticleFragment(markup, baseURL));
+    container.scrollTop = scrollTop;
+  },
+  openLogin,
+});
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && desktop.matches && state.readerOpen
       && !state.filtersOpen && !$("image-lightbox").open && !$("audio-panel").open && !event.defaultPrevented) {
@@ -2293,6 +2341,7 @@ configureAccount({
       focus: document.activeElement?.id || null };
   },
   suspend() {
+    readerAI.suspend();
     const bookmark = { readerOpen: $("reader-layer").open, top: $("article-view").scrollTop };
     if (bookmark.readerOpen) $("reader-layer").close();
     $("shell-root").inert = true; return bookmark;
