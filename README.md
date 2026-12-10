@@ -30,9 +30,18 @@ install -m 0600 .env.example .env
 `503 ai_provider_unavailable`。AI 请求必须使用普通阅读账户登录，写请求还需同源 Origin
 和匹配的 `X-Reader-Subject`；未登录返回 401。配额策略接缝当前默认放行。
 AI 生成接口会在加载正文或解析在线模型前核验文章已发布且对当前订阅可见；同一账户体系下共享预处理与实时 artifact，先选择请求语言匹配的首个预处理产物，随后匹配实时产物。缓存命中以 `meta`、完整 `delta` 和 `done` SSE 事件即时返回，不触发模型或新增 usage。
-缓存未命中时服务会捕获固定模型与文章快照，实时生成和 singleflight 由后续单元接入。
+缓存未命中时服务捕获固定模型与文章快照，以 `feed_id + guid + kind + 规范化语言` 在单进程内
+共享一个实时 producer。总结通过 LiteLLM Chat/Responses 流逐段返回（输入沿用 6000 字符预算）；
+全文翻译复用 HTML 分块，逐块验证结构、属性和代码后返回，标题与原始正文不变。
+迟到的订阅者从头接收已有片段。单个连接断开不影响其他订阅者；最后一个断开才取消上游，
+未完成调用记 `aborted`。费用始终归启动该次生成的登录用户，等待者和缓存命中不另计费。
+每次调用仍固定自身的价格快照；成功产物与本次全部调用流水同事务提交后才发送 `done`。
+生成失败或中断保留已发生调用的流水，不保存部分 artifact。翻译中已完成的分块记 `completed`，
+被取消的当前分块记 `aborted`。上游缺最终 usage 时明确标记估算，缺终止事件时不接受为成功。
+流使用 `meta/delta/done/error` 单行 JSON 事件，每 15 秒发注释心跳，整体生成期限为 175 秒；
+错误不包含供应商正文。部署必须保持单 uvicorn worker，并在反代关闭 SSE 缓冲与压缩。
 
-AIClients 在每次 LiteLLM 模型调用结束时写一条 `ai_usage`，覆盖筛选、总结、翻译的每个
+AIClients 为每次 LiteLLM 模型调用记录一条 `ai_usage`，覆盖筛选、总结、翻译的每个
 分块、提示词优化与 TTS 的每次尝试。供应商计数标记 `provider`，缺失的输入/输出按字符估算，
 标记 `estimated` 或 `partial_estimated`；普通输入已扣除包含在上游总数中的缓存读写 token，
 缓存明细缺失用 `cache_detail_known=0` 表示。缺少音频输出 token 时不把音频字节当 token，

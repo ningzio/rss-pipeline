@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import threading
 from contextlib import closing
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -495,3 +496,97 @@ def test_registry_cleans_a_producer_cancelled_before_its_first_instruction():
         assert called and len(events) == 1 and not registry.flights
         await registry.close()
     asyncio.run(run())
+
+
+def test_realtime_batch_keeps_starting_price_snapshot_when_price_changes_mid_stream(client, sdk):
+    from test_ai_pricing import activate
+    from test_ai_pricing import payload as price_payload
+
+    from rss_pipeline.ai_runtime.pricing import PriceStore
+
+    headers = configure(client)
+    prices = PriceStore(database(client))
+    first_version = activate(prices)
+    assert save_defaults(client, {"summary": reference()}, lambda draft: draft["ai"][
+        "providers"][0]["models"][0].update(source_model_id="openai/model")).json()["applied"]
+
+    async def run():
+        release = asyncio.Event()
+        sdk.acompletion.side_effect = lambda **kwargs: chat_stream(release)
+        first = Connection(client, headers).start()
+        await first.wait_event("delta")
+        second_version = activate(prices, price_payload(0.2), etag='"v2"')
+        release.set()
+        await first.finish()
+        sdk.acompletion.side_effect = lambda **kwargs: chat_stream()
+        await Connection(client, headers, payload(language="en")).start().finish()
+        return second_version
+
+    second_version = client.portal.call(run)
+    records = {record["price_version_id"]: record for record in rows(database(client))}
+    assert records[first_version]["cost_usd"] == "0.0000047"
+    assert records[second_version]["cost_usd"] == "0.0000067"
+    assert len(records) == sdk.acompletion.await_count == 2
+
+
+def test_rapid_retry_waits_for_the_cancelled_flights_durable_finalizer(client, sdk, monkeypatch):
+    from rss_pipeline.ai_runtime.generation import GenerationUsage
+
+    headers = configure(client)
+    entered, release = threading.Event(), threading.Event()
+    original_write = GenerationUsage._write
+
+    def delayed(store, save):
+        if any(record["status"] == "aborted" for record in store.records):
+            entered.set()
+            assert release.wait(5)
+        return original_write(store, save)
+
+    monkeypatch.setattr(GenerationUsage, "_write", delayed)
+
+    async def run():
+        async def hang():
+            yield chat_delta("部分结果")
+            await asyncio.Event().wait()
+
+        async def complete(**kwargs):
+            if sdk.acompletion.await_count == 1:
+                return hang()
+            # A replacement producer cannot start before the old audit commit.
+            record, = rows(database(client))
+            assert record["status"] == "aborted"
+            return chat_stream()
+
+        sdk.acompletion.side_effect = complete
+        first = Connection(client, headers).start()
+        await first.wait_event("delta")
+        leaving = asyncio.create_task(first.disconnect())
+        try:
+            assert await asyncio.to_thread(entered.wait, 3)
+            second = Connection(client, headers).start()
+            with pytest.raises(TimeoutError):
+                await asyncio.wait_for(second.wait_event("meta"), 0.05)
+            assert sdk.acompletion.await_count == 1
+        finally:
+            release.set()
+        await leaving
+        assert (await second.finish())[-1][0] == "done"
+    client.portal.call(run)
+    assert sdk.acompletion.await_count == len(rows(database(client))) == 2
+
+
+def test_busy_result_commit_retries_without_repeating_provider_or_usage(client, sdk):
+    headers = configure(client)
+    sdk.acompletion.side_effect = lambda **kwargs: chat_stream()
+
+    async def run():
+        with closing(database(client).connect()) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            connection = Connection(client, headers).start()
+            await connection.wait_event("delta")
+            await asyncio.sleep(0.25)  # Outlast the first bounded SQLite busy wait.
+            assert not rows(database(client)) and not snapshot(client)["entry_ai_artifacts"]
+            writer.rollback()
+            assert (await connection.finish())[-1][0] == "done"
+    client.portal.call(run)
+    assert sdk.acompletion.await_count == len(rows(database(client))) == 1
