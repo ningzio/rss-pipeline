@@ -46,7 +46,7 @@ async def fetch_models(http: httpx.AsyncClient, provider: AIProvider, key: str) 
                 if not name and protocol != "gemini":
                     name = entry.get("name")
                 model = AIModel(id=identifier, name=name or identifier)
-                models[model.id] = model.model_dump()
+                models[model.id] = model.model_dump(exclude_none=True)
             if protocol == "gemini" and payload.get("nextPageToken"):
                 params = {"pageToken": payload["nextPageToken"]}
             elif protocol == "anthropic" and payload.get("has_more"):

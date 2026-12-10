@@ -16,6 +16,8 @@ from dataclasses import asdict, dataclass, field
 from typing import Literal
 from uuid import uuid4
 
+from .pricing import PriceSnapshot, PriceStore
+
 
 def _value(value, key, default=None):
     fields = getattr(value, "model_fields_set", None)
@@ -171,6 +173,9 @@ class UsageStore:
     def __init__(self, database):
         self.database = database
 
+    def price_snapshot(self, config) -> PriceSnapshot:
+        return PriceStore(self.database).snapshot(config)
+
     def write(self, record: dict) -> None:
         # Bounded retries run in a worker thread; never hold a transaction over
         # provider I/O and never silently turn a failed ledger commit into success.
@@ -258,6 +263,7 @@ class ModelCall:
         self.input_estimate = sum(estimate_tokens(text) for text in inputs)
         self.output_characters = self.output_cjk = 0
         self.counters: dict = {}
+        self.price = PriceSnapshot()
 
     def capture(self, response) -> None:
         usage = next((value for key in ("usage", "usageMetadata", "usage_metadata")
@@ -274,6 +280,8 @@ class ModelCall:
         self.output_cjk += cjk
 
     async def __aenter__(self):
+        if self.scope is not None:
+            self.price = await asyncio.to_thread(self.scope.store.price_snapshot, self.config)
         return self
 
     async def __aexit__(self, exc_type, exc, traceback):
@@ -305,4 +313,4 @@ class ModelCall:
             "started_at": self.started_at, "created_at": int(time.time()),
             "error_code": "provider_timeout" if timed_out else error_code(exc) if exc else None,
         }
-        await scope.store.persist(record)
+        await scope.store.persist(self.price.apply(record))

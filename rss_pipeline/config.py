@@ -137,6 +137,15 @@ class SourceConfig(StrictModel):
 class AIModel(StrictModel):
     id: str = Field(min_length=1)
     name: str | None = None
+    # Exact Models.dev provider/model identity, independent of this relay's ID/name.
+    source_model_id: str | None = Field(default=None, max_length=512)
+
+    @field_validator("source_model_id")
+    @classmethod
+    def valid_price_alias(cls, value: str | None) -> str | None:
+        if value is not None and not re.fullmatch(r"[a-z0-9][a-z0-9_-]*/[^\s\x00-\x1f]+", value):
+            raise ValueError("source_model_id must be a Models.dev provider/model ID")
+        return value
 
     @field_validator("id")
     @classmethod
