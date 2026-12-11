@@ -28,7 +28,8 @@ install -m 0600 .env.example .env
 这些是全局配置，不建用户默认模型表或选择 UI；客户端请求不能携带 provider/model。
 未配置某类模型时返回 `503 ai_model_unconfigured`，密钥缺失则返回
 `503 ai_provider_unavailable`。AI 请求必须使用普通阅读账户登录，写请求还需同源 Origin
-和匹配的 `X-Reader-Subject`；未登录返回 401。配额策略接缝当前默认放行。
+和匹配的 `X-Reader-Subject`；未登录返回 401。普通账户的配额策略接缝默认放行；
+专用 AI 验收账户受独立的持久调用配额限制，见[受控测试登录](docs/reader-test-access.md)。
 AI 生成接口会在加载正文或解析在线模型前核验文章已发布且对当前订阅可见；同一账户体系下共享预处理与实时 artifact，先选择请求语言匹配的首个预处理产物，随后匹配实时产物。缓存命中以 `meta`、完整 `delta` 和 `done` SSE 事件即时返回，不触发模型或新增 usage。
 缓存未命中时服务捕获固定模型与文章快照，以 `feed_id + guid + kind + 规范化语言` 在单进程内
 共享一个实时 producer。总结通过 LiteLLM Chat/Responses 流逐段返回（输入沿用 6000 字符预算）；

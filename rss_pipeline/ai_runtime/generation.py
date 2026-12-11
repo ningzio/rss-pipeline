@@ -5,6 +5,7 @@ import sqlite3
 import time
 from contextlib import closing
 
+from ..test_access import TestAccessError
 from .artifacts import find_preferred, save_realtime_artifact
 from .usage import UsageStore, error_code, insert_usage, usage_scope
 
@@ -71,7 +72,7 @@ def done_data(artifact, estimated):
             "usage": {"estimated": estimated}}
 
 
-async def produce(prepared, store, flight):
+async def produce(prepared, store, flight, *, call_guard=None):
     # Imports stay local: AIClients imports the streaming/metering primitives,
     # while the existing action helpers themselves depend on AIClients.
     from ..actions import ActionContext
@@ -96,6 +97,7 @@ async def produce(prepared, store, flight):
         with usage_scope(
             pending, actor_kind="user", user_id=context.user_id, feed_id=context.feed_id,
             guid=context.guid, kind=context.kind, request_id=flight.request_id, deadline=deadline,
+            call_guard=call_guard,
         ):
             async with asyncio.timeout_at(deadline):
                 if context.kind == "summary":
@@ -130,6 +132,8 @@ async def produce(prepared, store, flight):
         )))
     except asyncio.CancelledError:
         raise
+    except TestAccessError as exc:
+        failure = {"code": exc.code, "retryable": False}
     except Exception as exc:
         # The finalizer below persists every real call even when artifact
         # validation/storage failed. Never relay upstream exception messages.

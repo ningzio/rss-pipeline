@@ -1,5 +1,6 @@
 """Authenticated request boundary and cached SSE replies for reader AI."""
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from typing import Self
@@ -11,6 +12,7 @@ from pydantic import Field, ValidationError, model_validator
 
 from ..auth import NO_STORE, fail, require_reader_subject
 from ..config import Identifier, StrictModel
+from ..test_access import TEST_USER_ID
 from .artifacts import CachedArtifact
 from .generation import produce
 from .models import ReaderAIKind
@@ -86,7 +88,10 @@ async def authorize_generation(
 
 
 @router.post("/generate")
-async def generate(request: Request, context: AIRequestContext = Depends(authorize_generation)):
+async def generate(
+    request: Request, context: AIRequestContext = Depends(authorize_generation),
+    user: dict = Depends(require_ai_subject),
+):
     prepared = await prepare_generation(request, context)
     if isinstance(prepared, CachedArtifact):
         # A finite cache reply needs no producer/flight. Serialize before sending
@@ -108,9 +113,14 @@ async def generate(request: Request, context: AIRequestContext = Depends(authori
     context = prepared.context
     registry = request.app.state.ai_flights
     key = (context.feed_id, context.guid, context.kind, context.language)
+    guard = None
+    if context.user_id == TEST_USER_ID:
+        access = request.app.state.reader_test_access
+        await asyncio.to_thread(access.check_generation, user)
+        guard = access.call_guard(user)
 
     async def producer(flight):
-        await produce(prepared, request.app.state.ai_usage_store, flight)
+        await produce(prepared, request.app.state.ai_usage_store, flight, call_guard=guard)
 
     return StreamingResponse(
         registry.stream(key, producer), media_type="text/event-stream",

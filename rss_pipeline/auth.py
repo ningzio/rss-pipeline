@@ -177,6 +177,14 @@ def principal(request: Request, *, optional=False):
             if optional and exc.code == "session_expired":
                 return None
             account_error(exc)
+        if result["auth_provider"] == "test_access" or result["user_id"] == (
+            "usr_reader_ai_acceptance"
+        ):
+            access = getattr(request.app.state, "reader_test_access", None)
+            if access is None or not access.valid_session(result):
+                if optional:
+                    return None
+                fail("authentication_required")
         return {**result, "kind": "user"}
     token = os.getenv("RSS_PIPELINE_ADMIN_TOKEN")
     if token:
@@ -202,6 +210,8 @@ def principal(request: Request, *, optional=False):
 def session_expiry(request: Request) -> int | None:
     user = principal(request)
     if user["kind"] == "user" and user["role"] != "admin":
+        if user["auth_provider"] == "test_access":
+            request.app.state.reader_test_access.audit("admin_denied")
         fail("admin_required", 403, "此账号没有管理权限，可继续公开阅读")
     if request.method not in SAFE_METHODS and not user.get("bearer"):
         require_same_origin(request)
@@ -366,11 +376,11 @@ def clear_login(response):
     return response
 
 
-def issue_login(response, value):
+def issue_login(response, value, *, max_age=SESSION_SECONDS):
     response.set_cookie(
         COOKIE_NAME,
         value,
-        max_age=SESSION_SECONDS,
+        max_age=max_age,
         path="/",
         secure=True,
         httponly=True,
@@ -386,6 +396,8 @@ async def logout(request: Request) -> JSONResponse:
     require_same_origin(request)
     if user["kind"] == "user":
         _user_store(request).revoke(user["user_id"], user["id"])
+        if user["auth_provider"] == "test_access":
+            request.app.state.reader_test_access.audit("logout")
     return clear_login(JSONResponse({"authenticated": False}, headers=NO_STORE))
 
 
@@ -394,6 +406,8 @@ async def logout_all(request: Request):
     user = require_user(request)
     require_recent(user)
     _user_store(request).revoke(user["user_id"])
+    if user["auth_provider"] == "test_access":
+        request.app.state.reader_test_access.audit("logout_all")
     return clear_login(JSONResponse({"authenticated": False}, headers=NO_STORE))
 
 
@@ -557,6 +571,8 @@ async def oauth_start(provider: str, request: Request):
     context = {}
     if intent in {"link", "reauth"}:
         user = require_user(request)
+        if user["auth_provider"] == "test_access":
+            fail("test_identity_restricted", 403, "测试账户不能绑定或验证正式身份")
         if intent == "link":
             require_recent(user)
         context = dict(expected_user=user["user_id"], expected_session=user["token_hash"])

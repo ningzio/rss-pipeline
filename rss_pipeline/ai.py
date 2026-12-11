@@ -173,6 +173,7 @@ class AIClients:
             config, "prompt_assist" if operation == "prompt" else operation,
             (article, instructions), self.usage_store,
         ) as call:
+            arguments.update(call.arguments)
             if on_delta is not None:
                 return await stream_text(
                     litellm, config.provider.effective_protocol, arguments, article,
