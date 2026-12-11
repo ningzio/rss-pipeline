@@ -81,6 +81,7 @@ export function mountReaderAI(options) {
   const mobile = matchMedia("(max-width:767px)");
   const sourcePane = sourceContent.closest(".reader-ai-translation-pane");
   const resultPane = resultContent.closest(".reader-ai-translation-pane");
+  const copyLabel = copyButton.querySelector(".reader-ai-copy-label");
 
   const setMenu = open => {
     menu.hidden = !open;
@@ -403,8 +404,8 @@ export function mountReaderAI(options) {
     if (!summaryResult) return;
     try {
       await navigator.clipboard.writeText(summaryResult);
-      copyButton.textContent = "已复制";
-      setTimeout(() => { if (copyButton.isConnected) copyButton.textContent = "复制要点"; }, 1800);
+      copyLabel.textContent = "已复制";
+      setTimeout(() => { if (copyButton.isConnected) copyLabel.textContent = "复制要点"; }, 1800);
     } catch { summaryStatus.textContent = "无法访问剪贴板，请手动选择总结文本复制。"; }
   });
   window.addEventListener("pagehide", suspend);
