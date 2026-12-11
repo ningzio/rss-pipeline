@@ -444,7 +444,12 @@ export function mountReaderAI(options) {
       });
     } else if (restoreFocus) restoreReaderFocus();
   });
-  loginGuide.addEventListener("click", event => { if (event.target === loginGuide) closeLoginGuide(); });
+  loginGuide.addEventListener("click", event => {
+    if (event.target !== loginGuide) return;
+    const bounds = loginGuide.getBoundingClientRect();
+    if (event.clientX < bounds.left || event.clientX >= bounds.right
+        || event.clientY < bounds.top || event.clientY >= bounds.bottom) closeLoginGuide();
+  });
   loginGuide.addEventListener("cancel", () => { restoreFocus = trigger; });
   copyButton.addEventListener("click", async () => {
     if (!summaryResult) return;
