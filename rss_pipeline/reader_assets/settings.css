@@ -73,6 +73,8 @@ body.settings-active {overflow:hidden}
 #settings-root .settings-detail {margin:0;padding:0;min-width:0;border:0}
 #settings-root .settings-detail:empty {display:none}
 #settings-root .overview {display:flex;align-items:center;justify-content:space-between;gap:18px;padding-bottom:15px}
+#settings-root .overview > :first-child {min-width:0;overflow-wrap:anywhere}
+#settings-root .overview > .button {flex-shrink:0}
 #settings-root .overview h2 {font-size:27px}#settings-root .overview-note {color:var(--muted);margin-top:4px;display:block}
 #settings-root .settings-detail-tools {display:flex;justify-content:flex-end;padding-bottom:20px}
 #settings-root .section {margin-bottom:25px;min-width:0;background:transparent;border:0;border-radius:0}
@@ -95,7 +97,8 @@ body.settings-active {overflow:hidden}
 #settings-root .settings-action-name {display:grid;gap:6px;min-width:0;font-size:13px}
 #settings-root .settings-inline-warning {display:flex;flex-wrap:wrap;gap:12px;align-items:center;background:var(--side);border:1px solid var(--line);padding:12px;margin-top:18px;color:var(--warning);font-size:12px}
 #settings-root .settings-advanced-link {margin-top:18px}
-#settings-root .settings-crumb {display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:18px;color:var(--muted);font-size:12px}
+#settings-root .settings-crumb {display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:18px;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+#settings-root .settings-crumb > span {min-width:0}
 #settings-root .settings-crumb a {min-height:44px;display:flex;align-items:center}
 #settings-root .settings-savebar {position:fixed;z-index:21;bottom:0;left:264px;right:0;min-height:76px;display:flex;align-items:center;justify-content:space-between;gap:15px;padding:14px 36px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--paper)}
 #settings-root .settings-save-tools {display:flex;align-items:center;gap:8px}
@@ -182,7 +185,7 @@ body.settings-active dialog.provider-dialog .model-option>span {display:grid;gap
 body.settings-active dialog.provider-dialog .prompt-tools {display:flex;gap:4px;justify-content:flex-end}
 body.settings-active dialog.provider-dialog .prompt-field-head {display:flex;justify-content:space-between;align-items:center;gap:10px}
 body.settings-active dialog.provider-dialog .settings-dialog-form {display:flex;flex-direction:column;min-height:0}
-body.settings-active dialog.provider-dialog .settings-dialog-body {display:grid;gap:20px;padding:0 0 22px;overflow:auto;overscroll-behavior:contain}
+body.settings-active dialog.provider-dialog .settings-dialog-body {display:grid;align-content:start;gap:20px;padding:0 0 22px;overflow:auto;overscroll-behavior:contain}
 body.settings-active dialog.provider-dialog .settings-dialog-footer {display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:10px;padding-top:18px;border-top:1px solid var(--line);background:var(--paper)}
 body.settings-active dialog.provider-dialog .settings-dialog-footer>.field-hint {width:100%;margin-bottom:5px}
 body.settings-active dialog:is(.settings-source-dialog,.settings-action-dialog,.settings-subscription-dialog) {padding:0;overflow:hidden}
@@ -303,7 +306,7 @@ body.settings-active dialog.provider-dialog .settings-inline-optimizer .settings
 #settings-root .settings-structure {display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:18px;margin-bottom:24px;background:var(--side)}
 #settings-root .settings-structure>.button {flex-direction:column;gap:7px;min-height:58px;font-size:11px;white-space:normal;max-width:150px;text-align:center}
 #settings-root .settings-structure>svg {width:14px;height:14px;color:var(--muted)}
-#settings-root .settings-basic-views {border:0;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;min-width:0}
+#settings-root .settings-basic-views {border:0;margin:0;padding:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;min-width:0}
 #settings-root .settings-basic-views legend {font-size:12px;margin-bottom:12px}
 #settings-root .settings-view-tile {position:relative;min-height:84px;border:1px solid var(--edge);border-radius:3px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;font-size:12px;cursor:pointer;background:var(--paper)}
 #settings-root .settings-view-tile input {position:absolute;opacity:0;width:100%;height:100%;inset:0;margin:0;cursor:pointer}
@@ -378,7 +381,7 @@ body.settings-active dialog.provider-dialog .settings-inline-optimizer .settings
 #settings-root .settings-editor-shell.is-detail {grid-template-columns:140px minmax(0,1fr);gap:24px}
 #settings-root .settings-editor-shell.is-detail .settings-entity-panel {top:104px}
 #settings-root .settings-savebar {left:0;min-height:76px;gap:16px;padding:14px max(24px,calc((100% - 1040px)/2)) calc(14px + env(safe-area-inset-bottom));border-color:var(--line)}
-#settings-root .settings-fold > .section-head {top:80px}
+#settings-root .settings-fold > .section-head {top:calc(var(--shell-top) + env(safe-area-inset-top,0px))}
 #settings-root .settings-structure {border-color:var(--line)}
 #settings-root .button, body.settings-active dialog.provider-dialog .button {border-radius:6px;border-color:var(--line)}
 #settings-root .button-primary, body.settings-active dialog.provider-dialog .button-primary {background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
@@ -436,7 +439,7 @@ body.settings-active dialog.provider-dialog {border-radius:8px}
   #settings-root .settings-entity .button-list {padding-inline:0}
   #settings-root .entity-caption {font-size:11px}
   #settings-root .entity-open {font-size:12px;padding:10px}
-  #settings-root .settings-fold > .section-head {top:68px}
+  #settings-root .settings-fold > .section-head {top:calc(var(--shell-top) + env(safe-area-inset-top,0px))}
   body.settings-active dialog.provider-dialog {border-radius:0}
 }
 
@@ -468,6 +471,7 @@ body.settings-active dialog.provider-dialog {border-radius:8px}
 #settings-root .settings-auth-form h2 {font:600 24px/1.5 var(--sans)}
 #settings-root .settings-auth-emblem {display:none}
 #settings-root .settings-account-summary {border:0;padding:0;margin-bottom:24px}
+#settings-root .settings-account-panel .ac-section:has(+ .ac-section) > .ac-row:last-child {border-bottom:0}
 #settings-root .settings-public-directory {padding:0;margin:0;min-width:0}
 #settings-root .settings-page-intro h2 {font-size:24px}
 @media(max-width:959px) {

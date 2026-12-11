@@ -84,6 +84,26 @@ export class SettingsEditor extends VisualEditor {
     if (this.pendingAction !== undefined) { const index = this.pendingAction; delete this.pendingAction; queueMicrotask(() => this.actionDialog(workflow, index)); }
   }
 
+  removeProvider(index) {
+    const provider = this.draft.ai.providers[index];
+    if (!provider || this.references(provider.id).length) return;
+    const dialog = modal("删除提供商");
+    dialog.append(
+      element("p", "", `从未保存的设置草稿中移除「${provider.name || provider.id}」？`),
+      element("p", "", "确认后仍需保存密钥配置才会生效。"),
+    );
+    const actions = element("div", "dialog-actions");
+    const cancel = button("取消", () => dialog.close());
+    actions.append(cancel, button("确认删除提供商", () => {
+      dialog.close();
+      super.removeProvider(index);
+      this.options.onRoute("keys");
+    }, { style: "danger" }));
+    dialog.append(actions);
+    dialog.showModal();
+    cancel.focus();
+  }
+
   fold(title, body, workflow, action) {
     const panel = section(title, body, action);
     panel.classList.add("settings-fold"); panel.dataset.section = title;

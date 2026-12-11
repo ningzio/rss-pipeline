@@ -1,0 +1,214 @@
+"""Settings review regressions on an isolated settings/account HTTPS fixture.
+
+Use a fresh tests/account_fixture.py state and --base/--artifacts. Optional
+--baseline-assets serves the three original settings assets for before evidence;
+the same real interactions run, but findings are recorded rather than asserted.
+All writes use synthetic fixture configuration, never a deployed instance.
+"""
+
+import argparse
+import json
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+
+def geometry(locator):
+    return locator.evaluate("""e => {
+      const r=e.getBoundingClientRect(), s=getComputedStyle(e);
+      return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:r.width,height:r.height,
+        scrollWidth:e.scrollWidth,clientWidth:e.clientWidth,top:s.top,
+        border:s.borderBottomWidth,radius:s.borderRadius,shadow:s.boxShadow,
+        gap:s.gap,padding:s.padding,alignContent:s.alignContent};
+    }""")
+
+
+def run(base, output, baseline_assets=None):
+    output.mkdir(parents=True, exist_ok=True)
+    result = {"checks": [], "js_errors": [], "console_errors": []}
+    with sync_playwright() as driver:
+        browser = driver.chromium.launch()
+        result["browser"] = browser.version
+        for width in (1440, 390):
+            for theme in ("light", "dark"):
+                context = browser.new_context(
+                    ignore_https_errors=True, service_workers="block",
+                    viewport={"width": width, "height": 1000 if width == 1440 else 844},
+                    color_scheme=theme,
+                )
+                if baseline_assets:
+                    def serve_asset(name):
+                        def serve(route):
+                            route.fulfill(path=baseline_assets / name, content_type=(
+                                "text/css" if name.endswith("css") else "text/javascript"))
+                        return serve
+
+                    for name in ("settings.css", "settings.js", "settings-editor.js"):
+                        context.route(
+                            "**/reader/assets/" + name + "?*",
+                            serve_asset(name),
+                        )
+                page = context.new_page()
+                page.on("pageerror", lambda error: result["js_errors"].append(str(error)))
+                page.on("console", lambda msg: result["console_errors"].append(msg.text)
+                        if msg.type == "error" else None)
+                prefix = f"{width}-{theme}"
+                checks = {"width": width, "theme": theme}
+
+                def shot(name):
+                    page.screenshot(path=str(output / f"{prefix}-{name}.png"))
+
+                def verify(name, passed, data=None):
+                    checks[name] = {"passed": bool(passed), "data": data}
+                    if not baseline_assets:
+                        assert passed, (prefix, name, data)
+
+                page.goto(base + "/reader/settings?tab=subscriptions&emergency=1")
+                page.locator("#settings-token").fill("settings-fixture-only")
+                page.get_by_role("button", name="解锁设置", exact=True).click()
+                expect(page.get_by_role("button", name="添加订阅", exact=True)).to_be_visible()
+                menus = page.locator(".settings-more")
+                first = menus.first
+                first.locator("summary").click()
+                first.get_by_role("button", name="复制地址", exact=True).focus()
+                page.keyboard.press("Escape")
+                shot("menu-escape")
+                verify("escape_closes_and_restores_focus", not first.evaluate("e=>e.open")
+                       and first.locator("summary").evaluate("e=>e===document.activeElement"))
+                # Reset an old menu through its own summary if baseline Esc failed.
+                if first.evaluate("e=>e.open"):
+                    first.locator("summary").click()
+                first.locator("summary").click()
+                page.get_by_role("heading", name="设置", exact=True).click()
+                shot("menu-outside")
+                verify("outside_closes", not first.evaluate("e=>e.open"))
+                if first.evaluate("e=>e.open"):
+                    first.locator("summary").click()
+                # Opening a later menu then an earlier one avoids baseline overlap
+                # blocking the second summary and proves exactly one remains open.
+                menus.nth(1).locator("summary").click()
+                first.locator("summary").click()
+                shot("menu-exclusive")
+                verify("one_menu_open", page.locator(".settings-more[open]").count() == 1)
+                page.goto(base + "/reader/settings?tab=subscriptions")
+                page.get_by_role("button", name="添加订阅", exact=True).click()
+                dialog = page.locator("dialog.settings-subscription-dialog")
+                read = dialog.get_by_role("button", name="读取标题", exact=True)
+                box = geometry(read)
+                shot("subscription-form")
+                verify("form_controls_keep_intrinsic_height", box["height"] <= 48, box)
+                page.keyboard.press("Escape")
+
+                page.goto(base + "/reader/settings?tab=workflows&workflow=articles-zh")
+                title = page.get_by_label("显示名称", exact=True)
+                expect(title).to_be_visible()
+                views = page.locator(".settings-view-tile")
+                views.last.scroll_into_view_if_needed()
+                positions = [geometry(tile) for tile in views.all()]
+                shot("six-views")
+                page.locator(".settings-basic-views").screenshot(
+                    path=str(output / f"{prefix}-six-views-detail.png"))
+                verify("six_views_even_grid", len(positions) == 6
+                       and (width < 768 or len({r["y"] for r in positions}) == 1), positions)
+                page.mouse.move(width - 30, 420)
+                panel = page.locator(".settings-fold").first
+                delta = panel.bounding_box()["y"] - page.locator(".settings-topbar").bounding_box()["height"] + 120
+                page.mouse.wheel(0, delta)
+                page.wait_for_timeout(180)
+                header = geometry(page.locator(".settings-fold > .section-head").first)
+                topbar = geometry(page.locator(".settings-topbar"))
+                shot("sticky-header")
+                verify("sticky_header_flush", abs(header["y"] - topbar["bottom"]) < 0.1,
+                       {"header": header, "topbar": topbar})
+                original = title.input_value()
+                title.fill("UnbrokenTitle" * 30)
+                box = geometry(page.locator("#settings-root"))
+                shot("long-workflow")
+                verify("long_workflow_no_overflow", box["scrollWidth"] <= box["clientWidth"] + 1, box)
+                title.fill(original)
+                # Reload a long name too: the breadcrumb must wrap along with the
+                # overview, including a provider whose name is not an identifier.
+                def long_names(route):
+                    response = route.fetch()
+                    data = response.json()
+                    for provider in data["ai"]["providers"]:
+                        if provider["id"] == "fixture-custom":
+                            provider["name"] = "UnbrokenProvider" * 25
+                    route.fulfill(response=response, json=data)
+
+                page.route("**/admin/api/config", long_names)
+                page.once("dialog", lambda prompt: prompt.accept())
+                page.goto(base + "/reader/settings?tab=ai&provider=fixture-custom")
+                expect(page.get_by_label("显示名称", exact=True)).to_have_value("UnbrokenProvider" * 25)
+                box = geometry(page.locator("#settings-root"))
+                shot("long-provider")
+                verify("long_provider_no_overflow", box["scrollWidth"] <= box["clientWidth"] + 1, box)
+                page.unroute("**/admin/api/config", long_names)
+
+                page.goto(base + "/reader/settings?tab=ai")
+                page.get_by_role("button", name="添加提供商", exact=True).click()
+                page.get_by_role("tab", name="自定义模型 API", exact=True).click()
+                page.get_by_role("textbox", name="Provider ID", exact=True).fill("review-save-provider")
+                page.get_by_role("textbox", name="显示名称", exact=True).fill("保存回归夹具")
+                page.get_by_role("textbox", name="API 地址", exact=True).fill("https://fixtures.example/v1")
+                page.get_by_role("dialog").get_by_role("button", name="添加提供商", exact=True).click()
+                if width >= 960:
+                    page.locator('.settings-nav-link[data-tab="ai"]').click()
+                else:
+                    page.locator("#settings-account").click()
+                    page.locator("dialog.ac-menu").get_by_role("link", name="AI 与密钥", exact=True).click()
+                save = page.get_by_role("button", name="保存密钥配置", exact=True)
+                shot("dirty-provider-list")
+                verify("dirty_ai_list_can_save", save.is_visible() and save.is_enabled())
+                if not baseline_assets:
+                    with page.expect_response(lambda r: r.url == base + "/admin/api/config"
+                                              and r.request.method == "PUT") as written:
+                        save.click()
+                    assert written.value.ok, written.value.text()
+                    expect(page.locator(".settings-notice")).to_contain_text("已保存并生效")
+                    persisted = page.request.get(base + "/admin/api/config").json()
+                    assert any(p["id"] == "review-save-provider" for p in persisted["ai"]["providers"])
+                page.get_by_role("button", name="编辑提供商 保存回归夹具", exact=True).click()
+                page.get_by_role("button", name="删除提供商", exact=True).click()
+                if not baseline_assets:
+                    deletion = page.locator("dialog[open]")
+                    expect(deletion).to_contain_text("确认后仍需保存密钥配置才会生效")
+                    shot("delete-provider-confirmation")
+                    deletion.get_by_role("button", name="取消", exact=True).click()
+                    expect(page.get_by_role("button", name="删除提供商", exact=True)).to_be_visible()
+                    page.get_by_role("button", name="删除提供商", exact=True).click()
+                    page.locator("dialog[open]").get_by_role(
+                        "button", name="确认删除提供商", exact=True,
+                    ).click()
+                verify("provider_delete_confirms", not baseline_assets)
+                shot("deleted-provider")
+                verify("provider_delete_returns_to_list", page.url.endswith("?tab=ai")
+                       and page.get_by_role("button", name="添加提供商", exact=True).is_visible())
+                verify("provider_delete_can_save", save.is_visible() and save.is_enabled())
+                if not baseline_assets:
+                    with page.expect_response(lambda r: r.url == base + "/admin/api/config"
+                                              and r.request.method == "PUT") as written:
+                        save.click()
+                    assert written.value.ok, written.value.text()
+                    expect(page.locator(".settings-notice")).to_contain_text("已保存并生效")
+                    page.reload()
+                    expect(page.get_by_role("button", name="编辑提供商 保存回归夹具", exact=True)).to_have_count(0)
+                    persisted = page.request.get(base + "/admin/api/config").json()
+                    assert all(p["id"] != "review-save-provider" for p in persisted["ai"]["providers"]), persisted["ai"]
+                    checks["provider_add_delete_persisted"] = True
+                result["checks"].append(checks)
+                context.close()
+        browser.close()
+    (output / "results.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))
+    assert not result["js_errors"], result
+    assert not result["console_errors"], result
+    print(json.dumps(result, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base", required=True)
+    parser.add_argument("--artifacts", type=Path, required=True)
+    parser.add_argument("--baseline-assets", type=Path)
+    args = parser.parse_args()
+    run(args.base.rstrip("/"), args.artifacts, args.baseline_assets)
