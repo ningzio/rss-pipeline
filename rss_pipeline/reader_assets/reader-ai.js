@@ -104,6 +104,7 @@ export function mountReaderAI(options) {
   }
   function closeTranslation(focus = true) {
     abortRequest();
+    document.body.classList.remove("reader-ai-translation-open");
     if (restoreFocus && translation.contains(restoreFocus)) restoreFocus = trigger;
     if (!translation.hidden) {
       translation.hidden = true;
@@ -167,6 +168,7 @@ export function mountReaderAI(options) {
     translationHeading.textContent = getTitle();
     if (translation.hidden) previousScrollerTop = originalScroller.scrollTop;
     translation.hidden = false;
+    document.body.classList.add("reader-ai-translation-open");
     originalScroller.hidden = true;
     const original = makeOriginalContent();
     original.removeAttribute("id");

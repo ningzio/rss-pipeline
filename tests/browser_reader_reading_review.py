@@ -29,9 +29,12 @@ def fixture(page, base):
         '<figcaption>原始图注。</figcaption></figure>'
         + '<p>长文正文用于检查回顶、自动收放和阅读位置。</p>' * 65
     )
+    links = ('<p><a href="https://fixtures.example.org/prose-link">'
+             + '正文中的链接需要能够正常点击。' * 550 + '</a></p>')
     items = []
     for key, title, body in [('short', '短文章：工具应保持可见', short),
-                             ('rich', '长文章：代码、表格与图片', rich)]:
+                             ('rich', '长文章：代码、表格与图片', rich),
+                             ('links', '正文链接：隐藏占位不拦截', links)]:
         guid = 'urn:rss-pipeline:' + hashlib.sha256(key.encode()).hexdigest()
         items.append(f'<item><guid>{guid}</guid><title>{title}</title>'
                      f'<link>https://fixtures.example.org/{key}</link>'
@@ -47,7 +50,7 @@ def fixture(page, base):
     page.route('**/fixtures/review.xml', lambda route: route.fulfill(
         body=rss, content_type='application/rss+xml'))
     page.goto(base + '/reader')
-    expect(page.locator('.entry')).to_have_count(2)
+    expect(page.locator('.entry')).to_have_count(3)
     expect(page.locator('#refresh')).to_be_enabled()
 
 
@@ -159,11 +162,41 @@ def check(page, context, base, out, label):
     assert bounds['x'] >= 0 and bounds['y'] >= 60
     assert bounds['y'] + bounds['height'] <= 640 - (34 if page.viewport_size['width'] < 768 else 0)
     page.screenshot(path=str(out / f'{label}-safe-area.png'))
+    hits = []
+    # The reserved top slot and 8px gaps must pass pointer input to prose links.
+    if page.viewport_size['width'] < 768:
+        page.locator('#back-to-list').click()
+        page.locator('.entry', has_text='正文链接：').click()
+        page.locator('[data-reader-pin]').click()
+        expect(top).to_be_hidden()
+        hits = page.evaluate("""() => {
+          const link=document.querySelector('#article-content a');
+          const rect=id=>document.getElementById(id).getBoundingClientRect();
+          const top=rect('back-to-top'), ai=rect('reader-ai'), original=rect('original-link');
+          const gap={left:ai.left,right:ai.right,top:ai.bottom,bottom:original.top};
+          return [top,gap].map(area=>{
+            for(const line of link.getClientRects()) {
+              const x=Math.max(line.left,area.left)+2, y=Math.max(line.top,area.top)+2;
+              if(x<Math.min(line.right,area.right)&&y<Math.min(line.bottom,area.bottom))
+                return {x,y,target:document.elementFromPoint(x,y)===link};
+            }
+            return null;
+          });
+        }""")
+        assert all(hit and hit['target'] for hit in hits), hits
+        for hit in hits:
+            with page.expect_popup() as popup:
+                page.mouse.click(hit['x'], hit['y'])
+            popup.value.wait_for_load_state()
+            assert popup.value.url == 'https://fixtures.example.org/prose-link'
+            popup.value.close()
+        page.screenshot(path=str(out / f'{label}-prose-link-through-tools.png'))
     return {'short': short, 'short_scroll_range': maximum, 'short_geometry_unchanged': True,
             'rich_content_geometry': geometry, 'top_slot_stable': True,
             'smooth_scroll_samples': len(positions), 'real_clipboard': True,
             'native_share_payload': True, 'original_new_tab_no_opener': True,
-            'reduced_motion_top': True, 'safe_bottom_34': True}
+            'reduced_motion_top': True, 'safe_bottom_34': True,
+            'prose_links_through_slot_and_gap': hits or 'outside prose'}
 
 
 def main():

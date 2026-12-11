@@ -175,6 +175,26 @@ def no_overflow(page):
             assert box["y"] + box["height"] <= page.viewport_size["height"] + 1, (selector, box)
 
 
+def translation_accessibility_and_type(page):
+    # Covered chrome must leave both hit testing and keyboard navigation.
+    expect(page.locator('#reader-tools')).to_be_hidden()
+    page.locator('#reader-ai-translation-close').focus()
+    focus = []
+    for _ in range(12):
+        page.keyboard.press('Tab')
+        focus.append(page.evaluate('document.activeElement.id'))
+    assert not {'share-article', 'reader-ai', 'original-link', 'back-to-top'} & set(focus), focus
+    typography = page.evaluate("""() => ['#reader-ai-source-content .prose',
+        '#reader-ai-result-content'].map(selector=>{
+          const c=getComputedStyle(document.querySelector(selector));
+          return {fontSize:c.fontSize,lineHeight:c.lineHeight,fontFamily:c.fontFamily};
+        })""")
+    assert typography[0] == typography[1], typography
+    expected = '15px' if page.viewport_size['width'] < 768 else '16px'
+    assert typography[0]['fontSize'] == expected, typography
+    return {'focus_sequence': focus, 'typography': typography}
+
+
 def check_request(page, index, kind):
     request = page.evaluate("index => window.__readerAIRequests[index]", index)
     assert request["url"] == "/reader/api/ai/generate"
@@ -220,12 +240,22 @@ def signed_in_flow(browser, base, output, width, theme):
     assert page.locator("#article-content").text_content() == original_content
     no_overflow(page)
     summary_box = page.locator("#reader-ai-panel").bounding_box()
+    mark_box = page.locator('#reader-ai-panel .reader-ai-mark').bounding_box()
+    status_box = page.locator('#reader-ai-summary-status').bounding_box()
+    assert abs(mark_box['x'] - status_box['x']) < .5, (mark_box, status_box)
     article_box = page.locator(".reader-article").bounding_box()
     if width >= 768:
         assert article_box["x"] + article_box["width"] <= summary_box["x"], (article_box, summary_box)
     else:
         assert summary_box["x"] == 0 and summary_box["width"] == width
         assert abs(summary_box["y"] + summary_box["height"] - height) <= 1
+        expect(page.locator('#reader-tools')).to_be_hidden()
+        for _ in range(8):
+            page.keyboard.press('Tab')
+            assert page.evaluate('document.activeElement.id') not in {
+                'share-article', 'reader-ai', 'original-link', 'back-to-top',
+            }
+        page.locator('#reader-ai-panel-close').focus()
     capture(page, output, f"{width}-{theme}-summary-instant.png")
     summary_request = check_request(page, 0, "summary")
     assert len(summary_request["body"]) == 4
@@ -497,6 +527,7 @@ def recovery_and_keyboard_flow(browser, base, output):
     ]})
     page.locator("#reader-ai-translation-retry").click()
     expect(page.locator("#reader-ai-result-content")).to_contain_text("译文重试成功")
+    translation_checks = {'768': translation_accessibility_and_type(page)}
     no_overflow(page)
     capture(page, output, "768-translation-retry-long-code.png")
 
@@ -507,6 +538,7 @@ def recovery_and_keyboard_flow(browser, base, output):
     result_link = result_pane.get_by_role("link", name="译文参考链接")
     expect(source_link).to_be_visible()
     page.set_viewport_size({"width": 390, "height": 844})
+    translation_checks['390'] = translation_accessibility_and_type(page)
     page.locator('button[data-translation-focus="translated"]').click()
     expect(page.locator(".reader-ai-translation-pane").first).to_have_class("reader-ai-translation-pane reader-ai-result-pane")
     expect(page.locator(".reader-ai-translation-panes").get_by_role("article").first).to_have_accessible_name("译文 · 简体中文")
@@ -522,11 +554,14 @@ def recovery_and_keyboard_flow(browser, base, output):
     expect(source_link).to_be_focused()
     page.locator('button[data-translation-focus="translated"]').click()
     page.set_viewport_size({"width": 1440, "height": 900})
+    translation_checks['1440'] = translation_accessibility_and_type(page)
     expect(page.locator(".reader-ai-translation-pane").first).to_have_class("reader-ai-translation-pane reader-ai-source-pane")
     assert source_pane.bounding_box()["x"] < result_pane.bounding_box()["x"]
     page.set_viewport_size({"width": 390, "height": 844})
     expect(page.locator(".reader-ai-translation-pane").first).to_have_class("reader-ai-translation-pane reader-ai-result-pane")
     page.keyboard.press("Escape")
+    expect(page.locator('#reader-tools')).to_be_visible()
+    expect(page.locator('#reader-ai')).to_be_focused()
     page.set_viewport_size({"width": 768, "height": 900})
 
     # HTTP 401 uses the same login guide, never retries while the guide is open.
@@ -556,7 +591,7 @@ def recovery_and_keyboard_flow(browser, base, output):
             "close_and_navigation_abort": True, "sse_error_and_early_eof_retry": True,
             "translation_retry": True, "http_401_login_guide": True, "parser": parser_results,
             "mobile_dom_and_tab_priority": True, "desktop_order_restored_on_resize": True,
-            "javascript_errors": errors}
+            'translation_checks': translation_checks, "javascript_errors": errors}
 
 
 def main():
