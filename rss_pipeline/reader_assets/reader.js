@@ -32,6 +32,7 @@ const STRUCTURAL_CLASSES = {
   div: new Set(["rsshub-quote", "rsshub-reply-context", "quote", "quoted"]),
   blockquote: new Set(["rsshub-quote"]),
   p: new Set(["rsshub-quote-author", "image-caption"]),
+  img: new Set(["emoji", "wp-smiley"]),
 };
 const FULL_IMAGE_ATTRIBUTES = [
   "data-orig-file", "data-original", "data-full-url", "data-full-src", "data-full",
@@ -548,6 +549,17 @@ function safeWebURL(value, base = window.location.href) {
   } catch { return ""; }
 }
 
+function isWordPressEmojiURL(value) {
+  if (!value) return false;
+  const url = new URL(value);
+  // Read-time compatibility for stored HTML whose emoji class was stripped.
+  // Only WordPress's official PNG endpoint is identifiable without a marker;
+  // size, alt text, arbitrary hosts and source styles never imply an emoji.
+  return url.protocol === "https:" && url.host === "s.w.org" && !url.username && !url.password
+    && !url.search && !url.hash
+    && /^\/images\/core\/emoji\/[0-9]+(?:\.[0-9]+){1,2}\/72x72\/[0-9a-f]{2,6}(?:-[0-9a-f]{2,6})*\.png$/u.test(url.pathname);
+}
+
 function largestImageCandidate(value, base) {
   // Tokenize URLs before descriptors: a CDN URL may itself contain commas.
   let remaining = value || "";
@@ -747,8 +759,9 @@ function copySafeNode(node, outputDocument, base, linkify = true) {
     safe.setAttribute("loading", "lazy");
     safe.setAttribute("decoding", "async");
     const fullSource = fullImageSource(node, base);
-    if (fullSource) safe.dataset.readerFullSrc = fullSource;
     if (!safe.hasAttribute("src") && fullSource) setReaderImageSource(safe, fullSource);
+    if (isWordPressEmojiURL(safe.getAttribute("src"))) safe.classList.add("emoji");
+    if (fullSource && !safe.matches(".emoji, .wp-smiley")) safe.dataset.readerFullSrc = fullSource;
   }
   if (tag === "video") {
     safe.setAttribute("controls", "");
@@ -775,7 +788,7 @@ function safeArticleFragment(markup, base) {
 
 function prepareArticleImages() {
   for (const image of $("article-content").querySelectorAll("img")) {
-    if (image.closest(".reader-video")) continue;
+    if (image.matches(".emoji, .wp-smiley") || image.closest(".reader-video")) continue;
     const anchor = image.closest("a[href]");
     // An image that links to a web page remains an ordinary external link.
     if (anchor && !imageFileURL(anchor.href)) continue;
