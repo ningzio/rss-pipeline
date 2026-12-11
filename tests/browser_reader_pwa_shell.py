@@ -12,7 +12,7 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "20261210.003"
+VERSION = "20261211.003"
 CACHE = f"rss-reader-shell-{VERSION}"
 SHELL_MODULES = (
     f"/reader/assets/settings-routing.js?v={VERSION}",
