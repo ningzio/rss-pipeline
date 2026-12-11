@@ -113,7 +113,10 @@ def close_queue(page):
       points:[[.5,.5],[.1,.1],[.9,.1],[.1,.9],[.9,.9]].map(([x,y])=>
         e.contains(document.elementFromPoint(r.x+r.width*x,r.y+r.height*y)))}}""")
     assert all(hit["points"]), hit
-    close.click()
+    if page.viewport_size["width"] < 768:
+        close.tap()
+    else:
+        close.click()
     expect(page.locator("#audio-panel")).not_to_be_visible()
     expect(page.locator("#audio-bar [data-audio-queue]")).to_be_focused()
     return hit

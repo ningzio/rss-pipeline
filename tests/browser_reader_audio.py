@@ -63,6 +63,20 @@ def wait_media(page, predicate):
     raise AssertionError("Media condition did not settle")
 
 
+def read_records(page):
+    """Read the current IndexedDB store, excluding localStorage wake signals."""
+    return page.evaluate("""() => new Promise((resolve, reject) => {
+      const request = indexedDB.open('rss-reader:read:v2');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const rows = db.transaction('read_state').objectStore('read_state').getAll();
+        rows.onsuccess = () => { db.close(); resolve(rows.result.map(row => row.id).sort()); };
+        rows.onerror = () => { db.close(); reject(rows.error); };
+      };
+    })""")
+
+
 def lazy_loading_flow(browser, base, output):
     """Article boot/refresh never load the audio catalog, even after a visit."""
     result = {}
@@ -166,7 +180,7 @@ def walk(page, base, output, prefix):
     geometry(page)
     page.screenshot(path=str(output / f"{prefix}-podcast.png"))
     expect(page.locator("#mark-workflow-read")).to_be_hidden()
-    expect(page.locator("#view-bottom [data-view=podcast] .count")).to_have_text("6")
+    expect(page.locator("#view-bottom [data-view=podcast] .count")).to_have_text("6 / 7")
     filters = page.locator("#podcast-filters")
     filters.locator("#podcast-options > summary").click()
     filters.get_by_role("button", name="原声", exact=True).click()
@@ -208,7 +222,7 @@ def walk(page, base, output, prefix):
     native.get_by_role("button", name="播放", exact=True).click()
     wait_media(page, "a=>!a.paused")
     page.evaluate("window.fixtureAudioElement=document.querySelector('audio')")
-    assert page.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('rss-reader:read:')).length") == 0
+    assert len(read_records(page)) == 0
     tts = row(page, "慢一点理解复杂系统：从日常细节开始")
     enqueue(tts)
     enqueue(tts)
@@ -249,7 +263,8 @@ def walk(page, base, output, prefix):
     expect(native.get_by_role("button", name="标为已听完", exact=True)).to_be_visible()
     native.get_by_role("button", name="标为已听完", exact=True).click()
     expect(row(page, "从奉贤到市区：城市是如何连接起来的")).to_contain_text("已听完")
-    assert page.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('rss-reader:read:')).length") == 1
+    # Opening the article above records one read; audio completion adds none.
+    assert len(read_records(page)) == 1
     native.locator("summary").click()
     native.get_by_role("button", name="标为未听完", exact=True).click()
     page.locator("#audio-bar .audio-bar-title").click()
@@ -419,7 +434,7 @@ def owner_edge_flow(browser, base):
     article.locator(".entry").click()
     expect(page.locator("#reader-layer")).to_be_visible()
     expect(page.locator("#listen-article, #reader-ai-slot, #article-audio-state")).to_have_count(0)
-    read_state = page.evaluate("JSON.stringify(Object.entries(localStorage).filter(([k])=>k.startsWith('rss-reader:read:')))")
+    read_state = read_records(page)
     # Rejoin the cached asset through the retained API; reader entry points stay removed.
     response = context.request.put(base + "/reader/api/audio/library/" + asset_id,
                                    data={"present": True})
@@ -444,7 +459,7 @@ def owner_edge_flow(browser, base):
             break
     assert page.locator("audio").get_attribute("src") != current_url
     expect(row(page, "从奉贤到市区：城市是如何连接起来的")).to_contain_text("已听完")
-    assert page.evaluate("JSON.stringify(Object.entries(localStorage).filter(([k])=>k.startsWith('rss-reader:read:')))") == read_state
+    assert read_records(page) == read_state
     page.locator("#audio-bar [data-audio-toggle]").click()
     row(page, "节目公告：本条只有说明，没有音频").get_by_role("button").click()
     expect(page.locator("#listen-article, #article-audio-state")).to_have_count(0)
