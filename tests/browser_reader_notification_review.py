@@ -145,7 +145,7 @@ def presentation(page, output, label, width):
     expect(page.locator(".entry.read")).to_have_count(1)
     expect(page.locator(".entry.read .entry-title")).to_have_css("font-weight", "400")
     expect(page.locator("#unread-summary")).to_have_text("23 条未读")
-    expect(page.locator('#view-rail [data-view="notification"] .count')).to_have_text("23 / 24")
+    expect(page.locator('#view-rail [data-view="notification"] .count')).to_have_text("23")
     capture(page, output, label + "-read", detail=True)
     return measured
 
@@ -171,7 +171,7 @@ def read_projection(page, output, label):
     expect(page.locator("#empty-copy")).to_contain_text("所有通知仍在这里")
     expect(page.locator("#empty-action")).to_have_text("查看全部通知")
     expect(page.locator("#unread-summary")).to_have_text("0 条未读")
-    expect(page.locator('#view-rail [data-view="notification"] .count')).to_have_text("0 / 24")
+    expect(page.locator('#view-rail [data-view="notification"] .count')).to_have_text("0")
     assert page.locator(".entry-filters").bounding_box() == filter_box
     capture(page, output, label + "-unread-empty")
     page.locator("#undo-read").click()

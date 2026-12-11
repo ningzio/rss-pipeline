@@ -225,8 +225,8 @@ def signed_in_flow(browser, base, output, width, theme):
     assert page.locator("#reader-tools").evaluate("e => [...e.children].map(n => n.id)") == [
         "share-article", "reader-ai", "original-link", "back-to-top",
     ]
-    assert page.locator("#reader-ai-menu [role='menuitem']").count() == 3
-    expect(page.locator("#reader-ai-menu button:disabled")).to_contain_text("聊本文")
+    assert page.locator("#reader-ai-menu [role='menuitem']").count() == 2
+    expect(page.locator("#reader-ai-menu button:disabled")).to_have_count(0)
     assert page.evaluate("window.__readerAIRequests.length") == 0, "AI must only run after a user action"
 
     # A warm preprocessed result arrives through the same SSE contract.
@@ -235,14 +235,15 @@ def signed_in_flow(browser, base, output, width, theme):
     no_overflow(page)
     capture(page, output, f"{width}-{theme}-menu.png")
     page.locator("#reader-ai-summary").click()
-    expect(page.locator("#reader-ai-summary-status")).to_contain_text("预处理产物")
+    expect(page.locator("#reader-ai-summary-status")).to_have_text("总结已完成 · 原文未被改写")
     expect(page.locator("#reader-ai-summary-copy")).to_contain_text("正文保持原样")
     assert page.locator("#article-content").text_content() == original_content
     no_overflow(page)
     summary_box = page.locator("#reader-ai-panel").bounding_box()
-    mark_box = page.locator('#reader-ai-panel .reader-ai-mark').bounding_box()
+    heading_box = page.locator('#reader-ai-panel-title').bounding_box()
+    expect(page.locator('#reader-ai-panel .reader-ai-mark')).to_have_count(0)
     status_box = page.locator('#reader-ai-summary-status').bounding_box()
-    assert abs(mark_box['x'] - status_box['x']) < .5, (mark_box, status_box)
+    assert abs(heading_box['x'] - status_box['x']) < .5, (heading_box, status_box)
     article_box = page.locator(".reader-article").bounding_box()
     if width >= 768:
         assert article_box["x"] + article_box["width"] <= summary_box["x"], (article_box, summary_box)
@@ -252,9 +253,7 @@ def signed_in_flow(browser, base, output, width, theme):
         expect(page.locator('#reader-tools')).to_be_hidden()
         for _ in range(8):
             page.keyboard.press('Tab')
-            assert page.evaluate('document.activeElement.id') not in {
-                'share-article', 'reader-ai', 'original-link', 'back-to-top',
-            }
+            assert page.locator('#reader-ai-panel').evaluate('e => e.contains(document.activeElement)')
         page.locator('#reader-ai-panel-close').focus()
     capture(page, output, f"{width}-{theme}-summary-instant.png")
     summary_request = check_request(page, 0, "summary")
@@ -277,7 +276,7 @@ def signed_in_flow(browser, base, output, width, theme):
     capture(page, output, f"{width}-{theme}-summary-waiting.png")
     expect(page.locator("#reader-ai-summary-copy")).to_contain_text("分段到达", timeout=5000)
     capture(page, output, f"{width}-{theme}-summary-streaming.png")
-    expect(page.locator("#reader-ai-summary-status")).to_have_text("已完成 · 原文未被改写")
+    expect(page.locator("#reader-ai-summary-status")).to_have_text("总结已完成 · 原文未被改写")
     assert page.locator("#reader-ai-summary-copy").inner_text().endswith("辅助内容不会写回正文。")
     check_request(page, 1, "summary")
     assert page.locator("#article-content").text_content() == original_content
@@ -291,7 +290,7 @@ def signed_in_flow(browser, base, output, width, theme):
     capture(page, output, f"{width}-{theme}-summary-error.png")
     set_mock(page, cached_summary())
     page.locator("#reader-ai-summary-retry").click()
-    expect(page.locator("#reader-ai-summary-status")).to_contain_text("预处理产物")
+    expect(page.locator("#reader-ai-summary-status")).to_have_text("总结已完成 · 原文未被改写")
     check_request(page, 2, "summary")
     check_request(page, 3, "summary")
 
@@ -448,7 +447,7 @@ def recovery_and_keyboard_flow(browser, base, output):
     article(page, base)
     parser_results = parser_contract(page)
 
-    # Keyboard menus skip phase-two actions and Escape preserves the reader.
+    # Keyboard menus cycle through available actions and Escape preserves the reader.
     page.locator("#reader-ai").focus()
     page.keyboard.press("Enter")
     expect(page.locator("#reader-ai-summary")).to_be_focused()
@@ -490,7 +489,7 @@ def recovery_and_keyboard_flow(browser, base, output):
     set_mock(page, cached_summary())
     open_menu(page)
     page.locator("#reader-ai-summary").click()
-    expect(page.locator("#reader-ai-summary-status")).to_contain_text("预处理产物")
+    expect(page.locator("#reader-ai-summary-status")).to_have_text("总结已完成 · 原文未被改写")
     expect(page.locator("#reader-ai-summary-copy")).not_to_contain_text("迟到结果")
     page.locator("#reader-ai-panel-close").click()
 
@@ -508,7 +507,7 @@ def recovery_and_keyboard_flow(browser, base, output):
     expect(page.locator("#reader-ai-summary-error")).to_contain_text("连接提前结束")
     set_mock(page, cached_summary())
     page.locator("#reader-ai-summary-retry").click()
-    expect(page.locator("#reader-ai-summary-status")).to_contain_text("预处理产物")
+    expect(page.locator("#reader-ai-summary-status")).to_have_text("总结已完成 · 原文未被改写")
     expect(page.locator("#reader-ai-summary-copy")).not_to_contain_text("连接断开")
     page.locator("#reader-ai-panel-close").click()
 

@@ -180,7 +180,7 @@ def walk(page, base, output, prefix):
     geometry(page)
     page.screenshot(path=str(output / f"{prefix}-podcast.png"))
     expect(page.locator("#mark-workflow-read")).to_be_hidden()
-    expect(page.locator("#view-bottom [data-view=podcast] .count")).to_have_text("6 / 7")
+    expect(page.locator("#view-bottom [data-view=podcast] .count")).to_have_text("6")
     filters = page.locator("#podcast-filters")
     filters.locator("#podcast-options > summary").click()
     filters.get_by_role("button", name="原声", exact=True).click()

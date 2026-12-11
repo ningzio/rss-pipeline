@@ -58,7 +58,7 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 .continuity .list-header[inert] { pointer-events:none; }
 .continuity.source-index-open .list-scroll { padding-top:var(--list-top); }
 .continuity .list-heading { position:static; display:flex; align-items:center; width:auto; height:auto; padding:0; margin:0; overflow:visible; clip:auto; white-space:normal; border:0; }
-.continuity #timeline-heading { min-width:0; max-width:100%; font:650 32px/1.3 var(--ui); letter-spacing:-.03em; margin:0; }
+.continuity #timeline-heading { min-width:0; max-width:100%; font:600 32px/1.3 var(--ui); letter-spacing:-.03em; margin:0; }
 .continuity #continuity-views { display:flex; flex-direction:column; align-items:flex-start; gap:12px; min-height:48px; max-width:100%; padding:0; border:0; border-radius:6px; background:none; color:var(--ink); font:inherit; letter-spacing:inherit; text-align:start; }
 .continuity .continuity-view-label { display:flex; align-items:center; gap:8px; min-width:0; }
 .continuity #timeline-title { overflow-wrap:anywhere; }
@@ -116,7 +116,7 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 .continuity #continuity-source-index { display:block; padding-inline:var(--list-gutter); }
 .continuity #continuity-source-back { max-width:100%; font-weight:400; }
 .continuity .source-index-heading { margin:24px 0; }
-.continuity .source-index-heading h1 { margin:0; font:650 32px/1.3 var(--ui); letter-spacing:-.03em; }
+.continuity .source-index-heading h1 { margin:0; font:600 32px/1.3 var(--ui); letter-spacing:-.03em; }
 .continuity .source-index-heading p { margin:12px 0 0; color:var(--muted); font:14px/1.5 var(--ui); }
 .continuity #continuity-source-index label { display:block; margin-bottom:8px; color:var(--muted); font-size:13px; }
 .continuity #continuity-source-index input { width:100%; min-height:48px; padding:12px 16px; border:1px solid var(--strong); border-radius:6px; background:var(--paper); color:var(--ink); font:16px/1.5 var(--ui); margin-bottom:24px; }
@@ -148,7 +148,7 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 .continuity-reader .reader-article { width:min(calc(100% - 48px),720px); max-width:none; margin:0 auto; padding:64px 0 160px; text-align:left; }
 .continuity-reader .article-origin { display:flex; align-items:center; gap:12px; margin-bottom:24px; color:var(--muted); font:14px/1.5 var(--ui); overflow-wrap:anywhere; }
 .continuity-reader .source-monogram { display:grid; place-items:center; flex:none; width:28px; height:28px; border-radius:6px; background:var(--surface); color:var(--ink); font:700 11px/1 var(--ui); overflow:hidden; }
-.continuity-reader #article-title { font:650 38px/1.35 var(--ui); letter-spacing:-.035em; margin:0 0 24px; max-width:710px; overflow-wrap:anywhere; text-wrap:balance; }
+.continuity-reader #article-title { font:600 38px/1.35 var(--ui); letter-spacing:-.035em; margin:0 0 24px; max-width:710px; overflow-wrap:anywhere; text-wrap:balance; }
 .continuity-reader .reading-meta { display:flex; align-items:center; justify-content:flex-start; flex-wrap:wrap; gap:16px; margin:0 0 48px; padding:0; color:var(--muted); font:13px/1.6 var(--ui); }
 .continuity-reader #article-source { display:none; }
 .continuity-reader .reading-meta time { font:inherit; }

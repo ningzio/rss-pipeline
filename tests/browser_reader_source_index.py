@@ -98,7 +98,7 @@ def title_picker(page, output, label):
         expect(trigger).to_have_attribute("aria-expanded", "true")
         expect(page.locator("#view-bottom")).to_be_visible()
         expect(page.locator("#view-bottom .active")).to_be_focused()
-        expect(page.locator('#view-bottom [data-view="article"] .count')).to_have_text("2 / 3")
+        expect(page.locator('#view-bottom [data-view="article"] .count')).to_have_text("2")
         result["taps"].append({"part": selector, "point": point, "hit": hit, "opened": True})
         page.screenshot(path=str(output / f"{label}-title-{len(result['taps'])}-opened.png"))
         page.keyboard.press("Tab")

@@ -1184,16 +1184,16 @@ function renderFilters() {
       }
       const value = menuCount(view.id);
       const countFailed = countErrorContext === countContext();
-      button.querySelector(".count").textContent = value ? value.unread + " / " + value.total
+      button.querySelector(".count").textContent = value ? String(value.unread)
         : countFailed ? "—" : "…";
       button.dataset.countTotal = value ? value.total : "";
       button.dataset.countUnread = value ? value.unread : "";
       button.classList.toggle("active", state.activeView === view.id);
       button.setAttribute("aria-pressed", String(state.activeView === view.id));
       button.setAttribute("aria-label", view.title + "，" + (value
-        ? value.unread + " 条未读，共 " + value.total + " 条" : countFailed
+        ? value.unread + " 条未读" : countFailed
           ? "计数暂不可用" : "正在读取计数"));
-      button.title = value ? "未读 / 总数" : countFailed ? "计数暂不可用，刷新后重试" : "正在读取计数";
+      button.title = value ? "未读数" : countFailed ? "计数暂不可用，刷新后重试" : "正在读取计数";
     }
   }
   const sources = [{ id: "*", title: "全部" }, ...sourcesForView()];
