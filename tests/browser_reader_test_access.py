@@ -6,6 +6,7 @@ cookies or production credentials. Evidence must be saved outside the repo.
 
 import argparse
 import asyncio
+import base64
 import hashlib
 import json
 import os
@@ -57,10 +58,12 @@ def serve(state, port, *, ssl_certfile=None, ssl_keyfile=None):
                     yield {"usage": {"prompt_tokens": 40, "completion_tokens": 18}}
                 return chunks()
             await asyncio.sleep(.8)
+            # Exercise a model reply omitting the inert class="" attributes
+            # retained by the feed sanitizer through the HTTP/UI path.
             return {"choices": [{"message": {"content": kw["messages"][-1]["content"].replace(
                 "Read the guide. Small tools solve everyday problems.",
                 "阅读指南。小工具解决日常问题。",
-            )}, "finish_reason": "stop"}],
+            ).replace(' class=""', '')}, "finish_reason": "stop"}],
                     "usage": {"prompt_tokens": 50, "completion_tokens": 30}}
 
     ai_module.import_module = lambda _: SDK()
@@ -74,7 +77,7 @@ def serve(state, port, *, ssl_certfile=None, ssl_keyfile=None):
                 guid="urn:rss-pipeline:" + hashlib.sha256(name.encode()).hexdigest(),
                 title="Small tools · " + name, source="Staging fixture",
                 link="https://fixture.invalid/" + name, published=None, summary="",
-                content="<p>Read the guide. Small tools solve everyday problems.</p>" * 18,
+                content='<p class="">Read the guide. Small tools solve everyday problems.</p>' * 18,
             ) for name in NAMES], {}, [])
             yield
 
@@ -128,6 +131,23 @@ def verify(base, output, credential):
                 }, true);
               }""")
             errors, ai_responses = [], []
+            streams = {}
+            cdp = context.new_cdp_session(page)
+            cdp.send("Network.enable")
+
+            def capture_response(event):
+                if "/reader/api/ai/generate" in event["response"]["url"]:
+                    key = event["requestId"]
+                    streams[key] = bytearray()
+                    buffered = cdp.send("Network.streamResourceContent", {"requestId": key})
+                    streams[key].extend(base64.b64decode(buffered["bufferedData"]))
+
+            def capture_data(event):
+                if event["requestId"] in streams and event.get("data"):
+                    streams[event["requestId"]].extend(base64.b64decode(event["data"]))
+
+            cdp.on("Network.responseReceived", capture_response)
+            cdp.on("Network.dataReceived", capture_data)
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
             page.on("response", lambda response: ai_responses.append({
@@ -197,6 +217,18 @@ def verify(base, output, credential):
             if touch:
                 assert any(event["type"] == "touchend" for event in input_events)
                 assert any(event["pointerType"] == "touch" for event in input_events)
+            # Capture received SSE bytes without waiting on Response.finished():
+            # the Reader cancels its fetch once it sees the terminal event.
+            assert len(streams) == 2
+            sse_events = []
+            for kind, body in zip(("summary", "translation"), streams.values(), strict=True):
+                text = body.decode()
+                names = [line.removeprefix("event: ") for line in text.splitlines()
+                         if line.startswith("event: ")]
+                assert names[0] == "meta" and names[-1] == "done"
+                assert names.count("done") == 1 and "error" not in names
+                sse_events.append(names)
+                (output / f"{name}-{kind}.sse").write_text(text)
             # Management HTTP proof uses the same authenticated browser cookie.
             admin = {path: context.request.get(base + path).status for path in (
                 "/admin/api/config", "/reader/api/settings/users", "/reader/api/settings/access",
@@ -234,6 +266,7 @@ def verify(base, output, credential):
                            "summary_and_translation_loading_visible": True,
                            "actual_form_login": True, "secure_cookie_flags": cookie_flags,
                            "identity": session, "ai_requests": ai_requests, "ai_responses": ai_responses,
+                           "sse_events": sse_events,
                            "original_and_translation_paragraphs": 18,
                            "anonymous_ai_requests_before_click": 0,
                            "anonymous_login_wall": True, "anonymous_api_status": anonymous,

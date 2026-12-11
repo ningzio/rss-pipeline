@@ -115,7 +115,7 @@ def measure(page, view):
           r.right <= box(header).right + .1 && (!i || r.left >= controls[i-1].right - .1))};
       if (view === 'article') {
         const date = document.querySelector('.date-label');
-        result.dateInsets = [left(date.firstElementChild), right(date.lastElementChild)];
+        result.dateInsets = [right(date.lastElementChild)];
       }
       const returned = list.querySelector('.returned');
       if (returned) {

@@ -1,0 +1,5 @@
+{
+  "source": "\n  <p class=\"\">A city fund supports new homes.</p>\n  <p class=\"\">The first project provides homes for seniors.</p>\n  <p class=\"\">Lower financing costs help construction begin.</p>\n  <p class=\"\">More projects will follow across the city.</p>\n  <p class=\"\">Previous funding also supported affordable housing.</p>\n  <p class=\"\">Local partners offer digital skills training.</p>\n",
+  "response": "<p>城市基金支持建设新住房。</p>\n<p>首个项目为老年人提供住房。</p>\n<p>降低融资成本有助于开工。</p>\n<p>全市将陆续开展更多项目。</p>\n<p>此前的资金也支持了保障性住房。</p>\n<p>当地合作伙伴提供数字技能培训。</p>",
+  "expected": "\n  <p class=\"\">城市基金支持建设新住房。</p>\n  <p class=\"\">首个项目为老年人提供住房。</p>\n  <p class=\"\">降低融资成本有助于开工。</p>\n  <p class=\"\">全市将陆续开展更多项目。</p>\n  <p class=\"\">此前的资金也支持了保障性住房。</p>\n  <p class=\"\">当地合作伙伴提供数字技能培训。</p>\n"
+}

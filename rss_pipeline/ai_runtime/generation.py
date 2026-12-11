@@ -1,6 +1,7 @@
 """Metered realtime producers; success becomes visible only after one commit."""
 
 import asyncio
+import logging
 import sqlite3
 import time
 from contextlib import closing
@@ -11,6 +12,7 @@ from .usage import UsageStore, error_code, insert_usage, usage_scope
 
 GENERATION_TIMEOUT_SECONDS = 175
 SUMMARY_INPUT_CHARS = 6000
+logger = logging.getLogger(__name__)
 
 
 class GenerationUsage(UsageStore):
@@ -76,7 +78,7 @@ async def produce(prepared, store, flight, *, call_guard=None):
     # Imports stay local: AIClients imports the streaming/metering primitives,
     # while the existing action helpers themselves depend on AIClients.
     from ..actions import ActionContext
-    from ..actions._translation import iter_translate_html
+    from ..actions._translation import TranslationValidationError, iter_translate_html
     from ..items import plain_text
 
     context = prepared.context
@@ -134,6 +136,12 @@ async def produce(prepared, store, flight, *, call_guard=None):
         raise
     except TestAccessError as exc:
         failure = {"code": exc.code, "retryable": False}
+    except TranslationValidationError as exc:
+        # Provider completion is billable even if its HTML cannot be published.
+        # Record only our fixed reason, never article/model text or attributes.
+        logger.warning("Reader AI translation rejected (request_id=%s, reason=%s)",
+                       flight.request_id, exc.reason)
+        failure = {"code": "ai_provider_unavailable", "retryable": True}
     except Exception as exc:
         # The finalizer below persists every real call even when artifact
         # validation/storage failed. Never relay upstream exception messages.

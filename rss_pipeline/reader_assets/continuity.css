@@ -84,7 +84,7 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 .continuity .entry-filters button { min-height:44px; min-width:52px; padding:8px 16px; border:0; border-radius:6px; background:none; font:14px/1.5 var(--ui); color:var(--muted); }
 .continuity .entry-filters button[aria-pressed=true] { background:var(--surface); color:var(--ink); font-weight:600; }
 .continuity #mark-workflow-read { margin-left:auto; font-size:14px; padding:8px 0 8px 12px; }
-.continuity .date-label { display:flex; justify-content:space-between; padding:24px var(--list-gutter) 8px; color:var(--muted); font:13px/1.5 var(--ui); }
+.continuity .date-label { display:flex; justify-content:flex-end; padding:24px var(--list-gutter) 8px; color:var(--muted); font:13px/1.5 var(--ui); }
 .continuity .article-list { width:100%; max-width:none; margin:0; padding:0; }
 .continuity :is(.entry-with-audio,.continuity-entry-row) { position:relative; border-bottom:1px solid var(--line); }
 .continuity :is(.entry-with-audio,.continuity-entry-row) .entry { position:relative; display:grid; grid-template-columns:160px minmax(0,1fr) 88px; gap:24px; width:100%; min-height:120px; padding:24px var(--list-gutter); border:0; text-align:left; background:none; }
@@ -120,10 +120,11 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 .continuity .source-index-heading p { margin:12px 0 0; color:var(--muted); font:14px/1.5 var(--ui); }
 .continuity #continuity-source-index label { display:block; margin-bottom:8px; color:var(--muted); font-size:13px; }
 .continuity #continuity-source-index input { width:100%; min-height:48px; padding:12px 16px; border:1px solid var(--strong); border-radius:6px; background:var(--paper); color:var(--ink); font:16px/1.5 var(--ui); margin-bottom:24px; }
+.continuity #continuity-source-index input::placeholder { color:var(--muted); opacity:1; }
 .continuity .continuity-source-row { display:grid; grid-template-columns:32px minmax(0,1fr) auto 20px; align-items:center; gap:24px; width:100%; min-height:88px; padding:0; border:0; border-bottom:1px solid var(--line); background:none; text-align:left; }
 .continuity .continuity-source-row.current { background:var(--selected); color:var(--ink); font-weight:600; }
 .continuity .continuity-source-row .source-monogram { width:32px; height:32px; }
-.continuity .source-index-name { font:550 17px/1.5 var(--ui); }
+.continuity .source-index-name { min-width:0; overflow-wrap:anywhere; font:550 17px/1.5 var(--ui); }
 .continuity .source-index-detail { display:block; margin-top:4px; color:var(--muted); font:13px/1.5 var(--ui); }
 .continuity .source-index-count { color:var(--muted); font:13px/1.5 var(--ui); white-space:nowrap; }
 .continuity .source-index-count b { color:var(--ink); font-size:16px; font-weight:550; }
@@ -238,12 +239,13 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
   .continuity .footer-note { font-size:12px; line-height:1.6; }
   .continuity .footer-note span:last-child { display:none; }
   .continuity .continuity-source-row { gap:16px; grid-template-columns:28px minmax(0,1fr) auto 20px; }
+  .continuity .continuity-source-row .source-monogram { width:28px; height:28px; }
   .continuity .source-index-heading h1 { font-size:28px; }
   .continuity .source-index-heading p { font-size:13px; margin-top:8px; }
   .continuity .source-index-name { font-size:16px; }
   .continuity .source-index-detail, .continuity .source-index-count { font-size:12px; }
   .continuity .read-undo-toast { bottom:24px; width:calc(100% - 32px); max-width:none; font-size:13px; }
-  .continuity.views-open .bottom-nav { inset:calc(68px + var(--safe-top)) 0 0; width:auto; max-width:none; max-height:none; padding:24px 20px; border:0; border-radius:0; }
+  .continuity.views-open .bottom-nav { inset:var(--list-rail-height) 0 0; width:auto; max-width:none; max-height:none; padding:24px 20px; border:0; border-radius:0; }
   .continuity-reader.reader-layer { --chrome-height:calc(60px + var(--safe-top)); }
   .continuity-reader .reader-bar { padding:var(--safe-top) 16px 0; gap:8px; }
   .continuity-reader .mobile-return { font-size:13px; max-width:calc(100% - 52px); gap:8px; }
