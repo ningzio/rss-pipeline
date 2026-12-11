@@ -111,8 +111,10 @@ def run(base, output, baseline_assets=None):
                 expect(page.locator(".settings-sub-identity strong").first).to_have_text(
                     "UnbrokenSubscription" * 18)
                 box = geometry(page.locator("#settings-root"))
+                targets = [geometry(link) for link in page.locator(".settings-sub-origin a").all()]
                 shot("long-subscription")
                 verify("long_subscription_no_overflow", box["scrollWidth"] <= box["clientWidth"] + 1, box)
+                verify("subscription_links_minimum_target", all(target["height"] >= 44 for target in targets), targets)
                 page.unroute("**/reader/api/settings/subscriptions", long_subscriptions)
 
                 page.goto(base + "/reader/settings?tab=workflows&workflow=articles-zh")

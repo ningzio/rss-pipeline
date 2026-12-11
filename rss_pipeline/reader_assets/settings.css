@@ -109,7 +109,7 @@ body.settings-active {overflow:hidden}
 #settings-root .settings-sub-row:hover {background:var(--paper)}
 #settings-root .settings-sub-identity strong {display:block;font-size:15px;font-weight:500;overflow-wrap:anywhere}
 #settings-root .settings-sub-origin {display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted);margin-top:4px}
-#settings-root .settings-sub-origin a {display:inline-flex;align-items:center;min-height:32px;color:var(--accent)}
+#settings-root .settings-sub-origin a {display:inline-flex;align-items:center;min-height:44px;color:var(--accent)}
 #settings-root .settings-tag {border:1px solid var(--line);padding:1px 6px}
 #settings-root .settings-sub-view {font-size:12px}
 #settings-root .settings-status {display:inline-flex;gap:6px;align-items:center;font-size:11px;white-space:nowrap;color:var(--muted)}
