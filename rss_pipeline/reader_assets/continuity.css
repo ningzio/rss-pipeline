@@ -340,7 +340,9 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
 .continuity .picture-entry .picture-title { margin:10px 0 4px; font:500 14px/1.6 var(--ui); letter-spacing:0; }
 .continuity .picture-entry.read .picture-title { color:var(--muted); font-weight:400; }
 .continuity .picture-title button { display:block; width:100%; min-height:44px; padding:0; border:0; border-radius:0; background:none; color:inherit; font:inherit; text-align:left; overflow-wrap:anywhere; cursor:pointer; }
-.continuity .picture-meta { display:flex; align-items:center; justify-content:space-between; gap:8px; padding-top:8px; color:var(--muted); font:12px/1.5 var(--ui); }
+.continuity .picture-meta { display:flex; align-items:center; justify-content:space-between; gap:8px; padding-top:8px; color:var(--muted); font:12px/1.5 var(--ui); overflow-wrap:anywhere; }
+.continuity .picture-meta > span { min-width:0; max-width:100%; }
+.continuity .picture-meta .read-label { flex-shrink:0; }
 .continuity .picture-error { display:block; padding:48px 16px; color:var(--muted); font:14px/1.7 var(--ui); }
 
 .continuity .video-entry { display:grid; grid-template-columns:minmax(0,52%) minmax(0,1fr); gap:24px; border-bottom:1px solid var(--line); padding:24px var(--list-gutter); cursor:default; background:none; }
@@ -351,7 +353,7 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
 .continuity .video-preview-play svg { width:24px; height:24px; }
 .continuity .video-provider { position:absolute; bottom:12px; left:12px; padding:5px 8px; background:#1c1e1f; border-radius:4px; font:12px/1.5 var(--ui); }
 .continuity .video-list-copy { min-width:0; }
-.continuity .video-list-meta { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px; color:var(--muted); font:13px/1.6 var(--ui); }
+.continuity .video-list-meta { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px; color:var(--muted); font:13px/1.6 var(--ui); overflow-wrap:anywhere; }
 .continuity .video-list-meta .entry-time { font:inherit; }
 .continuity .video-entry .video-list-title { margin:12px 0 8px; font:600 18px/1.5 var(--ui); overflow-wrap:anywhere; }
 .continuity .video-entry.read .video-list-title { color:var(--muted); font-weight:400; }
@@ -420,7 +422,7 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
 .continuity-viewer .lightbox-footer { position:absolute; inset:auto 0 0; z-index:2; display:flex; justify-content:center; align-items:center; gap:24px; min-height:calc(64px + var(--safe-bottom)); padding:8px 32px calc(8px + var(--safe-bottom)); border-top:1px solid var(--line); background:var(--page); }
 .continuity-viewer .lightbox-stage { position:absolute; inset:0; padding:84px 40px; touch-action:pinch-zoom; }
 .continuity-viewer .lightbox-stage img { max-width:100%; max-height:100%; object-fit:contain; }
-.continuity-viewer[data-entry-view="picture"] #lightbox-status { color:var(--muted); }
+.continuity-viewer:is([data-entry-view="picture"],[data-entry-view="social"]) #lightbox-status { color:var(--muted); }
 .continuity-viewer[data-entry-view="picture"] #lightbox-close { margin-left:auto; }
 .continuity-viewer .lightbox-caption { color:var(--muted); font:13px/1.6 var(--ui); max-width:60ch; }
 .continuity-viewer .lightbox-button { background:none; color:var(--muted); border:0; border-radius:6px; min-height:44px; min-width:44px; font:13px/1.5 var(--ui); }

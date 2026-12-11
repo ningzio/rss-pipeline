@@ -67,6 +67,13 @@ export function createMediaRenderer({ safeFragment, title, source, relativeTime,
     button.setAttribute("aria-label", title(entry) + (photo ? "，查看大图" : "，查看图文"));
     if (photo) {
       const image = node("img", "");
+      const width = Number(photo.image.getAttribute("width"));
+      const height = Number(photo.image.getAttribute("height"));
+      if (Number.isSafeInteger(width) && width > 0 && width <= 2147483647
+          && Number.isSafeInteger(height) && height > 0 && height <= 2147483647) {
+        image.width = width;
+        image.height = height;
+      }
       setReaderImageSource(image, photo.preview);
       image.alt = photo.image.alt || title(entry);
       image.loading = "lazy";
