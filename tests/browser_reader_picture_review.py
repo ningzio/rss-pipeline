@@ -64,6 +64,13 @@ def matrix(browser, base, output, width, theme):
     expect(heading).to_have_css("font-size", "14px")
     expect(heading).to_have_css("line-height", "22.4px")
     assert title_button.bounding_box()["height"] >= 44
+    # Removing redundant glyphs must leave explicit status and action names.
+    label = page.locator(".picture-entry .read-label").first
+    expect(label).to_have_text("未读")
+    assert label.evaluate("e=>getComputedStyle(e,'::before').content") == "none"
+    bulk = page.get_by_role("button", name="全部标为已读", exact=True)
+    expect(bulk.locator("svg")).to_have_count(0)
+    assert bulk.bounding_box()["height"] >= 44
     page.locator(".picture-preview").first.focus()
     page.keyboard.press("Tab")
     expect(title_button).to_be_focused()
@@ -81,12 +88,16 @@ def matrix(browser, base, output, width, theme):
     popup.value.close()
     page.go_back()
     expect(page.locator("#reader-layer[open]")).to_have_count(0)
+    expect(label).to_have_text("已读")
+    expect(label.locator("svg")).to_have_count(0)
     # Single picture: only the redundant count disappears; exit stays available.
     page.locator(".picture-preview").nth(1).click()
     expect(page.locator("#lightbox-image")).to_be_visible()
     expect(page.locator("#lightbox-position")).not_to_be_visible()
     expect(page.locator("#lightbox-navigation")).not_to_be_visible()
     expect(page.locator("#lightbox-close")).to_be_visible()
+    expect(page.locator(".lightbox-toolbar")).to_have_css("border-bottom-width", "0px")
+    expect(page.locator(".lightbox-footer")).to_have_css("border-top-width", "0px")
     assert page.locator("#lightbox-close").bounding_box()["x"] >= width - 76
     capture(page, output, prefix + "-single")
     page.keyboard.press("Escape")
@@ -136,12 +147,22 @@ def matrix(browser, base, output, width, theme):
     expect(failure_page.locator("#lightbox-image")).to_be_visible()
     failure_page.keyboard.press("Escape")
     failure_context.close()
+    # Text-only batch action still marks the scoped queue and supports undo.
+    read_before = page.locator(".picture-entry.read").count()
+    bulk.click()
+    expect(page.locator(".picture-entry.read")).to_have_count(4)
+    expect(page.locator(".picture-entry .read-label", has_text="已读")).to_have_count(4)
+    expect(page.locator(".picture-entry .read-label svg")).to_have_count(0)
+    page.locator("#undo-read").click()
+    expect(page.locator(".picture-entry.read")).to_have_count(read_before)
     # Single-image counts are omitted consistently when reusing the shared viewer.
     choose(page, "social")
     page.locator('[data-social-image="0"]').nth(2).click()
     expect(page.locator("#lightbox-position")).to_have_text("1 / 1")
     expect(page.locator("#lightbox-position")).not_to_be_visible()
     expect(page.locator("#image-lightbox")).to_have_attribute("data-entry-view", "social")
+    expect(page.locator(".lightbox-toolbar")).to_have_css("border-bottom-width", "1px")
+    expect(page.locator(".lightbox-footer")).to_have_css("border-top-width", "1px")
     page.keyboard.press("Escape")
     assert not errors, errors
     assert expected_http, "Failed-image regression must exercise an actual 404"
@@ -150,6 +171,7 @@ def matrix(browser, base, output, width, theme):
     return {"geometry": geometry, "status_color": status_color,
             "keyboard_text_entry_and_original": True, "single_and_multi_viewer": True,
             "chrome_image_geometry_unchanged": True, "cross_view_scope": True,
+            "text_read_state_and_bulk_undo": True, "picture_viewer_without_rules": True,
             "page_errors": errors, "expected_http_errors": expected_http,
             "expected_console_errors": console_errors}
 

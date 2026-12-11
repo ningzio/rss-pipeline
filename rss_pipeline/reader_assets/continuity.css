@@ -102,7 +102,7 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 .continuity .entry-time { font:13px/1.5 var(--ui); color:var(--muted); white-space:nowrap; }
 .continuity .read-label { display:flex; gap:6px; align-items:center; color:var(--accent); font:12px/1.5 var(--ui); white-space:nowrap; }
 .continuity .read-label svg { width:12px; height:12px; stroke-width:2; }
-.continuity .entry.unread .read-label::before { content:''; width:5px; height:5px; border-radius:50%; background:var(--accent); }
+.continuity .entry.unread:not(.picture-entry) .read-label::before { content:''; width:5px; height:5px; border-radius:50%; background:var(--accent); }
 .continuity .entry.read .entry-title { color:var(--muted); font-weight:400; }
 .continuity .entry.read .read-label { color:var(--muted); }
 .continuity :is(.entry-with-audio,.continuity-entry-row).returned { background:var(--selected); }
@@ -272,7 +272,6 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
   .continuity .header-bottom { gap:0; }
   .continuity .source-picker { padding-right:4px; }
   .continuity .entry-filters button { padding-inline:10px; }
-  .continuity #mark-workflow-read svg { display:none; }
   .continuity #mark-workflow-read { font-size:11px; }
 }
 @media(prefers-reduced-motion:reduce) {
@@ -295,7 +294,6 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 @media(prefers-reduced-motion:reduce) {
   .continuity #continuity-refresh[aria-busy="true"] svg { animation:none; opacity:.55; }
 }
-.continuity #mark-workflow-read svg { width:18px; height:18px; }
 .continuity-reader .reader-bar-status svg { width:16px; height:16px; }
 .continuity #shell-root { font-synthesis:none; }
 .continuity-reader { font-synthesis:none; }
@@ -424,6 +422,7 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
 .continuity-viewer::backdrop { background:var(--page); }
 .continuity-viewer .lightbox-toolbar { position:absolute; inset:0 0 auto; z-index:2; height:calc(72px + var(--safe-top)); padding:var(--safe-top) 32px 0; border-bottom:1px solid var(--line); background:var(--page); }
 .continuity-viewer .lightbox-footer { position:absolute; inset:auto 0 0; z-index:2; display:flex; justify-content:center; align-items:center; gap:24px; min-height:calc(64px + var(--safe-bottom)); padding:8px 32px calc(8px + var(--safe-bottom)); border-top:1px solid var(--line); background:var(--page); }
+.continuity-viewer[data-entry-view="picture"] :is(.lightbox-toolbar,.lightbox-footer) { border:0; }
 .continuity-viewer .lightbox-stage { position:absolute; inset:0; padding:84px 40px; touch-action:pinch-zoom; }
 .continuity-viewer .lightbox-stage img { max-width:100%; max-height:100%; object-fit:contain; }
 .continuity-viewer:is([data-entry-view="picture"],[data-entry-view="social"]) #lightbox-status { color:var(--muted); }

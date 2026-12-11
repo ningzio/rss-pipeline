@@ -1367,7 +1367,7 @@ function updateEntryState(button, entry) {
   const label = button.querySelector(".read-label");
   if (label) {
     label.replaceChildren();
-    if (read && document.body.classList.contains("continuity")) { const check = document.createElement("span"); check.innerHTML = icon('<path d="m4 10 4 4 8-8"/>'); label.append(check.firstElementChild); }
+    if (read && entry.view !== "picture" && document.body.classList.contains("continuity")) { const check = document.createElement("span"); check.innerHTML = icon('<path d="m4 10 4 4 8-8"/>'); label.append(check.firstElementChild); }
     label.append(read ? "已读" : document.body.classList.contains("continuity") ? "未读" : "");
   }
   if (state.activeArticle?.key === entry.key) button.setAttribute("aria-current", "true");
