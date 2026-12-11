@@ -378,6 +378,37 @@ def guest_flow(browser, base, output, width, theme):
     assert not ai_requests
     no_overflow(page)
     capture(page, output, f"{width}-{theme}-guest-login-guide.png")
+    guide = page.locator("#reader-ai-login-guide")
+    box = guide.bounding_box()
+    # Empty padding belongs to the dialog, just as its text and controls do.
+    # Native backdrop clicks also target the dialog, so test both hit regions.
+    point = {"x": box["x"] + 8, "y": box["y"] + 10}
+    assert page.evaluate("""point => document.elementFromPoint(point.x, point.y).id""",
+                         point) == "reader-ai-login-guide"
+    if width < 768:
+        page.touchscreen.tap(**point)
+    else:
+        page.mouse.click(**point)
+    expect(guide).to_be_visible()
+    capture(page, output, f"{width}-{theme}-guest-interior-preserved.png")
+    backdrop = {"x": width / 2, "y": box["y"] - 16}
+    if width < 768:
+        page.touchscreen.tap(**backdrop)
+    else:
+        page.mouse.click(**backdrop)
+    expect(guide).to_be_hidden()
+    expect(page.locator("#reader-ai")).to_be_focused()
+    assert page.locator("#article-view").evaluate("e => e.scrollTop") == original_top
+    assert not ai_requests
+    open_menu(page)
+    page.locator("#reader-ai-summary").click()
+    expect(guide).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(guide).to_be_hidden()
+    expect(page.locator("#reader-ai")).to_be_focused()
+    open_menu(page)
+    page.locator("#reader-ai-summary").click()
+    expect(guide).to_be_visible()
     page.locator("#reader-ai-login-continue").click()
     expect(page.locator("#reader-ai-login-guide")).to_be_hidden()
     expect(page.locator("#reader-layer")).to_be_visible()
@@ -393,7 +424,9 @@ def guest_flow(browser, base, output, width, theme):
     assert not errors, errors
     context.close()
     return {"viewport": page.viewport_size, "theme": theme, "guest_ai_requests": 0,
-            "continue_reading": True, "unified_login_dialog": True, "javascript_errors": errors}
+            "continue_reading": True, "unified_login_dialog": True,
+            "interior_padding_preserved": True, "backdrop_dismissal": True,
+            "escape_focus_restored": True, "javascript_errors": errors}
 
 
 def parser_contract(page):
