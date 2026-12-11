@@ -107,7 +107,7 @@ body.settings-active {overflow:hidden}
 #settings-root .settings-notice ul {margin:8px 0 0;padding-left:20px}
 #settings-root .settings-sub-row {display:grid;grid-template-columns:minmax(140px,1.3fr) 60px 90px minmax(130px,1.3fr) 100px;gap:12px;align-items:center;min-height:90px;padding:14px 12px;border-bottom:1px solid var(--line)}
 #settings-root .settings-sub-row:hover {background:var(--paper)}
-#settings-root .settings-sub-identity strong {display:block;font-size:15px;font-weight:500}
+#settings-root .settings-sub-identity strong {display:block;font-size:15px;font-weight:500;overflow-wrap:anywhere}
 #settings-root .settings-sub-origin {display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted);margin-top:4px}
 #settings-root .settings-sub-origin a {display:inline-flex;align-items:center;min-height:32px;color:var(--accent)}
 #settings-root .settings-tag {border:1px solid var(--line);padding:1px 6px}

@@ -99,6 +99,22 @@ def run(base, output, baseline_assets=None):
                 verify("form_controls_keep_intrinsic_height", box["height"] <= 48, box)
                 page.keyboard.press("Escape")
 
+                def long_subscriptions(route):
+                    response = route.fetch()
+                    data = response.json()
+                    for entry in data["subscriptions"]:
+                        entry["title"] = "UnbrokenSubscription" * 18
+                    route.fulfill(response=response, json=data)
+
+                page.route("**/reader/api/settings/subscriptions", long_subscriptions)
+                page.goto(base + "/reader/settings?tab=subscriptions")
+                expect(page.locator(".settings-sub-identity strong").first).to_have_text(
+                    "UnbrokenSubscription" * 18)
+                box = geometry(page.locator("#settings-root"))
+                shot("long-subscription")
+                verify("long_subscription_no_overflow", box["scrollWidth"] <= box["clientWidth"] + 1, box)
+                page.unroute("**/reader/api/settings/subscriptions", long_subscriptions)
+
                 page.goto(base + "/reader/settings?tab=workflows&workflow=articles-zh")
                 title = page.get_by_label("显示名称", exact=True)
                 expect(title).to_be_visible()
