@@ -96,7 +96,7 @@
       <button id="back-to-top" class="reader-tool icon" type="button" aria-label="回到顶部" data-tip="回到顶部" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h12m-6 14V7m-5 5 5-5 5 5"/></svg></button>
     </div>
     <div id="reader-ai-menu" class="reader-ai-menu" role="menu" aria-label="AI 助手" hidden>
-      <button id="reader-ai-summary" type="button" role="menuitem"><span>快速总结</span><span class="reader-ai-menu-note">按需生成</span></button>
+      <button id="reader-ai-summary" type="button" role="menuitem"><span>快速总结</span></button>
       <button id="reader-ai-translation-action" type="button" role="menuitem"><span>全文翻译</span><span class="reader-ai-menu-note">译为简体中文</span></button>
     </div>
     <dialog id="reader-ai-panel" class="reader-ai-panel" aria-labelledby="reader-ai-panel-title" aria-describedby="reader-ai-panel-caption" hidden>
@@ -108,7 +108,6 @@
         <p id="reader-ai-summary-status" class="reader-ai-status" role="status" aria-live="polite"></p>
         <div id="reader-ai-summary-waiting" class="reader-ai-summary-state" hidden>
           <div class="reader-ai-shimmer" aria-hidden="true"><span></span><span></span><span></span></div>
-          <p>正在读取文章并整理要点…</p>
         </div>
         <div id="reader-ai-summary-copy" class="reader-ai-summary-copy" aria-live="polite" aria-atomic="false" hidden></div>
         <div id="reader-ai-summary-error" class="reader-ai-error" role="alert" hidden>
@@ -146,7 +145,7 @@
       </div>
     </section>
     <dialog id="reader-ai-login-guide" class="reader-ai-login-guide" aria-labelledby="reader-ai-login-title" aria-describedby="reader-ai-login-message">
-      <div class="reader-ai-login-head"><span class="reader-ai-mark" aria-hidden="true">AI</span><h2 id="reader-ai-login-title">登录后使用 AI</h2></div>
+      <h2 id="reader-ai-login-title">登录后使用 AI</h2>
       <p>登录漫读后，才能为当前文章生成 AI 内容。</p>
       <p id="reader-ai-login-message" class="reader-ai-login-message"></p>
       <p class="reader-ai-login-note">文章位置会保留。登录后才会发送 AI 请求，正文不会自动出现 AI 内容。</p>

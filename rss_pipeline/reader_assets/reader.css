@@ -602,13 +602,11 @@ time,.count {
   border-radius:6px;
   background:var(--ai-paper)}
 .reader-ai-panel-head {display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--ai-line)}
-.reader-ai-mark {display:grid;width:26px;height:26px;place-items:center;flex:none;border:1px solid var(--ai-accent);color:var(--ai-accent);font-size:10px;font-weight:650}
 .reader-ai-panel-head h2 {margin:0;color:var(--ai-ink);font-size:14px;font-weight:600}
 .reader-ai-panel-head p {margin:3px 0 0;color:var(--ai-muted);font-size:11px}
 .reader-ai-close {display:grid;width:44px;height:44px;place-items:center;margin-left:auto;border:0;border-radius:6px;background:transparent;color:var(--ai-muted);font-size:22px}
 .reader-ai-panel-body {padding:14px 16px 16px}
 .reader-ai-status {margin:0 0 12px;color:var(--ai-muted);font-size:12px;line-height:1.6}
-.reader-ai-summary-state p {margin:12px 0 0;color:var(--ai-muted);font-size:12px}
 .reader-ai-shimmer {display:grid;gap:10px;padding:2px 0}
 .reader-ai-shimmer span {display:block;width:92%;height:10px;background:var(--ai-surface);animation:reader-ai-pulse 1.3s ease-in-out infinite alternate}
 .reader-ai-shimmer span:nth-child(2) {width:76%;animation-delay:120ms}
@@ -635,6 +633,7 @@ time,.count {
 #reader-ai-copy > span {grid-area:1 / 1}
 .reader-ai-copy-width {visibility:hidden}
 .reader-ai-translation {
+  --ai-translation-gutter:24px;
   position:absolute;
   z-index:24;
   inset:var(--chrome-height,72px) 0 0;
@@ -643,27 +642,27 @@ time,.count {
   min-width:0;
   overflow:hidden;
   background:var(--ai-page)}
-.reader-ai-translation-head {display:flex;min-width:0;align-items:center;gap:14px;padding:12px 24px;border-bottom:1px solid var(--ai-line);background:var(--ai-paper)}
+.reader-ai-translation-head {display:flex;min-width:0;align-items:center;gap:14px;padding:12px var(--ai-translation-gutter);border-bottom:1px solid var(--ai-line);background:var(--ai-paper)}
 .reader-ai-translation-heading {min-width:0;flex:1}
 .reader-ai-translation-heading > span {display:block;margin-bottom:3px;color:var(--ai-muted);font-size:11px}
 .reader-ai-translation-heading h2 {display:block;margin:0;color:var(--ai-ink);font:600 clamp(18px,2vw,24px)/1.35 var(--reading);overflow-wrap:anywhere}
 .reader-ai-translation-mobile-focus {display:none;gap:6px}
 .reader-ai-translation-mobile-focus button {min-height:44px;padding:6px 10px;border:1px solid var(--ai-line-strong);border-radius:6px;background:transparent;color:var(--ai-muted);font-size:12px}
 .reader-ai-translation-mobile-focus button[aria-pressed="true"] {border-color:var(--ai-accent);background:var(--ai-accent-soft);color:var(--ai-accent)}
-.reader-ai-translation-state {padding:10px 24px;border-bottom:1px solid var(--ai-line);color:var(--ai-muted);font-size:12px}
-.reader-ai-translation-error {margin:12px 24px}
+.reader-ai-translation-state {padding:10px var(--ai-translation-gutter);border-bottom:1px solid var(--ai-line);color:var(--ai-muted);font-size:12px}
+.reader-ai-translation-error {margin:12px var(--ai-translation-gutter)}
 .reader-ai-translation-panes {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);flex:1;min-height:0;overflow:hidden}
-.reader-ai-translation-pane {min-width:0;min-height:0;overflow:auto;padding:18px clamp(16px,3vw,36px) 36px;overscroll-behavior:contain}
+.reader-ai-translation-pane {min-width:0;min-height:0;overflow:auto;padding:18px var(--ai-translation-gutter) 36px;overscroll-behavior:contain}
 .reader-ai-translation-pane + .reader-ai-translation-pane {border-left:1px solid var(--ai-line)}
 .reader-ai-result-pane {background:var(--ai-paper)}
-.reader-ai-translation-pane > header {position:sticky;top:-18px;z-index:1;margin:-18px calc(-1 * clamp(16px,3vw,36px)) 16px;padding:12px clamp(16px,3vw,36px);border-bottom:1px solid var(--ai-line);background:var(--ai-page)}
+.reader-ai-translation-pane > header {position:sticky;top:-18px;z-index:1;margin:-18px calc(-1 * var(--ai-translation-gutter)) 16px;padding:12px var(--ai-translation-gutter);border-bottom:1px solid var(--ai-line);background:var(--ai-page)}
 .reader-ai-result-pane > header {background:var(--ai-paper)}
 .reader-ai-translation-pane h3 {margin:0;color:var(--ai-accent);font:600 12px/1.5 var(--ui)}
 .reader-ai-translation-copy {color:var(--ai-ink);font:400 16px/1.9 var(--reading);overflow-wrap:anywhere}
-.reader-ai-result-copy {max-width:680px;margin:0 auto}
+.reader-ai-result-copy {max-width:680px;margin:0}
 .continuity-reader .reader-ai-translation .reader-ai-translation-copy {margin-top:0;font:400 16px/1.9 var(--reading)}
 .continuity-reader .reader-ai-translation .reader-ai-translation-copy p {margin:0 0 17px}
-.reader-ai-translation-copy .prose {max-width:680px;margin:0 auto;color:inherit;font:inherit;overflow-wrap:anywhere}
+.reader-ai-translation-copy .prose {max-width:680px;margin:0;color:inherit;font:inherit;overflow-wrap:anywhere}
 .continuity-reader .reader-ai-translation .reader-ai-translation-copy .prose {font:inherit}
 .reader-ai-translation-copy .prose :where(img,video,table,pre) {max-width:100%}
 .reader-ai-translation-copy .prose img {height:auto}
@@ -679,8 +678,7 @@ time,.count {
   background:var(--ai-paper);
   color:var(--ai-ink)}
 .reader-ai-login-guide::backdrop {background:rgb(16 21 22 / .48)}
-.reader-ai-login-head {display:flex;align-items:center;gap:10px}
-.reader-ai-login-head h2 {margin:0;font-size:19px;font-weight:600}
+.reader-ai-login-guide > h2 {margin:0;font-size:19px;font-weight:600}
 .reader-ai-login-guide > p {color:var(--ai-muted);font-size:13px;line-height:1.7}
 .reader-ai-login-message {margin-top:16px;padding:10px 12px;border:1px solid var(--ai-line);border-radius:6px;color:var(--ai-ink)!important}
 .reader-ai-login-note {font-size:11px!important}
@@ -1279,18 +1277,18 @@ body:not(.sources-collapsed) #expand-sources { display: none; }
   .reader-ai-panel-head {position:relative;flex:none;padding-top:24px;touch-action:pan-x pinch-zoom}
   .reader-ai-panel-head::before {content:"";position:absolute;top:8px;left:calc(50% - 16px);width:32px;height:4px;border-radius:2px;background:var(--ai-muted)}
   .reader-ai-panel-body {min-height:0;overflow:auto;overscroll-behavior:contain}
-  .reader-ai-translation {inset:var(--chrome-height,60px) 0 0}
-  .reader-ai-translation-head {flex-wrap:wrap;gap:8px;padding:10px 14px}
+  .reader-ai-translation {--ai-translation-gutter:16px;inset:var(--chrome-height,60px) 0 0}
+  .reader-ai-translation-head {flex-wrap:wrap;gap:8px;padding-block:10px}
   .reader-ai-translation-heading {flex-basis:100%}
   .reader-ai-translation-heading h2 {font-size:20px}
   .reader-ai-translation-mobile-focus {display:flex;flex:1}
   .reader-ai-translation-mobile-focus button {flex:1;white-space:nowrap}
   .reader-ai-translation-head > .reader-ai-action {flex:none}
-  .reader-ai-translation-state {padding:9px 16px}
-  .reader-ai-translation-error {margin:10px 16px}
+  .reader-ai-translation-state {padding-block:9px}
+  .reader-ai-translation-error {margin-block:10px}
   .reader-ai-translation-panes {display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain}
-  .reader-ai-translation-pane {flex:none;overflow:visible;padding:14px 18px 26px}
-  .reader-ai-translation-pane > header {position:static;margin:-14px -18px 12px;padding:10px 18px}
+  .reader-ai-translation-pane {flex:none;overflow:visible;padding-block:14px 26px}
+  .reader-ai-translation-pane > header {position:static;margin-block:-14px 12px;padding-block:10px}
   .reader-ai-translation-pane + .reader-ai-translation-pane {border-top:1px solid var(--ai-line);border-left:0}
   .continuity-reader .reader-ai-translation .reader-ai-translation-copy {font-size:15px;line-height:1.85}
   .reader-ai-login-guide {width:100%;max-height:85svh;margin:auto 0 0;padding:20px 18px calc(18px + var(--safe-bottom));border-right:0;border-bottom:0;border-left:0;border-radius:6px 6px 0 0}
