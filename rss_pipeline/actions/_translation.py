@@ -29,6 +29,14 @@ _VOID = {
 _PROTECTED = {"pre", "code", "script", "style"}
 
 
+class TranslationValidationError(ValueError):
+    """A content-free reason suitable for generation diagnostics."""
+
+    def __init__(self, reason: str):
+        self.reason = reason
+        super().__init__(f"translation validation failed ({reason})")
+
+
 @dataclass
 class _Element:
     tag: str = ""
@@ -114,7 +122,13 @@ def _structure(node: str | _Element):
         return "text"
     if node.tag in _PROTECTED or node.tag == "!comment":
         return node.render()
-    return node.tag, node.attrs, bool(node.end), tuple(map(_structure, _significant(node)))
+    # Sanitized feeds can retain class="". A model may omit this inert
+    # attribute, or serialize it as class/class=" ". Ignore it only when it
+    # has no HTML class tokens; _restore still uses every original attribute.
+    # Nonempty classes, links, image hints and all other attributes stay strict.
+    attrs = tuple((name, value) for name, value in node.attrs
+                  if name != "class" or (value or "").strip(" \t\n\f\r"))
+    return node.tag, attrs, bool(node.end), tuple(map(_structure, _significant(node)))
 
 
 def _whitespace(source: str, translated: str) -> str:
@@ -153,9 +167,12 @@ async def _fragment(source: str, language: str, context: ActionContext) -> str:
     if not _has_prose(original):
         return source
     translated = await context.ai.translate(context.ai_config, source, language)
-    result = _HTML(translated).root
+    try:
+        result = _HTML(translated).root
+    except ValueError:
+        raise TranslationValidationError("invalid_html") from None
     if _structure(original) != _structure(result):
-        raise ValueError("translation changed HTML structure or code")
+        raise TranslationValidationError("structure_changed")
     return _restore(original, result)
 
 

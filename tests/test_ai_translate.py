@@ -2,6 +2,7 @@ import asyncio
 import json
 import time
 from contextlib import closing
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -150,6 +151,44 @@ def test_modes_preserve_html_links_images_and_code(mode):
     assert result.item.link == item.link
     assert item.title == "A title" and item.content == body
     assert not result.dropped
+
+
+def test_model_can_omit_empty_classes_without_changing_the_original_markup():
+    # Six empty-class paragraphs match the public T-398 article's HTML shape.
+    # Prose and model output are synthetic; this is not a captured provider reply.
+    fixture = json.loads((Path(__file__).parent / "fixtures/translation-empty-classes.json").read_text())
+    item = article(fixture["source"])
+    ai = SimpleNamespace(translate=AsyncMock(return_value=fixture["response"]))
+    result = asyncio.run(run(item, Params(), context(ai)))
+    assert result.item == item
+    assert result.artifacts[0].body == fixture["expected"]
+    assert ai.translate.call_args.args[1] == fixture["source"]
+
+
+@pytest.mark.parametrize("source,response", [
+    ('<p class=" ">Read the guide.</p>', '<p>阅读指南。</p>'),
+    ('<p>Read the guide.</p>', '<p class="">阅读指南。</p>'),
+    ('<p class="">Read the guide.</p>', '<p class>阅读指南。</p>'),
+])
+def test_empty_class_serializations_restore_source_spelling(source, response):
+    result = asyncio.run(run(article(source), Params(), context(SimpleNamespace(
+        translate=AsyncMock(return_value=response),
+    ))))
+    assert result.artifacts[0].body == source.replace("Read the guide.", "阅读指南。")
+
+
+@pytest.mark.parametrize("source,response", [
+    ('<p class="quote">Read the guide.</p>', '<p>阅读指南。</p>'),
+    ('<p class="">Read the guide.</p>', '<p class="quote">阅读指南。</p>'),
+    ('<p class="quote">Read the guide.</p>', '<p class="changed">阅读指南。</p>'),
+    ('<p class="\u00a0">Read the guide.</p>', '<p>阅读指南。</p>'),
+    ('<p title="">Read the guide.</p>', '<p>阅读指南。</p>'),
+])
+def test_class_tolerance_keeps_meaningful_and_other_attributes_strict(source, response):
+    with pytest.raises(ValueError):
+        asyncio.run(run(article(source), Params(), context(SimpleNamespace(
+            translate=AsyncMock(return_value=response),
+        ))))
 
 
 @pytest.mark.parametrize("mode", ["replace", "bilingual"])

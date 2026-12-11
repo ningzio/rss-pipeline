@@ -4,6 +4,7 @@ import asyncio
 import json
 import threading
 from contextlib import closing
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -104,6 +105,66 @@ def configure(client):
     assert save_defaults(client, {"summary": reference(),
                                   "translation": reference("translation-v1")}).json()["applied"]
     return headers
+
+
+@pytest.mark.parametrize("protocol", ["openai-chat", "openai-responses"])
+@pytest.mark.parametrize("invalid", [None, "class", "malformed"])
+def test_empty_class_translation_finishes_with_artifact_or_finite_error(
+    client, sdk, protocol, invalid, caplog,
+):
+    headers = configure(client)
+    assert save_defaults(client, {"translation": reference("translation-v1")}, lambda draft:
+                         draft["ai"]["providers"][0].update(protocol=protocol)).json()["applied"]
+    fixture = json.loads((Path(__file__).parent / "fixtures/translation-empty-classes.json").read_text())
+    store = client.app.state.pollers["fixture-feed"].store
+    item = store.published_item("fixture-guid").model_copy(update={"content": fixture["source"]})
+    with closing(database(client).connect()) as db, db:
+        db.execute("UPDATE entries SET item=?", (item.model_dump_json(),))
+    output = fixture["response"]
+    if invalid == "class":
+        output = output.replace("<p>", '<p class="private-untrusted-class">', 1)
+    elif invalid == "malformed":
+        output = output.removesuffix("</p>")
+    usage = {"input_tokens": 1959, "output_tokens": 543}
+    sdk.acompletion.return_value = {
+        "choices": [{"message": {"content": output}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 1959, "completion_tokens": 543},
+    }
+    sdk.aresponses.return_value = {
+        "status": "completed", "usage": usage,
+        "output": [{"type": "message", "content": [{"type": "output_text", "text": output}]}],
+    }
+    before = snapshot(client)["entries"]
+    result = client.portal.call(lambda: Connection(client, headers, payload("translation")).start()
+                               .finish())
+    record, = rows(database(client))
+    # Model completion records real billable usage, independently of HTML validation.
+    assert record["status"] == "completed" and record["usage_quality"] == "provider"
+    assert record["user_id"] == headers["X-Reader-Subject"]
+    assert record["request_id"] == result[0][1]["request_id"]
+    assert (record["input_tokens"], record["output_tokens"]) == (1959, 543)
+    assert snapshot(client)["entries"] == before
+    assert not client.app.state.ai_flights.flights
+    method = sdk.acompletion if protocol == "openai-chat" else sdk.aresponses
+    assert method.await_count == 1
+    if invalid:
+        assert [name for name, _ in result] == ["meta", "error"]
+        assert result[-1][1] == {"code": "ai_provider_unavailable", "retryable": True}
+        assert not snapshot(client)["entry_ai_artifacts"]
+        assert "private-untrusted-class" not in json.dumps(result)
+        assert ("invalid_html" if invalid == "malformed" else "structure_changed") in caplog.text
+        assert result[0][1]["request_id"] in caplog.text
+        assert "private-untrusted-class" not in caplog.text
+    else:
+        assert [name for name, _ in result] == ["meta", "delta", "done"]
+        assert result[1][1]["text"] == fixture["expected"]
+        with closing(database(client).connect()) as db:
+            saved, = db.execute("SELECT * FROM entry_ai_artifacts").fetchall()
+            assert saved["body"] == fixture["expected"]
+            assert saved["artifact_id"] == result[-1][1]["artifact_id"]
+        response = client.post(URL, json=payload("translation"), headers=headers)
+        assert response.status_code == 200 and '"cache": "runtime"' in response.text
+        assert method.await_count == 1 and len(rows(database(client))) == 1
 
 
 @pytest.mark.parametrize("initiator_leaves", [False, True])
