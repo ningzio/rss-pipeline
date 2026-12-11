@@ -1277,7 +1277,8 @@ function renderTimeline() {
   $("list-title").textContent = source?.title || "全部" + view.title;
   $("list-keyboard-hint").textContent = state.activeView === "social"
     ? "Enter 打开帖子　J / K 切换帖子" : state.activeView === "notification"
-      ? "Enter 打开通知　J / K 切换通知" : "Enter 打开文章　J / K 切换文章";
+      ? "Enter 打开通知　J / K 切换通知" : state.activeView === "picture"
+        ? "Enter 打开图文　J / K 切换图文" : "Enter 打开文章　J / K 切换文章";
   $("list-keyboard-hint").hidden = state.activeView === "podcast";
   const unread = unreadCount(scopedEntries());
   $("mark-workflow-read").hidden = state.activeView === "podcast" || unread === 0;
@@ -1321,7 +1322,8 @@ function renderTimeline() {
       : "部分订阅读取失败，已保留可阅读的内容。可点击刷新重试。") : "订阅读取失败，请点击刷新重试。")
     : sourceMessage || (state.activeView === "podcast" ? "正在刷新播客，已显示的节目可以继续收听。" : state.activeView === "notification"
       ? "正在刷新，已显示的通知可以继续查看。" : state.activeView === "social"
-        ? "正在刷新，已显示的帖子可以继续阅读。" : "正在刷新，已显示的文章可以继续阅读。");
+        ? "正在刷新，已显示的帖子可以继续阅读。" : state.activeView === "picture"
+          ? "正在刷新，已显示的图文可以继续阅读。" : "正在刷新，已显示的文章可以继续阅读。");
   const empty = !state.sourceIndex && !entries.length && !state.loading;
   $("empty-state").hidden = !empty;
   const noSources = !sources.length;

@@ -80,6 +80,11 @@ export function createMediaRenderer({ safeFragment, title, source, relativeTime,
       image.loading = "lazy";
       image.decoding = "async";
       image.addEventListener("error", () => {
+        if (!button.classList.contains("unknown-size")) {
+          // Hiding the failed image must not remove its reserved layout space.
+          button.style.aspectRatio = width + " / " + height;
+          button.classList.add("picture-failed");
+        }
         image.hidden = true;
         button.append(node("span", "picture-error", "图片未能加载 · 打开查看"));
       }, { once: true });
