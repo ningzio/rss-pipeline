@@ -240,12 +240,22 @@ def signed_in_flow(browser, base, output, width, theme):
     assert page.locator("#article-content").text_content() == original_content
     no_overflow(page)
     summary_box = page.locator("#reader-ai-panel").bounding_box()
+    mark_box = page.locator('#reader-ai-panel .reader-ai-mark').bounding_box()
+    status_box = page.locator('#reader-ai-summary-status').bounding_box()
+    assert abs(mark_box['x'] - status_box['x']) < .5, (mark_box, status_box)
     article_box = page.locator(".reader-article").bounding_box()
     if width >= 768:
         assert article_box["x"] + article_box["width"] <= summary_box["x"], (article_box, summary_box)
     else:
         assert summary_box["x"] == 0 and summary_box["width"] == width
         assert abs(summary_box["y"] + summary_box["height"] - height) <= 1
+        expect(page.locator('#reader-tools')).to_be_hidden()
+        for _ in range(8):
+            page.keyboard.press('Tab')
+            assert page.evaluate('document.activeElement.id') not in {
+                'share-article', 'reader-ai', 'original-link', 'back-to-top',
+            }
+        page.locator('#reader-ai-panel-close').focus()
     capture(page, output, f"{width}-{theme}-summary-instant.png")
     summary_request = check_request(page, 0, "summary")
     assert len(summary_request["body"]) == 4

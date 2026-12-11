@@ -321,10 +321,10 @@ def reader_entry_points(page, out, label):
     expect(page.locator("#reader-bottom, #reader-tools-toggle, #article-tail, [data-adjacent]")).to_have_count(0)
     tools = page.locator("#reader-tools")
     assert tools.evaluate("e => [...e.children].map(n => n.id)") == [
-        "share-article", "original-link", "back-to-top",
+        "share-article", "reader-ai", "original-link", "back-to-top",
     ]
     expect(page.locator("#back-to-top")).to_be_hidden()
-    for name in ("分享文章", "阅读原文"):
+    for name in ("分享文章", "AI 助手", "阅读原文"):
         expect(tools.get_by_role("link" if name == "阅读原文" else "button", name=name)).to_be_visible()
     page.screenshot(path=str(out / f"{label}-reader-tools.png"))
     page.keyboard.press("Tab")
