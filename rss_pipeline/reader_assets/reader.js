@@ -1060,7 +1060,7 @@ function scopedEntries() {
 
 function filteredEntries() {
   const entries = scopedEntries();
-  return state.unreadOnly && ["article", "social", "video", "notification"].includes(state.activeView) ? entries.filter(entry => !isRead(entry)) : entries;
+  return state.unreadOnly && ["article", "social", "picture", "video", "notification"].includes(state.activeView) ? entries.filter(entry => !isRead(entry)) : entries;
 }
 
 function sourceMonogram(title, imageURL = "") {
@@ -1321,9 +1321,9 @@ function renderTimeline() {
     $("empty-copy").textContent = "可以稍后刷新、切换来源，或调整类型和收听状态筛选。";
   }
   const unreadEmpty = document.body.classList.contains("continuity") && !failed && state.unreadOnly && scopedEntries().length && !entries.length;
-  const unreadNoun = { social: "帖子", video: "视频", notification: "通知" }[state.activeView] || "文章";
+  const unreadNoun = { social: "帖子", picture: "图文", video: "视频", notification: "通知" }[state.activeView] || "文章";
   if (unreadEmpty) {
-    $("empty-title").textContent = ["social", "video", "notification"].includes(state.activeView) ? "没有未读" + unreadNoun : "未读已经读完";
+    $("empty-title").textContent = ["social", "picture", "video", "notification"].includes(state.activeView) ? "没有未读" + unreadNoun : "未读已经读完";
     $("empty-copy").textContent = state.activeView === "video"
       ? "所有视频仍在这里，可以切回全部继续浏览。"
       : state.activeView === "notification" ? "所有通知仍在这里，可以切回全部继续查看。"
