@@ -109,7 +109,7 @@ body.settings-active {overflow:hidden}
 #settings-root .settings-sub-row:hover {background:var(--paper)}
 #settings-root .settings-sub-identity strong {display:block;font-size:15px;font-weight:500;overflow-wrap:anywhere}
 #settings-root .settings-sub-origin {display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted);margin-top:4px}
-#settings-root .settings-sub-origin a {display:inline-flex;align-items:center;min-height:44px;color:var(--accent)}
+#settings-root .settings-sub-origin a {display:inline-flex;align-items:center;min-width:44px;min-height:44px;color:var(--accent)}
 #settings-root .settings-tag {border:1px solid var(--line);padding:1px 6px}
 #settings-root .settings-sub-view {font-size:12px}
 #settings-root .settings-status {display:inline-flex;gap:6px;align-items:center;font-size:11px;white-space:nowrap;color:var(--muted)}
@@ -252,7 +252,6 @@ body.settings-active dialog.provider-dialog .settings-view-choice:has(input:chec
   #settings-root .settings-sub-url {grid-column:1;grid-row:3;font-size:10px;line-height:1.7}
   #settings-root .settings-sub-row>.settings-row-tools {grid-column:2;grid-row:2/4;align-self:end}
   #settings-root .settings-sub-origin {font-size:10px}
-  #settings-root .settings-sub-origin a {min-height:30px}
   #settings-root .settings-sub-identity strong {font-size:16px}
   #settings-root .settings-runs-heading {align-items:flex-start;flex-wrap:wrap}
   #settings-root .settings-runs-heading h2 {font-size:27px}

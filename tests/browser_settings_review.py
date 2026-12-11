@@ -114,7 +114,8 @@ def run(base, output, baseline_assets=None):
                 targets = [geometry(link) for link in page.locator(".settings-sub-origin a").all()]
                 shot("long-subscription")
                 verify("long_subscription_no_overflow", box["scrollWidth"] <= box["clientWidth"] + 1, box)
-                verify("subscription_links_minimum_target", all(target["height"] >= 44 for target in targets), targets)
+                verify("subscription_links_minimum_target", all(
+                    target["width"] >= 44 and target["height"] >= 44 for target in targets), targets)
                 page.unroute("**/reader/api/settings/subscriptions", long_subscriptions)
 
                 page.goto(base + "/reader/settings?tab=workflows&workflow=articles-zh")
