@@ -471,6 +471,7 @@ body.settings-active dialog.provider-dialog {border-radius:8px}
 #settings-root .settings-auth-emblem {display:none}
 #settings-root .settings-account-summary {border:0;padding:0;margin-bottom:24px}
 #settings-root .settings-account-panel .ac-section:has(+ .ac-section) > .ac-row:last-child {border-bottom:0}
+#settings-root .settings-account-panel #access-identity {border-color:var(--edge)}
 #settings-root .settings-public-directory {padding:0;margin:0;min-width:0}
 #settings-root .settings-page-intro h2 {font-size:24px}
 @media(max-width:959px) {

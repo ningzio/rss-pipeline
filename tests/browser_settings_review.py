@@ -99,6 +99,38 @@ def run(base, output, baseline_assets=None):
                 verify("form_controls_keep_intrinsic_height", box["height"] <= 48, box)
                 page.keyboard.press("Escape")
 
+                page.goto(base + "/reader/settings?tab=access")
+                identity = page.locator("#access-identity")
+                expect(identity).to_be_visible()
+                border = identity.evaluate("""e => {
+                  const s=getComputedStyle(e);
+                  const luminance=color=>color.match(/[\\d.]+/g).slice(0,3)
+                    .map(v=>Number(v)/255)
+                    .map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+                    .reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);
+                  const a=luminance(s.borderColor),b=luminance(s.backgroundColor);
+                  return {color:s.borderColor,background:s.backgroundColor,
+                    ratio:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+                }""")
+                shot("access-input-border")
+                verify("access_input_boundary_wcag_aa", border["ratio"] >= 3, border)
+                identity.fill("invalid-id")
+                page.get_by_role("button", name="添加到草稿", exact=True).click()
+                expect(identity).to_have_attribute("aria-invalid", "true")
+                expect(page.locator("#access-error")).to_be_visible()
+                # An invalid edit must keep the error until the value is valid.
+                identity.fill("google_email:still-invalid")
+                expect(identity).to_have_attribute("aria-invalid", "true")
+                identity.fill("google_email:ui-notes@example.test")
+                corrected = identity.get_attribute("aria-invalid") is None and not page.locator(
+                    "#access-error"
+                ).is_visible()
+                shot("access-corrected-input")
+                verify("access_error_clears_while_editing", corrected)
+                expect(identity).to_be_focused()
+                expect(identity).to_have_value("google_email:ui-notes@example.test")
+                identity.fill("")
+
                 def long_subscriptions(route):
                     response = route.fetch()
                     data = response.json()

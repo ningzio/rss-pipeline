@@ -393,14 +393,27 @@ async function renderAccess(main) {
   for (const value of accessDraft) list.append(row(value, "仅用于首次准入", button("移除", () => confirmAction("从白名单草稿移除？", "保存后将停止此身份的首次准入。已经注册的用户仍可登录，若需撤销访问，请单独停用用户。", "移除条目", async () => { accessDraft = accessDraft.filter(item => item !== value); dirty = true; await showAccount(pagePath); }), "ac-quiet ac-danger")));
   if (!accessDraft.length) list.append(element("p", "暂无首次准入条目。已注册且启用的用户仍可登录。", "ac-muted"));
   const form = element("form"); const label = element("label", "添加邮箱或稳定标识"); label.htmlFor = "access-identity";
-  const entry = element("input"); entry.value = accessEntry; entry.addEventListener("input", () => { accessEntry = entry.value; settingsHost?.changed?.(); }); entry.id = "access-identity"; entry.autocomplete = "off"; entry.placeholder = "google_email:reader@example.com"; entry.setAttribute("aria-describedby", "access-hint access-error");
+  const entry = element("input"); entry.value = accessEntry; entry.id = "access-identity"; entry.autocomplete = "off"; entry.placeholder = "google_email:reader@example.com"; entry.setAttribute("aria-describedby", "access-hint access-error");
   const add = button("添加到草稿", () => {}); add.type = "submit"; const line = element("div", "", "ac-allow-add"); line.append(entry, add);
   const hint = element("p", "支持 google_email:邮箱、google:sub、github:数字ID、linuxdo:稳定ID。只去两端空格，精确匹配；不支持用户名或通配符。", "ac-form-hint"); hint.id = "access-hint";
   const error = errorBox(form); error.id = "access-error"; form.append(label, line, hint, error); list.append(form);
+  const entryIssue = () => {
+    const value = entry.value.trim();
+    if (accessDraft.includes(value)) return "该条目已在草稿中。";
+    return /^(google_email:[^\s@:*]+@[^\s@:*]+\.[^\s@:*]+|google:[A-Za-z0-9_-]{1,255}|(?:github|linuxdo):[0-9]{1,64})$/.test(value) ? "" : "格式有误，请填写精确的邮箱或稳定 ID。";
+  };
+  entry.addEventListener("input", () => {
+    accessEntry = entry.value;
+    if (entry.getAttribute("aria-invalid") === "true" && !entryIssue()) {
+      error.textContent = ""; error.hidden = true; entry.removeAttribute("aria-invalid");
+    }
+    settingsHost?.changed?.();
+  });
   form.onsubmit = event => {
     event.preventDefault(); const value = entry.value.trim();
-    if (!/^(google_email:[^\s@:*]+@[^\s@:*]+\.[^\s@:*]+|google:[A-Za-z0-9_-]{1,255}|(?:github|linuxdo):[0-9]{1,64})$/.test(value) || accessDraft.includes(value)) {
-      error.textContent = accessDraft.includes(value) ? "该条目已在草稿中。" : "格式有误，请填写精确的邮箱或稳定 ID。"; error.hidden = false; entry.setAttribute("aria-invalid", "true"); return;
+    const issue = entryIssue();
+    if (issue) {
+      error.textContent = issue; error.hidden = false; entry.setAttribute("aria-invalid", "true"); return;
     }
     accessDraft.push(value); accessEntry = ""; dirty = true; settingsHost?.changed?.(); void showAccount(pagePath);
   };
