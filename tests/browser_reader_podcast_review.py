@@ -211,6 +211,15 @@ def normal(page, base, output, label, mobile):
     expect(mini_title.locator(".audio-bar-name")).to_have_css("text-overflow", "ellipsis")
     assert mini_title.evaluate("e=>e.scrollHeight<=e.clientHeight+1")
     capture(page, output, label + "-long-mini", "#audio-bar")
+    title_box = mini_title.bounding_box()
+    assert min(title_box["width"], title_box["height"]) >= 44, title_box
+    if mobile:
+        page.touchscreen.tap(title_box["x"] + title_box["width"] / 2,
+                             title_box["y"] + title_box["height"] - 2)
+        expect(page.locator("#audio-panel")).to_be_visible()
+        expect(page.locator(".audio-playing-title")).to_have_text(LONG)
+        page.keyboard.press("Escape")
+        expect(mini_title).to_be_focused()
     page.locator("#audio-bar [data-audio-toggle]").click()
     bar_before = page.locator("#audio-bar").bounding_box()
     list_before = first.bounding_box()
