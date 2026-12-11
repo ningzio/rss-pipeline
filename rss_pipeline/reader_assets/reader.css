@@ -626,6 +626,9 @@ time,.count {
 .reader-ai-action:disabled {color:var(--ai-muted);cursor:default}
 .reader-ai-action-primary {border-color:var(--ai-accent);background:var(--ai-accent);color:var(--ai-page);font-weight:600}
 .reader-ai-action-primary:hover {filter:brightness(.94)}
+#reader-ai-copy {display:inline-grid;place-items:center}
+#reader-ai-copy > span {grid-area:1 / 1}
+.reader-ai-copy-width {visibility:hidden}
 .reader-ai-translation {
   position:absolute;
   z-index:24;
