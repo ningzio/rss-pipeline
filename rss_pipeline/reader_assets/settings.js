@@ -158,7 +158,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     controls.save.textContent = busy ? "正在保存…" : isYaml ? "保存高级配置" : path.startsWith("keys") ? "保存密钥配置" : "保存聚合";
     controls.validate.disabled = controls.reload.disabled = busy;
     controls.status.textContent = dirty || yamlDirty ? "有未保存的更改" : accountHasChanges() ? "白名单有未保存的更改" : "所有更改已保存";
-    savebar.hidden = runs || !path || path === "subscriptions" || path === "keys" || path === "aggregations" && !dirty;
+    savebar.hidden = runs || !path || path === "subscriptions" || ["keys", "aggregations"].includes(path) && !dirty;
     editor.setBusy(busy);
   }
 
@@ -455,6 +455,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     const tools = element("div", "settings-row-tools");
     tools.append(button("编辑", () => subscriptionDialog(entry), { style: "quiet" }));
     const more = element("details", "settings-more");
+    more.name = "settings-subscription-actions";
     const summary = element("summary", "button button-icon"); summary.setAttribute("aria-label", `更多操作 ${entry.title}`); summary.append(settingsIcon("more"));
     const menu = element("div", "settings-more-menu");
     menu.append(button("复制地址", async () => {
@@ -669,6 +670,19 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     else route(target.dataset.route);
   });
 
+  function dismissSubscriptionMenu(event) {
+    const open = root.querySelector(".settings-more[open]");
+    if (!open) return;
+    if (event.type === "keydown") {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      open.open = false;
+      open.querySelector("summary").focus({ preventScroll: true });
+    } else if (!open.contains(event.target)) open.open = false;
+  }
+  document.addEventListener("pointerdown", dismissSubscriptionMenu);
+  root.addEventListener("keydown", dismissSubscriptionMenu);
+
   const unload = (event) => { if (active && (dirty || yamlDirty || accountHasChanges())) { event.preventDefault(); event.returnValue = ""; } };
   window.addEventListener("beforeunload", unload);
 
@@ -695,7 +709,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     returnReading,
     hasChanges() { return dirty || yamlDirty || accountHasChanges(); },
     suspend() { active = false; configureSettingsAccount(null); clearTimeout(preparationTimer); clearTimeout(authTimer); clearSecrets(); root.hidden = true; document.body.classList.remove("settings-active"); },
-    destroy() { active = false; clearTimeout(preparationTimer); clearTimeout(authTimer); clearSecrets(); window.removeEventListener("beforeunload", unload); configureSettingsAccount(null); root.replaceChildren(); },
+    destroy() { active = false; clearTimeout(preparationTimer); clearTimeout(authTimer); clearSecrets(); window.removeEventListener("beforeunload", unload); document.removeEventListener("pointerdown", dismissSubscriptionMenu); root.removeEventListener("keydown", dismissSubscriptionMenu); configureSettingsAccount(null); root.replaceChildren(); },
   };
 }
 
