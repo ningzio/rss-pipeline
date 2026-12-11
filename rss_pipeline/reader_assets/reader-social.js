@@ -316,7 +316,7 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
       else if (segment.type === "quote") {
         const quote = element("blockquote", "social-quote");
         const head = element("div", "social-quote-head");
-        head.append(smallIcon("M8 4H3v7h5V4ZM3 11v3l3-3M17 4h-5v7h5V4Zm-5 7v3l3-3"), element("span", "social-quote-author", segment.author || "引用内容"), element("span", "", "引用"));
+        head.append(smallIcon("M8 4H3v7h5V4ZM3 11v3l3-3M17 4h-5v7h5V4Zm-5 7v3l3-3"), element("span", "social-quote-author", segment.author || "引用内容"));
         const layout = element("div", "social-quote-layout");
         const copy = element("div", "social-quote-copy");
         const body = element("div", "social-quote-body");

@@ -24,10 +24,6 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def install(context, base):
-    install_routes(context, base)
-
-
 def choose(page):
     if page.viewport_size["width"] < 768:
         page.locator("#continuity-views").click()
@@ -70,6 +66,8 @@ def normal(page, context, base, output, label):
     expect(page.locator("#refresh")).to_be_enabled()
     expect(page.locator("#unread-summary")).to_have_text(f"{TOTAL} 条未读")
     expect(page.locator("#list-keyboard-hint")).to_have_text("Enter 打开帖子　J / K 切换帖子")
+    expect(row(page, "quote").locator(".social-quote-head")).to_have_text("引用作者")
+    expect(row(page, "nested").locator(".social-quote-head").first).to_have_text("引用内容")
     capture(page, output, label + "-list", ".social-byline")
     measured = geometry(page)
     for entry in measured:
@@ -138,7 +136,7 @@ def states(browser, base, output, width, height, theme):
     for mode in ("loading", "failure", "empty", "no-sources", "directory-failure", "cached"):
         context = browser.new_context(viewport={"width": width, "height": height},
                                       color_scheme=theme, service_workers="block")
-        install(context, base)
+        install_routes(context, base)
         held, errors = [], []
         if mode == "no-sources":
             context.route("**/reader/api/subscriptions", lambda route: route.fulfill(
@@ -230,7 +228,7 @@ def main():
                 else:
                     route.continue_()
             context.route("**/*", external)
-            install(context, args.base_url)
+            install_routes(context, args.base_url)
             page = context.new_page()
             page.on("pageerror", lambda error: errors.append(str(error)))
             results[label] = normal(page, context, args.base_url, output, label)
