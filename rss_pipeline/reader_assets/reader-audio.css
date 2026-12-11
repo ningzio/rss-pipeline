@@ -7,12 +7,12 @@
 .audio-status-filter { max-width: 100%; min-height: 44px; padding: 0 8px; border: 1px solid var(--strong); border-radius: 0; background: var(--paper); color: var(--ink); font: 12px var(--ui); }
 .podcast-list { padding-top: 0; }
 .entry-with-audio { position: relative; }
-.podcast-entry { display: grid; grid-template-columns: 64px minmax(0,1fr) auto; gap: 18px; padding: 26px 0; border-bottom: 1px solid var(--line); }
+.podcast-entry { display: grid; grid-template-columns: 64px minmax(0,1fr) auto; gap: 18px; padding: 26px 0; }
 .podcast-entry .text-button { min-height: 44px; }
 .audio-cover { display: flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 64px; height: 64px; overflow: hidden; border: 1px solid var(--line); color: var(--muted); background: var(--side); font: 20px var(--song); }
 .audio-cover img { width: 100%; height: 100%; object-fit: cover; }
 .podcast-info { min-width: 0; }
-.podcast-title { display: block; min-height: 44px; width: 100%; padding: 0; border: 0; text-align: left; color: var(--ink); background: none; font: 400 23px/1.65 var(--reading); overflow-wrap: anywhere; cursor: pointer; }
+.podcast-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-height: 44px; width: 100%; padding: 0; border: 0; text-align: left; color: var(--ink); background: none; font: 400 23px/1.65 var(--reading); overflow-wrap: anywhere; cursor: pointer; }
 .podcast-title:hover { color: var(--accent); }
 .podcast-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 8px 0 4px; color: var(--muted); font: 12px/1.7 var(--ui); }
 .audio-kind { border: 1px solid var(--strong); padding: 0 6px; color: var(--ink); }
