@@ -471,7 +471,7 @@ def recovery_and_keyboard_flow(browser, base, output):
     page.keyboard.press("Tab")
     expect(page.locator("#reader-ai-copy")).to_be_focused()
     page.keyboard.press("Enter")
-    expect(page.locator("#reader-ai-copy")).to_have_text("已复制")
+    expect(page.locator("#reader-ai-copy")).to_have_accessible_name("已复制")
     assert page.evaluate("navigator.clipboard.readText()") == page.locator("#reader-ai-summary-copy").inner_text()
     no_overflow(page)
     page.keyboard.press("Escape")
