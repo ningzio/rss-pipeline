@@ -39,7 +39,7 @@ def verify(base, output, credential, engine, ai_source, service_workers):
                 context.route("**/reader/assets/reader-ai.js*", lambda route: route.fulfill(
                     path=ai_source, content_type="text/javascript"))
             page = context.new_page()
-            errors, console_errors, requests, checks, http_errors = [], [], [], [], []
+            errors, console_errors, requests, checks, http_errors, hit_tests = [], [], [], [], [], []
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
             page.on("request", lambda r: requests.append(r.post_data_json)
@@ -73,6 +73,7 @@ def verify(base, output, credential, engine, ai_source, service_workers):
                 activate(page.locator("#reader-ai"))
                 selector = "#reader-ai-summary" if kind == "summary" else "#reader-ai-translation-action"
                 hit = hit_target(page.locator(selector))
+                hit_tests.append(hit)
                 activate(page.locator(selector))
                 return hit
 
@@ -96,6 +97,9 @@ def verify(base, output, credential, engine, ai_source, service_workers):
                 expect(page.locator(state)).to_contain_text("正在")
                 page.screenshot(path=str(output / (name + "-" + kind + "-loading.png")))
                 completed(kind)
+                if mobile and kind == "translation":
+                    activate(page.get_by_role("button", name="译文优先", exact=True))
+                    expect(page.locator("#reader-ai-result-content")).to_be_in_viewport()
                 page.screenshot(path=str(output / (name + "-" + kind + "-complete.png")))
                 assert hit["unobstructed"]
                 # These calls use actual HTTP SSE, persistence and usage.
@@ -260,6 +264,7 @@ def verify(base, output, credential, engine, ai_source, service_workers):
             rows.append({"scenario": name, "input": "touch tap" if mobile else "mouse click",
                          "viewport": page.viewport_size, "user_agent": page.evaluate("navigator.userAgent"),
                          "checks": checks, "requests": requests, "guest_ai_requests": len(guest_requests),
+                         "hit_tests": hit_tests,
                          "page_errors": errors, "console_errors": console_errors,
                          "expected_http_failures": http_errors,
                          "service_worker_controlled": page.evaluate("navigator.serviceWorker.controller !== null"),
