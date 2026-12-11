@@ -9,7 +9,7 @@ import asyncio
 import math
 import sqlite3
 import time
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
@@ -218,6 +218,7 @@ class UsageScope:
     kind: str | None = None
     session_id: str | None = None
     deadline: float | None = field(default=None, repr=False)
+    call_guard: Callable[["ModelCall"], Awaitable[dict]] | None = field(default=None, repr=False)
     request_id: str = field(default_factory=lambda: uuid4().hex)
     _next_index: int = field(default=0, init=False, repr=False)
 
@@ -264,6 +265,7 @@ class ModelCall:
         self.output_characters = self.output_cjk = 0
         self.counters: dict = {}
         self.price = PriceSnapshot()
+        self.arguments: dict = {}
 
     def capture(self, response) -> None:
         usage = next((value for key in ("usage", "usageMetadata", "usage_metadata")
@@ -282,6 +284,8 @@ class ModelCall:
     async def __aenter__(self):
         if self.scope is not None:
             self.price = await asyncio.to_thread(self.scope.store.price_snapshot, self.config)
+            if self.scope.call_guard is not None:
+                self.arguments = await self.scope.call_guard(self)
         return self
 
     async def __aexit__(self, exc_type, exc, traceback):

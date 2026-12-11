@@ -33,6 +33,7 @@ rss_pipeline = [
     "admin_assets/*.css",
     "admin_assets/*.js",
     "reader_page.html",
+    "reader_test_login.html",
     "settings_page.html",
     "reader_assets/*.css",
     "reader_assets/*.js",

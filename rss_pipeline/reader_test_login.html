@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>测试登录 · 漫读</title>
+  <link rel="stylesheet" href="/reader/assets/account.css">
+</head>
+<body class="account-surface">
+  <header class="ac-top"><a href="/reader">漫读</a></header>
+  <main class="ac-layout">
+    <div>
+      <h1>测试登录</h1>
+      <p class="ac-muted">用于阅读与 AI 总结、翻译验收。</p>
+    </div>
+    <section class="ac-main" aria-label="测试凭证登录">
+      <p>请输入维护者提供的临时凭证。会话最长保留一小时。</p>
+      <!-- error -->
+      <form method="post" action="/reader/api/auth/test-login" autocomplete="off">
+        <label for="test-token">测试凭证</label>
+        <input id="test-token" name="token" type="password" required
+               maxlength="64" autocomplete="off" spellcheck="false">
+        <button class="ac-primary ac-continue" type="submit">登录并返回阅读</button>
+      </form>
+      <p class="ac-privacy">此账户没有管理权限。AI 调用有配额限制，验收结束后请退出账户。</p>
+    </section>
+  </main>
+</body>
+</html>
