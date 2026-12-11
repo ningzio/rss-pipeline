@@ -372,10 +372,11 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
 .continuity .video-inline .text-button { font-size:12px; }
 
 .continuity .notification-list .continuity-entry-row .entry { grid-template-columns:150px minmax(0,1fr) 90px; gap:20px; min-height:80px; padding:16px var(--list-gutter); }
+.continuity .notification-list .continuity-entry-row { border-bottom:0; }
 .continuity .notification-list .continuity-entry-row.returned::after { left:calc(170px + var(--list-gutter)); }
 .continuity .notification-list .entry-source { align-items:center; padding-top:0; font-size:12px; gap:10px; }
 .continuity .notification-list .entry-source .source-monogram { width:26px; min-width:26px; height:26px; font-size:10px; }
-.continuity .notification-list .entry-content .entry-title { font:600 15px/1.5 var(--ui); margin-bottom:4px; }
+.continuity .notification-list .entry-content .entry-title { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; font:600 15px/1.5 var(--ui); margin-bottom:4px; }
 .continuity .notification-list .entry.read .entry-title { font-weight:400; }
 .continuity .notification-list .entry-content .entry-excerpt { font:13px/1.6 var(--ui); }
 .continuity .notification-list .entry-meta > .entry-end { padding-top:4px; gap:6px; font-size:12px; }
