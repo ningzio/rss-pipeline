@@ -28,7 +28,7 @@
 .audio-row-progress::-webkit-progress-value { background: var(--accent); }
 .audio-row-progress::-moz-progress-bar { background: var(--accent); }
 .audio-more { position: relative; }
-.audio-more > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.audio-more > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: center; min-width: 44px; }
 .audio-more > summary::-webkit-details-marker { display: none; }
 .audio-more-menu { position: absolute; top: 100%; right: 0; z-index: 4; display: flex; flex-direction: column; width: 160px; border: 1px solid var(--strong); background: var(--paper); padding: 6px; }
 .audio-more-menu .text-button { width: 100%; padding: 0 8px; text-align: left; }
@@ -37,6 +37,7 @@
 .audio-bar .audio-cover { width: 44px; height: 44px; font-size: 16px; }
 .audio-bar-title { display: flex; flex: 1 1 200px; min-width: 0; align-items: flex-start; flex-direction: column; border: 0; background: transparent; color: var(--ink); font: 14px/1.6 var(--ui); padding: 0; text-align: left; max-height: 52px; overflow: hidden; cursor: pointer; overflow-wrap: anywhere; }
 .audio-bar-kind { display: block; color: var(--muted); font-size: 11px; }
+.audio-bar-name { display: block; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .audio-controls { display: flex; align-items: center; justify-content: center; gap: 16px; }
 .audio-time { display: flex; flex: 1 1 180px; flex-direction: column; min-width: 0; gap: 4px; }
 .audio-seek { width: 100%; min-height: 24px; margin: 0; accent-color: var(--accent); cursor: pointer; }
@@ -46,7 +47,7 @@
 .has-audio-player .reader-scroller { padding-bottom: 180px; }
 .has-audio-player .reader-tools { bottom: calc(100px + var(--safe-bottom)); }
 .has-audio-player .share-toast { bottom: calc(100px + var(--safe-bottom)); }
-.audio-panel { position: fixed; inset: 0; width: min(640px,calc(100% - 64px)); max-width: 100%; max-height: calc(100dvh - 64px); padding: 0; margin: auto; border: 1px solid var(--strong); border-radius: 0; background: var(--paper); color: var(--ink); overflow: auto; }
+.audio-panel { position: fixed; z-index: 18; inset: 0; width: min(640px,calc(100% - 64px)); max-width: 100%; max-height: calc(100dvh - 64px); padding: 0; margin: auto; border: 1px solid var(--strong); border-radius: 0; background: var(--paper); color: var(--ink); overflow: auto; }
 .audio-panel::backdrop { background: rgb(0 0 0 / .28); }
 .audio-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 24px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--paper); z-index: 2; }
 .audio-panel-head h2 { margin: 0; font: 400 25px/1.5 var(--song); }
