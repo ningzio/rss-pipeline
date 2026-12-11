@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 NAMES = ("desktop-light", "mobile-light", "desktop-dark", "mobile-dark")
 
 
-def serve(state, port):
+def serve(state, port, *, ssl_certfile=None, ssl_keyfile=None):
     import uvicorn
 
     import rss_pipeline.ai as ai_module
@@ -50,12 +50,14 @@ def serve(state, port):
             assert kw["max_tokens"] == 2048  # Real provider-bound test budget.
             if kw.get("stream"):
                 async def chunks():
+                    await asyncio.sleep(.8)
                     for text in ("这篇合成文章介绍如何", "用小工具逐步解决问题。"):
                         yield {"choices": [{"delta": {"content": text}, "finish_reason": None}]}
                         await asyncio.sleep(.08)
                     yield {"choices": [{"delta": {}, "finish_reason": "stop"}]}
                     yield {"usage": {"prompt_tokens": 40, "completion_tokens": 18}}
                 return chunks()
+            await asyncio.sleep(.8)
             # Exercise a model reply omitting the inert class="" attributes
             # retained by the feed sanitizer through the HTTP/UI path.
             return {"choices": [{"message": {"content": kw["messages"][-1]["content"].replace(
@@ -80,7 +82,26 @@ def serve(state, port):
             yield
 
     app.router.lifespan_context = lifespan
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="info", proxy_headers=True)
+    uvicorn.run(app, host="127.0.0.1", port=port, log_level="info", proxy_headers=True,
+                ssl_certfile=ssl_certfile, ssl_keyfile=ssl_keyfile)
+
+
+def activate(locator):
+    if locator.page.viewport_size["width"] < 768:
+        locator.tap()
+    else:
+        locator.click()
+
+
+def hit_target(locator):
+    result = locator.evaluate("""element => {
+      const r = element.getBoundingClientRect();
+      const target = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return {id: element.id, x: r.x, y: r.y, width: r.width, height: r.height,
+              target: target?.id || target?.tagName, unobstructed: element.contains(target)};
+    }""")
+    assert result["unobstructed"], result
+    return result
 
 
 def verify(base, output, credential):
@@ -95,10 +116,20 @@ def verify(base, output, credential):
         version = browser.version
         for name in NAMES:
             width, height = (1440, 900) if name.startswith("desktop") else (390, 844)
+            touch = width < 768
             context = browser.new_context(viewport={"width": width, "height": height},
+                                          has_touch=touch, is_mobile=touch,
                                           color_scheme=name.rsplit("-", 1)[1],
                                           service_workers="block")
             page = context.new_page()
+            page.add_init_script("""window.__readerAIInputEvents = [];
+              for (const type of ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'click']) {
+                document.addEventListener(type, event => {
+                  if (!event.target.closest('#reader-ai, #reader-ai-menu')) return;
+                  window.__readerAIInputEvents.push({type, target: event.target.id || event.target.tagName,
+                    pointerType: event.pointerType || null, trusted: event.isTrusted});
+                }, true);
+              }""")
             errors, ai_responses = [], []
             streams = {}
             cdp = context.new_cdp_session(page)
@@ -130,7 +161,7 @@ def verify(base, output, credential):
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.screenshot(path=str(output / (name + "-login.png")))
             page.get_by_label("测试凭证", exact=True).fill(credential)
-            page.get_by_role("button", name="登录并返回阅读").click()
+            activate(page.get_by_role("button", name="登录并返回阅读"))
             expect(page).to_have_url(base + "/reader")
             expect(page.locator("#reader-account")).to_have_attribute("aria-label", "账户菜单")
             session = context.request.get(base + "/reader/api/auth/session").json()
@@ -141,17 +172,28 @@ def verify(base, output, credential):
             assert cookie_flags["secure"] and cookie_flags["httpOnly"]
             assert cookie_flags["sameSite"] == "Lax"
             assert cookie_flags["expires"] <= time.time() + 3600
-            page.locator(".entry", has_text="Small tools · " + name).click()
+            activate(page.locator(".entry", has_text="Small tools · " + name))
             expect(page.locator("#reader-ai")).to_be_visible()
             assert not ai_responses  # No AI on initial page/article load.
-            page.locator("#reader-ai").click()
-            page.locator("#reader-ai-summary").click()
+            hit_tests = [hit_target(page.locator("#reader-ai"))]
+            activate(page.locator("#reader-ai"))
+            hit_tests.append(hit_target(page.locator("#reader-ai-summary")))
+            page.screenshot(path=str(output / (name + "-menu.png")))
+            with page.expect_request("**/reader/api/ai/generate") as summary_request:
+                activate(page.locator("#reader-ai-summary"))
+            expect(page.locator("#reader-ai-summary-status")).to_contain_text("正在")
+            expect(page.locator("#reader-ai-summary-waiting")).to_be_visible()
+            page.screenshot(path=str(output / (name + "-summary-loading.png")))
             expect(page.locator("#reader-ai-summary-status")).to_contain_text("已完成")
             expect(page.locator("#reader-ai-summary-copy")).to_contain_text("小工具逐步解决问题")
             page.screenshot(path=str(output / (name + "-summary.png")))
-            page.locator("#reader-ai-panel-close").click()
-            page.locator("#reader-ai").click()
-            page.locator("#reader-ai-translation-action").click()
+            activate(page.locator("#reader-ai-panel-close"))
+            activate(page.locator("#reader-ai"))
+            hit_tests.append(hit_target(page.locator("#reader-ai-translation-action")))
+            with page.expect_request("**/reader/api/ai/generate") as translation_request:
+                activate(page.locator("#reader-ai-translation-action"))
+            expect(page.locator("#reader-ai-translation-state")).to_contain_text("正在")
+            page.screenshot(path=str(output / (name + "-translation-loading.png")))
             expect(page.locator("#reader-ai-translation-state")).to_contain_text("翻译完成")
             assert page.locator("#reader-ai-source-content").inner_text().count("Read the guide.") == 18
             assert page.locator("#reader-ai-result-content").inner_text().count("阅读指南。") == 18
@@ -159,13 +201,22 @@ def verify(base, output, credential):
             if width < 768:
                 # The source is intentionally long; show the completed translation
                 # through the real mobile ordering control in the evidence.
-                page.get_by_role("button", name="译文优先", exact=True).click()
+                activate(page.get_by_role("button", name="译文优先", exact=True))
                 expect(page.locator("#reader-ai-result-content")).to_be_in_viewport()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.screenshot(path=str(output / (name + "-translation.png")))
             assert len(ai_responses) == 2
             assert all(r["status"] == 200 and r["type"].startswith("text/event-stream")
                        and r["cache_control"] == "no-store" for r in ai_responses)
+            ai_requests = [request.value.post_data_json
+                           for request in (summary_request, translation_request)]
+            assert [request["kind"] for request in ai_requests] == ["summary", "translation"]
+            assert all(request["feed_id"] == "acceptance-feed" for request in ai_requests)
+            input_events = page.evaluate("window.__readerAIInputEvents")
+            assert all(event["trusted"] for event in input_events)
+            if touch:
+                assert any(event["type"] == "touchend" for event in input_events)
+                assert any(event["pointerType"] == "touch" for event in input_events)
             # Capture received SSE bytes without waiting on Response.finished():
             # the Reader cancels its fetch once it sees the terminal event.
             assert len(streams) == 2
@@ -185,6 +236,7 @@ def verify(base, output, credential):
             assert set(admin.values()) == {403}
 
             guest = browser.new_context(viewport={"width": width, "height": height},
+                                        has_touch=touch, is_mobile=touch,
                                         color_scheme=name.rsplit("-", 1)[1], service_workers="block")
             gp = guest.new_page()
             guest_ai = []
@@ -192,24 +244,34 @@ def verify(base, output, credential):
             gp.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
             gp.on("request", lambda req: guest_ai.append(req.url) if "/reader/api/ai/" in req.url else None)
             gp.goto(base + "/reader")
-            gp.locator(".entry", has_text="Small tools · " + name).click()
-            gp.locator("#reader-ai").click()
-            gp.locator("#reader-ai-summary").click()
+            activate(gp.locator(".entry", has_text="Small tools · " + name))
+            activate(gp.locator("#reader-ai"))
+            activate(gp.locator("#reader-ai-summary"))
             expect(gp.locator("#reader-ai-login-guide")).to_be_visible()
+            expect(gp.locator("#reader-ai-login-message")).to_contain_text("快速总结")
             gp.screenshot(path=str(output / (name + "-guest-wall.png")))
+            activate(gp.locator("#reader-ai-login-continue"))
+            activate(gp.locator("#reader-ai"))
+            activate(gp.locator("#reader-ai-translation-action"))
+            expect(gp.locator("#reader-ai-login-guide")).to_be_visible()
+            expect(gp.locator("#reader-ai-login-message")).to_contain_text("全文翻译")
+            gp.screenshot(path=str(output / (name + "-guest-translation-wall.png")))
             assert not guest_ai
             anonymous = guest.request.post(base + "/reader/api/ai/generate", data={}).status
             assert anonymous == 401
             assert not errors, errors
             matrix.append({"scenario": name, "viewport": [width, height],
+                           "input_method": "touch tap" if touch else "mouse click",
+                           "input_events": input_events, "hit_tests": hit_tests,
+                           "summary_and_translation_loading_visible": True,
                            "actual_form_login": True, "secure_cookie_flags": cookie_flags,
-                           "identity": session, "ai_responses": ai_responses,
+                           "identity": session, "ai_requests": ai_requests, "ai_responses": ai_responses,
                            "sse_events": sse_events,
                            "original_and_translation_paragraphs": 18,
                            "anonymous_ai_requests_before_click": 0,
                            "anonymous_login_wall": True, "anonymous_api_status": anonymous,
                            "admin_api_status": admin, "javascript_errors": errors})
-            page.locator("#reader-ai-translation-close").click()
+            activate(page.locator("#reader-ai-translation-close"))
             # The UI account menu's logout follows the same persisted session path.
             context.request.post(base + "/reader/api/auth/logout", headers={"Origin": base})
             assert not context.request.get(base + "/reader/api/auth/session").json()["authenticated"]
