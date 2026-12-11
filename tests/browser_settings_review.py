@@ -23,6 +23,47 @@ def geometry(locator):
     }""")
 
 
+def reading_preferences(browser, base, output, width, theme, result):
+    """Discover preferences through the account and the existing tab route."""
+    context = browser.new_context(
+        ignore_https_errors=True, service_workers="block", color_scheme=theme,
+        viewport={"width": width, "height": 1000 if width == 1440 else 844},
+        has_touch=width == 390, is_mobile=width == 390,
+    )
+    page = context.new_page()
+    page.on("pageerror", lambda error: result["js_errors"].append(str(error)))
+    page.on("console", lambda msg: result["console_errors"].append(msg.text)
+            if msg.type == "error" else None)
+    page.goto(base + "/reader/settings?tab=account")
+    guest_link = page.locator("#reading-info").get_by_role("link", name="阅读偏好", exact=True)
+    expect(guest_link).to_be_visible()
+    guest_link.tap() if width == 390 else guest_link.click()
+    expect(page.get_by_role("heading", name="阅读偏好", exact=True)).to_be_visible()
+    page.screenshot(path=str(output / f"{width}-{theme}-guest-reading-preferences.png"))
+    page.go_back()
+    page.locator(".settings-account-panel").get_by_role("button", name="登录", exact=True).click()
+    page.get_by_role("button", name="使用 Google 登录", exact=True).click()
+    page.get_by_role("link", name="受邀读者", exact=True).click()
+    link = page.locator("#reading-info").get_by_role("link", name="阅读偏好", exact=True)
+    expect(link).to_be_visible()
+    expect(link).to_have_attribute("href", "/reader/settings?tab=account&section=reading-info")
+    assert geometry(link)["height"] >= 44
+    page.screenshot(path=str(output / f"{width}-{theme}-account-preferences-entry.png"))
+    link.tap() if width == 390 else link.click()
+    expect(page).to_have_url(base + "/reader/settings?tab=account&section=reading-info")
+    expect(page.get_by_role("heading", name="阅读偏好", exact=True)).to_be_visible()
+    expect(page.locator('[name="read-mode"]')).to_have_count(3)
+    page.screenshot(path=str(output / f"{width}-{theme}-reading-preferences.png"))
+    page.get_by_role("radio", name="滑出列表顶部时", exact=False).check()
+    page.reload()
+    expect(page.get_by_role("radio", name="滑出列表顶部时", exact=False)).to_be_checked()
+    page.go_back()
+    expect(page.locator("#reading-info").get_by_role("link", name="阅读偏好", exact=True)).to_be_visible()
+    context.close()
+    return {"passed": True, "data": {"route": "?tab=account&section=reading-info",
+                                      "guest": True, "non_admin": True, "back": True, "reload": True}}
+
+
 def run(base, output, baseline_assets=None):
     output.mkdir(parents=True, exist_ok=True)
     result = {"checks": [], "js_errors": [], "console_errors": []}
@@ -34,7 +75,7 @@ def run(base, output, baseline_assets=None):
                 context = browser.new_context(
                     ignore_https_errors=True, service_workers="block",
                     viewport={"width": width, "height": 1000 if width == 1440 else 844},
-                    color_scheme=theme,
+                    color_scheme=theme, has_touch=width == 390, is_mobile=width == 390,
                 )
                 if baseline_assets:
                     def serve_asset(name):
@@ -67,6 +108,24 @@ def run(base, output, baseline_assets=None):
                 page.locator("#settings-token").fill("settings-fixture-only")
                 page.get_by_role("button", name="解锁设置", exact=True).click()
                 expect(page.get_by_role("button", name="添加订阅", exact=True)).to_be_visible()
+                statuses = page.locator(".settings-status").evaluate_all("""es=>es.map(e=>({
+                  label:e.getAttribute('aria-label'),title:e.title,role:e.getAttribute('role'),
+                  text:e.textContent,icon:getComputedStyle(e.querySelector('svg')).display,
+                  width:e.getBoundingClientRect().width}))""")
+                labels = {"更新正常": "正常", "准备中": "准备", "暂停中": "暂停", "订阅失效": "失效"}
+                verify("compact_status_preserves_information", all(
+                    entry["role"] == "img" and entry["title"] == entry["label"]
+                    and entry["label"] in labels and entry["text"] == labels[entry["label"]]
+                    and entry["icon"] != "none" and entry["width"] <= (64 if width == 1440 else 78)
+                    for entry in statuses) and {entry["label"] for entry in statuses} == set(labels), statuses)
+                borders = page.locator(".settings-sub-row").evaluate_all(
+                    "es=>es.map(e=>getComputedStyle(e).borderBottomWidth)")
+                verify("subscription_rows_no_repeated_dividers", set(borders) == {"0px"}, borders)
+                if width == 1440:
+                    expect(page.locator(".settings-sub-head")).to_have_css("border-bottom-width", "1px")
+                shot("compact-subscriptions")
+                page.locator(".settings-sub-row").last.scroll_into_view_if_needed()
+                shot("compact-subscriptions-states")
                 menus = page.locator(".settings-more")
                 first = menus.first
                 first.locator("summary").click()
@@ -197,6 +256,11 @@ def run(base, output, baseline_assets=None):
                 page.unroute("**/admin/api/config", long_names)
 
                 page.goto(base + "/reader/settings?tab=ai")
+                expect(page.locator(".settings-entity").first).to_be_visible()
+                borders = page.locator(".settings-entity").evaluate_all(
+                    "es=>es.map(e=>getComputedStyle(e).borderBottomWidth)")
+                verify("provider_rows_no_repeated_dividers", set(borders) == {"0px"}, borders)
+                shot("providers-without-dividers")
                 page.get_by_role("button", name="添加提供商", exact=True).click()
                 page.get_by_role("tab", name="自定义模型 API", exact=True).click()
                 page.get_by_role("textbox", name="Provider ID", exact=True).fill("review-save-provider")
@@ -249,6 +313,9 @@ def run(base, output, baseline_assets=None):
                     checks["provider_add_delete_persisted"] = True
                 result["checks"].append(checks)
                 context.close()
+                if not baseline_assets:
+                    checks["account_reading_preferences_entry"] = reading_preferences(
+                        browser, base, output, width, theme, result)
         browser.close()
     (output / "results.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))
     assert not result["js_errors"], result
