@@ -337,7 +337,7 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
 .continuity .picture-preview img { display:block; width:100%; height:auto; }
 .continuity .picture-preview.unknown-size { aspect-ratio:3/2; min-height:0; }
 .continuity .picture-preview.unknown-size img { position:absolute; inset:0; height:100%; object-fit:contain; }
-.continuity .picture-preview.unknown-size .picture-error { position:absolute; inset:0; display:grid; place-items:center; padding:8px; font-size:12px; line-height:1.5; }
+.continuity .picture-preview:is(.unknown-size,.picture-failed) .picture-error { position:absolute; inset:0; display:grid; place-items:center; padding:8px 8px 40px; font-size:12px; line-height:1.5; }
 .continuity .picture-provenance { position:absolute; bottom:12px; left:12px; display:flex; gap:10px; padding:6px 10px; border-radius:4px; background:var(--page); color:var(--muted); font:11px/1.5 var(--ui); }
 .continuity .picture-provenance .entry-time { font:inherit; }
 .continuity .picture-entry .picture-title { margin:10px 0 4px; font:500 14px/1.6 var(--ui); letter-spacing:0; }
