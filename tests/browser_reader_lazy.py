@@ -55,7 +55,7 @@ def walk(context, base, out, width, subscriptions):
     nav = "#view-rail" if width >= 768 else "#view-bottom"
     for view_id in ("article", "social", "picture", "video", "notification", "podcast"):
         expect(page.locator(nav + ' [data-view="' + view_id + '"] .count')).to_have_text(
-            re.compile(r"^\d+ / \d+$")
+            re.compile(r"^\d+$")
         )
     assert count_responses, count_responses
     assert sum("/reader/api/view-counts" in url for url in requests) == 1, requests
@@ -89,13 +89,13 @@ def walk(context, base, out, width, subscriptions):
     expect(page.locator(".entry")).to_have_count(18)
     ready(page)
     assert feeds(requests) == Counter({"/feeds/articles-zh.xml": 1})
-    expect(page.locator('#view-rail [data-view="article"] .count')).to_have_text("25 / 25")
+    expect(page.locator('#view-rail [data-view="article"] .count')).to_have_text("25")
     requests.clear()
     source(page, "全部")
     expect(page.locator(".entry")).to_have_count(25)
     ready(page)
     assert feeds(requests) == paths(subscriptions, "article") - Counter({"/feeds/articles-zh.xml": 1})
-    expect(page.locator('#view-rail [data-view="article"] .count')).to_have_text("25 / 25")
+    expect(page.locator('#view-rail [data-view="article"] .count')).to_have_text("25")
 
     requests.clear()
     view(page, "social")
@@ -250,7 +250,7 @@ def walk(context, base, out, width, subscriptions):
         retry_page.locator("#continuity-refresh").click()
     for view_id in ("article", "social", "picture", "video", "notification", "podcast"):
         expect(retry_page.locator(nav + ' [data-view="' + view_id + '"] .count')).to_have_text(
-            re.compile(r"^\d+ / \d+$")
+            re.compile(r"^\d+$")
         )
     assert not retry_errors, retry_errors
     retry_page.close()

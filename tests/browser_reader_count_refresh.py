@@ -70,7 +70,7 @@ def verify(page, base, output, label, action, personal=False):
     assert total > 1
     expect(page.locator('.entry.unread')).to_have_count(total)
     tab = page.locator('#view-rail [data-view="article"]')
-    expect(tab.locator('.count')).to_have_text(f'{total} / {total}')
+    expect(tab.locator('.count')).to_have_text(str(total))
     if personal:
         # Wait for the account namespace through a read-only state probe. All
         # authentication and read mutations still use the visible controls.
@@ -112,7 +112,7 @@ def verify(page, base, output, label, action, personal=False):
             page.locator('#back-to-list').click()
             expect(page.locator('#reader-layer')).to_be_hidden()
     expect(page.locator('#unread-summary')).to_have_text(f'{expected} 篇未读')
-    expect(tab.locator('.count')).to_have_text(f'{expected} / {total}')
+    expect(tab.locator('.count')).to_have_text(str(expected))
     expect(tab).to_have_attribute('data-count-unread', str(expected))
     assert len(snapshots) > before, 'Read changes must fetch a fresh count snapshot'
     assert sum('/reader/api/subscriptions' in item['url'] for item in requests) == directory_before
@@ -120,12 +120,12 @@ def verify(page, base, output, label, action, personal=False):
         route, response, data = held.pop()
         route.fulfill(response=response, json=data)
         page.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
-        expect(tab.locator('.count')).to_have_text(f'{expected} / {total}')
+        expect(tab.locator('.count')).to_have_text(str(expected))
         assert any('/reader/api/view-counts' in item['url'] for item in requests[before:])
     if page.viewport_size['width'] < 768:
         page.locator('#continuity-views').click()
         expect(page.locator('#view-bottom [data-view="article"] .count')).to_have_text(
-            f'{expected} / {total}',
+            str(expected),
         )
     page.screenshot(path=str(output / f'{label}-{action}-after.png'))
     return {'before_snapshot_count': before, 'after_snapshot_count': len(snapshots),

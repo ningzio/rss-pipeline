@@ -27,7 +27,7 @@ export function parseSSEFrame(frame) {
   }
   if (!data.length) return null;
   try { return { event, data: JSON.parse(data.join("\n")) }; }
-  catch { throw new Error("AI 服务返回了无法读取的事件。"); }
+  catch { throw new Error("暂时无法读取生成结果，请重试。"); }
 }
 
 export function createSSEParser(onEvent) {
@@ -82,6 +82,8 @@ export function mountReaderAI(options) {
   const sourcePane = sourceContent.closest(".reader-ai-translation-pane");
   const resultPane = resultContent.closest(".reader-ai-translation-pane");
   const copyLabel = copyButton.querySelector(".reader-ai-copy-label");
+  const panelHead = panel.querySelector(".reader-ai-panel-head");
+  let sheetGesture = null;
 
   const setMenu = open => {
     menu.hidden = !open;
@@ -97,8 +99,18 @@ export function mountReaderAI(options) {
     else trigger.focus({ preventScroll: true });
     restoreFocus = null;
   }
+  function syncPanelMode() {
+    if (panel.hidden || panel.open && panel.matches(":modal") === mobile.matches) return;
+    const focused = panel.contains(document.activeElement) ? document.activeElement : null;
+    if (panel.open) panel.close();
+    if (mobile.matches) panel.showModal();
+    else panel.show();
+    focused?.focus({ preventScroll: true });
+  }
   function closePanel(focus = true) {
     if (restoreFocus && panel.contains(restoreFocus)) restoreFocus = trigger;
+    sheetGesture = null;
+    if (panel.open) panel.close();
     panel.hidden = true;
     document.body.classList.remove("reader-ai-panel-open");
     if (focus) restoreReaderFocus();
@@ -164,12 +176,12 @@ export function mountReaderAI(options) {
       summaryError.hidden = true;
       summaryWaiting.hidden = false;
       copyButton.hidden = true;
-      summaryStatus.textContent = "正在准备总结…";
-      requestAnimationFrame(() => panelClose.focus({ preventScroll: true }));
+      summaryStatus.textContent = "正在生成总结…";
+      syncPanelMode();
+      panelClose.focus({ preventScroll: true });
       return;
     }
-    panel.hidden = true;
-    document.body.classList.remove("reader-ai-panel-open");
+    closePanel(false);
     translationError.hidden = true;
     translationState.hidden = false;
     translationState.textContent = "正在准备全文翻译…";
@@ -199,20 +211,16 @@ export function mountReaderAI(options) {
     const panes = translatedFirst ? [resultPane, sourcePane] : [sourcePane, resultPane];
     if (translationPanes.firstElementChild !== panes[0]) translationPanes.replaceChildren(...panes);
   }
-  function finish(kind, event) {
+  function finish(kind) {
     if (kind === "summary") {
       summaryWaiting.hidden = true;
       summaryError.hidden = true;
-      summaryStatus.textContent = event.data.origin === "preprocess"
-        ? "已就绪 · 预处理产物"
-        : "已完成 · 原文未被改写";
+      summaryStatus.textContent = "总结已完成 · 原文未被改写";
       summaryResult = summaryCopy.textContent;
       copyButton.hidden = !summaryResult;
     } else {
       translationState.hidden = false;
-      translationState.textContent = event.data.origin === "preprocess"
-        ? "译文已就绪 · 预处理产物"
-        : "翻译完成 · 原文未被改写";
+      translationState.textContent = "翻译完成 · 原文未被改写";
     }
   }
   function fail(kind, error) {
@@ -246,14 +254,12 @@ export function mountReaderAI(options) {
         meta = event.data;
         if (typeof meta?.request_id !== "string" || meta.kind !== kind
             || !["preprocess", "runtime", "miss"].includes(meta.cache)) {
-          throw new Error("AI 服务返回了不完整的请求状态。");
+          throw new Error("生成结果不完整，请重试。");
         }
-        if (kind === "summary") summaryStatus.textContent = meta.cache === "preprocess"
-          ? "已命中预处理结果…" : "正在生成总结…";
-        else translationState.textContent = meta.cache === "preprocess"
-          ? "已命中预处理译文…" : "正在准备全文翻译…";
+        if (kind === "summary") summaryStatus.textContent = "正在生成总结…";
+        else translationState.textContent = "正在翻译全文…";
       } else if (event.event === "delta" && typeof event.data?.text === "string") {
-        if (!meta) throw new Error("AI 服务返回了顺序错误的事件。");
+        if (!meta) throw new Error("生成结果不完整，请重试。");
         accumulated.push(event.data.text);
         if (kind === "summary") {
           summaryWaiting.hidden = true;
@@ -261,7 +267,7 @@ export function mountReaderAI(options) {
           summaryCopy.textContent += event.data.text;
           summaryStatus.textContent = "正在生成总结…";
         } else {
-          translationState.textContent = "正在流式生成译文…";
+          translationState.textContent = "正在翻译全文…";
           renderTranslatedHTML(accumulated.join(""), resultContent, entry.baseURL);
         }
       } else if (event.event === "done") {
@@ -269,10 +275,10 @@ export function mountReaderAI(options) {
             || typeof event.data.artifact_id !== "string"
             || !["preprocess", "realtime"].includes(event.data.origin)
             || typeof event.data.usage?.estimated !== "boolean") {
-          throw new Error("AI 服务返回了不完整的完成状态。");
+          throw new Error("生成结果不完整，请重试。");
         }
         sawDone = true;
-        finish(kind, event);
+        finish(kind);
       } else if (event.event === "error") {
         sawError = true;
         if (event.data?.code === "authentication_required") { showLogin(kind); return; }
@@ -380,6 +386,46 @@ export function mountReaderAI(options) {
     if (!menu.hidden && !menu.contains(event.target) && event.target !== trigger) setMenu(false);
   });
   panelClose.addEventListener("click", () => { abortRequest(); closePanel(); });
+  panel.addEventListener("cancel", event => {
+    event.preventDefault();
+    event.stopPropagation();
+    abortRequest();
+    closePanel();
+  });
+  panel.addEventListener("keydown", event => {
+    if (event.key !== "Tab" || !panel.matches(":modal")) return;
+    // The reader has its own Tab loop. A modal sheet owns the inner loop.
+    event.stopPropagation();
+    const targets = [...panel.querySelectorAll("button, a[href], [tabindex='0']")]
+      .filter(node => !node.disabled && node.getClientRects().length
+        && getComputedStyle(node).visibility !== "hidden");
+    const index = targets.indexOf(document.activeElement);
+    if (event.shiftKey ? index <= 0 : index === targets.length - 1) {
+      event.preventDefault();
+      targets[event.shiftKey ? targets.length - 1 : 0]?.focus({ preventScroll: true });
+    }
+  });
+  // Drag from the title/handle only, so scrolling or selecting the summary
+  // never dismisses it. Pointer capture keeps the gesture on the sheet.
+  panelHead.addEventListener("pointerdown", event => {
+    if (!panel.matches(":modal") || event.pointerType !== "touch" || !event.isPrimary
+        || event.target.closest("button")) return;
+    sheetGesture = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    panelHead.setPointerCapture(event.pointerId);
+  });
+  panelHead.addEventListener("pointerup", event => {
+    if (sheetGesture?.id !== event.pointerId) return;
+    const dx = Math.abs(event.clientX - sheetGesture.x);
+    const dy = event.clientY - sheetGesture.y;
+    sheetGesture = null;
+    if (panel.matches(":modal") && dy >= 56 && dy > dx * 1.5) {
+      abortRequest();
+      closePanel();
+    }
+  });
+  for (const name of ["pointercancel", "lostpointercapture"]) {
+    panelHead.addEventListener(name, () => { sheetGesture = null; });
+  }
   summaryRetry.addEventListener("click", () => retry("summary"));
   translationRetry.addEventListener("click", () => retry("translation"));
   for (const button of focusButtons) button.addEventListener("click", () => setTranslationFocus(button.dataset.translationFocus));
@@ -409,7 +455,7 @@ export function mountReaderAI(options) {
     } catch { summaryStatus.textContent = "无法访问剪贴板，请手动选择总结文本复制。"; }
   });
   window.addEventListener("pagehide", suspend);
-  mobile.addEventListener("change", syncTranslationOrder);
+  mobile.addEventListener("change", () => { syncTranslationOrder(); syncPanelMode(); });
   window.addEventListener("reader:identitychange", () => {
     const kind = !panel.hidden ? "summary" : !translation.hidden ? "translation" : null;
     suspend();
@@ -417,7 +463,7 @@ export function mountReaderAI(options) {
   });
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape" || event.defaultPrevented
-        || document.querySelector('dialog[open]:not(#reader-layer):not(#reader-ai-login-guide)')) return;
+        || document.querySelector('dialog[open]:not(#reader-layer):not(#reader-ai-panel):not(#reader-ai-login-guide)')) return;
     const open = loginGuide.open || !translation.hidden || !panel.hidden || !menu.hidden;
     if (!open) return;
     event.preventDefault();

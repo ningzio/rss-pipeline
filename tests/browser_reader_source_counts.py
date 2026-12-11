@@ -102,7 +102,7 @@ def snapshot(page, output, label, controls):
 
 
 def assert_article(page):
-    expect(page.locator('#view-rail [data-view="article"] .count')).to_have_text("15 / 250")
+    expect(page.locator('#view-rail [data-view="article"] .count')).to_have_text("15")
     expect(page.locator("#continuity-source-summary")).to_have_text("3 个来源，15 篇未读")
     expect(page.locator("#continuity-summary")).to_have_text("15 篇未读")
     for feed, total, unread in (("*", 250, 15), ("zh", 100, 8),
@@ -164,7 +164,7 @@ def run(browser, base, output, width, theme, scenario):
         page.locator("#continuity-source-back").click()
         choose_view(page, "podcast")
         page.locator("#toggle-workflows").click()
-        expect(page.locator('#view-rail [data-view="podcast"] .count')).to_have_text("1 / 4")
+        expect(page.locator('#view-rail [data-view="podcast"] .count')).to_have_text("1")
         expect(page.locator("#continuity-source-summary")).to_have_text("3 个来源，1 条未听完")
         expect(page.locator("#continuity-summary")).to_have_text("1 条未听完")
         for feed, total, unread in (("*", 4, 1), ("zh", 2, 1), ("en", 1, 0),
