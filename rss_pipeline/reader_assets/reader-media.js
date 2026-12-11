@@ -20,6 +20,7 @@ const node = (tag, cls, text = "") => {
 };
 const playIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 11 7-11 7Z"/></svg>';
 const PROVIDERS = { bilibili: "B 站", youtube: "YouTube", file: "视频直链" };
+const PROVIDER_NAMES = { bilibili: /b站|bilibili|哔哩哔哩/, youtube: /youtube/, file: /视频直链/ };
 
 // Published content and the validated video descriptor remain the source of truth.
 // No third-party player is contacted until the reader explicitly opens a preview.
@@ -73,7 +74,7 @@ export function createMediaRenderer({ safeFragment, title, source, relativeTime,
           && Number.isSafeInteger(height) && height > 0 && height <= 2147483647) {
         image.width = width;
         image.height = height;
-      }
+      } else button.classList.add("unknown-size");
       setReaderImageSource(image, photo.preview);
       image.alt = photo.image.alt || title(entry);
       image.loading = "lazy";
@@ -131,10 +132,13 @@ export function createMediaRenderer({ safeFragment, title, source, relativeTime,
     }
     const play = node("span", "video-preview-play");
     play.innerHTML = playIcon;
-    preview.append(play, node("span", "video-provider", PROVIDERS[descriptor?.provider] || "前往原文观看"));
+    preview.append(play);
+    if (!descriptor) preview.append(node("span", "video-provider", "前往原文观看"));
     media.append(preview);
     const copy = node("div", "video-list-copy");
-    const meta = node("div", "video-list-meta", source(entry) + " · " + (PROVIDERS[descriptor?.provider] || "视频"));
+    const sourceLabel = source(entry);
+    const sourceNamesProvider = PROVIDER_NAMES[descriptor?.provider]?.test(sourceLabel.replace(/\s+/g, "").toLowerCase());
+    const meta = node("div", "video-list-meta", sourceLabel + (sourceNamesProvider ? "" : " · " + (PROVIDERS[descriptor?.provider] || "视频")));
     meta.append(time(entry));
     const heading = node("h2", "video-list-title");
     const open = node("button", "", title(entry));

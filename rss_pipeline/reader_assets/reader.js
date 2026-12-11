@@ -800,7 +800,7 @@ function showLightboxImage(index) {
   image.hidden = true;
   image.alt = item.image.alt;
   $("lightbox-position").textContent = (lightbox.index + 1) + " / " + lightbox.images.length;
-  $("lightbox-position").hidden = $("image-lightbox").dataset.entryView === "picture" && lightbox.images.length === 1;
+  $("lightbox-position").hidden = lightbox.images.length === 1;
   $("lightbox-caption").textContent = item.caption;
   if (history.state?.viewer || history.state?.timelineViewer) history.replaceState({ ...history.state, imageIndex: lightbox.index }, "");
   $("lightbox-navigation").hidden = lightbox.images.length < 2;
@@ -1270,7 +1270,11 @@ function renderTimeline() {
   $("mark-workflow-read").hidden = state.activeView === "podcast" || unread === 0;
   $("toggle-workflows").setAttribute("aria-expanded", String(state.sourceIndex || state.filtersOpen));
   $("toggle-workflows").setAttribute("aria-controls", document.body.classList.contains("continuity") ? "continuity-source-index" : "workflow-navigation");
-  for (const button of document.querySelectorAll("[data-read-filter]")) button.setAttribute("aria-pressed", String((button.dataset.readFilter === "unread") === state.unreadOnly));
+  for (const button of document.querySelectorAll("[data-read-filter]")) {
+    const selected = (button.dataset.readFilter === "unread") === state.unreadOnly;
+    button.setAttribute("aria-checked", String(selected));
+    button.tabIndex = selected ? 0 : -1;
+  }
   document.querySelector(".entry-filters").hidden = state.sourceIndex || state.activeView === "podcast";
   $("mark-workflow-read").hidden ||= state.sourceIndex;
   document.querySelector(".date-label").hidden = state.sourceIndex;
@@ -2092,11 +2096,27 @@ $("continuity-source-search").addEventListener("input", event => {
   state.sourceQuery = event.target.value; renderSourceIndex();
   history.replaceState({ ...history.state, list: snapshotList() }, "");
 });
-for (const button of document.querySelectorAll("[data-read-filter]")) button.addEventListener("click", () => {
+function selectReadFilter(button) {
   state.unreadOnly = button.dataset.readFilter === "unread";
   renderTimeline(); $("timeline-scroll").scrollTop = 0;
   history.replaceState({ ...history.state, list: snapshotList() }, "");
-});
+}
+for (const button of document.querySelectorAll("[data-read-filter]")) {
+  button.addEventListener("click", () => selectReadFilter(button));
+  button.addEventListener("keydown", event => {
+    const buttons = Array.from(button.parentElement.querySelectorAll("[data-read-filter]"));
+    const index = buttons.indexOf(button);
+    let next;
+    if (["ArrowRight", "ArrowDown"].includes(event.key)) next = (index + 1) % buttons.length;
+    else if (["ArrowLeft", "ArrowUp"].includes(event.key)) next = (index - 1 + buttons.length) % buttons.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = buttons.length - 1;
+    else return;
+    event.preventDefault();
+    selectReadFilter(buttons[next]);
+    buttons[next].focus({ preventScroll: true });
+  });
+}
 $("continuity-views").addEventListener("click", () => {
   const open = !document.body.classList.contains("views-open");
   document.body.classList.toggle("views-open", open);

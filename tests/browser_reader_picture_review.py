@@ -136,11 +136,11 @@ def matrix(browser, base, output, width, theme):
     expect(failure_page.locator("#lightbox-image")).to_be_visible()
     failure_page.keyboard.press("Escape")
     failure_context.close()
-    # Reusing the shared viewer for another view must clear picture-only behavior.
+    # Single-image counts are omitted consistently when reusing the shared viewer.
     choose(page, "social")
     page.locator('[data-social-image="0"]').nth(2).click()
     expect(page.locator("#lightbox-position")).to_have_text("1 / 1")
-    expect(page.locator("#lightbox-position")).to_be_visible()
+    expect(page.locator("#lightbox-position")).not_to_be_visible()
     expect(page.locator("#image-lightbox")).to_have_attribute("data-entry-view", "social")
     page.keyboard.press("Escape")
     assert not errors, errors

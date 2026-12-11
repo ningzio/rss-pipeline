@@ -135,10 +135,12 @@ def matrix(browser, base, output, width, theme, view):
         image = page.locator(".picture-preview img").first
         expect(image).to_have_attribute("width", "1200")
         expect(image).to_have_attribute("height", "800")
-        # Scroll position can change after scrolling lazy rows; compare local offsets.
-        before_offset = before[0]["title"]["y"] - before[0]["row"]["y"]
-        after_offset = after[0]["title"]["y"] - after[0]["row"]["y"]
-        assert abs(after_offset - before_offset) < .1, (before_offset, after_offset)
+        # Known, missing and invalid dimensions must all reserve a stable stage.
+        # Compare local offsets because scrolling lazy rows changes viewport positions.
+        result["title_shifts"] = [
+            (new["title"]["y"] - new["row"]["y"]) - (old["title"]["y"] - old["row"]["y"])
+            for old, new in zip(before, after, strict=True)]
+        assert all(abs(shift) < .1 for shift in result["title_shifts"]), result["title_shifts"]
         for image in page.locator(".picture-preview img").all()[1:]:
             assert image.get_attribute("width") is None
             assert image.get_attribute("height") is None

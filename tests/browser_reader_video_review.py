@@ -163,7 +163,7 @@ def unread_filter(page, output, label):
     page.locator("#mark-workflow-read").click()
     expect(rows).to_have_count(0)
     page.locator("#empty-action").click()
-    expect(page.locator('[data-read-filter="all"]')).to_have_attribute("aria-pressed", "true")
+    expect(page.locator('[data-read-filter="all"]')).to_have_attribute("aria-checked", "true")
     expect(rows).to_have_count(4)
     expect(page.locator(".video-entry.read")).to_have_count(4)
     page.locator("#undo-read").click()
