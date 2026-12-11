@@ -11,7 +11,11 @@ from pydantic import ValidationError
 from test_pipeline import TECH, SourceResponses, config, rss
 
 from rss_pipeline.actions import Action, ActionContext, ActionResult, registry
-from rss_pipeline.actions._translation import MAX_CHUNK_CHARS
+from rss_pipeline.actions._translation import (
+    MAX_CHUNK_CHARS,
+    TranslationValidationError,
+    _strip_model_padding,
+)
 from rss_pipeline.actions.ai_translate import Params, run
 from rss_pipeline.ai import AIClients, ResolvedAI
 from rss_pipeline.config import StrictModel
@@ -163,6 +167,76 @@ def test_model_can_omit_empty_classes_without_changing_the_original_markup():
     assert result.item == item
     assert result.artifacts[0].body == fixture["expected"]
     assert ai.translate.call_args.args[1] == fixture["source"]
+
+
+def test_real_model_padding_sample_is_accepted_and_restores_source_whitespace():
+    fixture = json.loads(
+        (Path(__file__).parent / "fixtures/translation-real-model-padding.json").read_text()
+    )
+    item = article(fixture["source"])
+    ai = SimpleNamespace(translate=AsyncMock(return_value=fixture["response"]))
+    result = asyncio.run(run(item, Params(), context(ai)))
+    assert result.item == item
+    assert result.artifacts[0].body == fixture["expected"]
+    assert result.artifacts[0].body.count("<p class=\"\">") == 6
+    assert not any(char in result.artifacts[0].body for char in "\u200b\u200c\u200d\u2060\u2062\u2063\ufeff")
+    assert _strip_model_padding(fixture["response"]).count("<p class=\"\">") == 6
+
+
+@pytest.mark.parametrize(
+    "source,response",
+    [
+        (
+            '<section><p>Read one.</p><p>Read two.</p></section>',
+            '\n<section>\n  <p>阅读一。</p>\n  <p>阅读二。</p>\n</section>\u200b\u200c',
+        ),
+        (
+            '<p title="Guide" class="">Read the guide.</p>',
+            '<p class="" title="Guide">阅读指南。</p>',
+        ),
+    ],
+)
+def test_translation_accepts_boundary_padding_attribute_order_and_whitespace(source, response):
+    result = asyncio.run(
+        run(article(source), Params(), context(SimpleNamespace(
+            translate=AsyncMock(return_value=response),
+        )))
+    )
+    assert result.artifacts[0].body == source.replace(
+        "Read one.", "阅读一。"
+    ).replace("Read two.", "阅读二。", 1).replace("Read the guide.", "阅读指南。")
+
+
+@pytest.mark.parametrize(
+    "source,response",
+    [
+        (
+            "<section><h2>Read one.</h2><p>Read two.</p></section>",
+            "<section><h2>阅读一。</h2></section>",
+        ),
+        (
+            "<section><h2>Read one.</h2><p>Read two.</p></section>",
+            "<section><p>阅读二。</p><h2>阅读一。</h2></section>",
+        ),
+        (
+            "<section><p>Read one.</p><p>Read two.</p></section>",
+            "<section><p>阅读一。</p><p>阅读二。</p><script>alert(1)</script></section>",
+        ),
+        (
+            "<section><p>Read one.</p><p>Read two.</p></section>",
+            "<section><p>阅读一。</p>\u200b<p>阅读二。</p></section>",
+        ),
+    ],
+)
+def test_translation_rejects_missing_reordered_injected_or_internal_padding_nodes(source, response):
+    with pytest.raises(TranslationValidationError) as error:
+        asyncio.run(run(article(source), Params(), context(SimpleNamespace(
+            translate=AsyncMock(return_value=response),
+        ))))
+    assert error.value.reason == "structure_changed"
+    assert error.value.details["kind"] in {"child_count_changed", "tag_changed"}
+    assert error.value.details["path"].startswith("root")
+    assert "Read" not in json.dumps(error.value.details)
 
 
 @pytest.mark.parametrize("source,response", [

@@ -27,13 +27,19 @@ _VOID = {
     "wbr",
 }
 _PROTECTED = {"pre", "code", "script", "style"}
+# Some OpenAI-compatible gateways append invisible format characters to a
+# completed response. They carry no prose when they occur as document padding.
+# Keep this allowlist narrow so format characters inside translated prose are
+# not silently normalized.
+_MODEL_PADDING_CHARS = frozenset("\u200b\u200c\u200d\u2060\u2062\u2063\ufeff")
 
 
 class TranslationValidationError(ValueError):
     """A content-free reason suitable for generation diagnostics."""
 
-    def __init__(self, reason: str):
+    def __init__(self, reason: str, details: dict | None = None):
         self.reason = reason
+        self.details = details or {}
         super().__init__(f"translation validation failed ({reason})")
 
 
@@ -117,6 +123,24 @@ def _significant(node: _Element) -> list[str | _Element]:
     ]
 
 
+def _strip_model_padding(value: str) -> str:
+    """Remove only whitespace-like padding around a complete model fragment.
+
+    The reader restores the source wrappers and whitespace after validation, so
+    boundary padding has no presentation value. Invisible format characters are
+    accepted only at the outer boundary. The same characters inside a text node
+    remain part of the translated content and are never normalized here.
+    """
+    padding = _MODEL_PADDING_CHARS
+    start = 0
+    end = len(value)
+    while start < end and (value[start].isspace() or value[start] in padding):
+        start += 1
+    while end > start and (value[end - 1].isspace() or value[end - 1] in padding):
+        end -= 1
+    return value[start:end]
+
+
 def _structure(node: str | _Element):
     if isinstance(node, str):
         return "text"
@@ -129,6 +153,74 @@ def _structure(node: str | _Element):
     attrs = tuple((name, value) for name, value in node.attrs
                   if name != "class" or (value or "").strip(" \t\n\f\r"))
     return node.tag, attrs, bool(node.end), tuple(map(_structure, _significant(node)))
+
+
+def _structure_description(value):
+    """Return a safe, content-free description for a structure diagnostic."""
+    if isinstance(value, str):
+        return {"kind": "text" if value == "text" else "protected"}
+    tag, attrs, has_end, children = value
+    return {
+        "kind": "element",
+        "tag": tag,
+        "attribute_names": [name for name, _ in attrs],
+        "has_end": has_end,
+        "child_count": len(children),
+    }
+
+
+def _structure_difference(expected, actual, path="root"):
+    """Find the first structural mismatch without retaining model text."""
+    if type(expected) is not type(actual):
+        return {
+            "path": path,
+            "kind": "node_kind_changed",
+            "expected": _structure_description(expected),
+            "actual": _structure_description(actual),
+        }
+    if isinstance(expected, str):
+        if expected == actual:
+            return None
+        return {
+            "path": path,
+            "kind": "protected_content_changed",
+            "expected": _structure_description(expected),
+            "actual": _structure_description(actual),
+        }
+    if expected[0] != actual[0]:
+        return {
+            "path": path,
+            "kind": "tag_changed",
+            "expected": _structure_description(expected),
+            "actual": _structure_description(actual),
+        }
+    if expected[1] != actual[1]:
+        return {
+            "path": path,
+            "kind": "attributes_changed",
+            "expected": _structure_description(expected),
+            "actual": _structure_description(actual),
+        }
+    if expected[2] != actual[2]:
+        return {
+            "path": path,
+            "kind": "closing_tag_changed",
+            "expected": _structure_description(expected),
+            "actual": _structure_description(actual),
+        }
+    expected_children, actual_children = expected[3], actual[3]
+    if len(expected_children) != len(actual_children):
+        return {
+            "path": path,
+            "kind": "child_count_changed",
+            "expected": _structure_description(expected),
+            "actual": _structure_description(actual),
+        }
+    for index, (expected_child, actual_child) in enumerate(zip(expected_children, actual_children)):
+        difference = _structure_difference(expected_child, actual_child, f"{path}.children[{index}]")
+        if difference is not None:
+            return difference
+    return None
 
 
 def _whitespace(source: str, translated: str) -> str:
@@ -166,13 +258,20 @@ async def _fragment(source: str, language: str, context: ActionContext) -> str:
     original = _HTML(source).root
     if not _has_prose(original):
         return source
-    translated = await context.ai.translate(context.ai_config, source, language)
+    translated = _strip_model_padding(
+        await context.ai.translate(context.ai_config, source, language)
+    )
     try:
         result = _HTML(translated).root
     except ValueError:
         raise TranslationValidationError("invalid_html") from None
-    if _structure(original) != _structure(result):
-        raise TranslationValidationError("structure_changed")
+    expected_structure = _structure(original)
+    actual_structure = _structure(result)
+    if expected_structure != actual_structure:
+        raise TranslationValidationError(
+            "structure_changed",
+            _structure_difference(expected_structure, actual_structure),
+        )
     return _restore(original, result)
 
 

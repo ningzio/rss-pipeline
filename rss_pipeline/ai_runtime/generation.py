@@ -139,8 +139,8 @@ async def produce(prepared, store, flight, *, call_guard=None):
     except TranslationValidationError as exc:
         # Provider completion is billable even if its HTML cannot be published.
         # Record only our fixed reason, never article/model text or attributes.
-        logger.warning("Reader AI translation rejected (request_id=%s, reason=%s)",
-                       flight.request_id, exc.reason)
+        logger.warning("Reader AI translation rejected (request_id=%s, reason=%s, details=%s)",
+                       flight.request_id, exc.reason, exc.details)
         failure = {"code": "ai_provider_unavailable", "retryable": True}
     except Exception as exc:
         # The finalizer below persists every real call even when artifact
