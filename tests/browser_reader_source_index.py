@@ -138,7 +138,7 @@ def round_trip(page, output, label, view, unread_only=False):
     entries = page.locator("#article-list > [data-entry]")
     expect(entries).to_have_count(total)
     original_keys = entries.evaluate_all("rows => rows.map(row => row.dataset.entry)")
-    summary = "3 条未听完" if view == "podcast" else "2 条未读" if view in {"video", "notification"} else "2 篇未读"
+    summary = "3 条未听完" if view == "podcast" else "2 条未读" if view in {"social", "video", "notification"} else "2 篇未读"
     # Feed rows can render before the asynchronous read-state migration settles.
     expect(page.locator("#continuity-summary")).to_have_text(summary)
     expect(page.locator("#source-picker-name")).to_have_text("全部来源")
@@ -153,7 +153,7 @@ def round_trip(page, output, label, view, unread_only=False):
     expect(source_row(page).locator(".source-index-name")).to_contain_text("全部来源")
     expect(source_row(page).locator(".source-index-detail")).to_have_text(
         "3 条节目" if view == "podcast" else "3 条视频" if view == "video"
-        else "3 条通知" if view == "notification" else "3 篇文章")
+        else "3 条通知" if view == "notification" else "3 条帖子" if view == "social" else "3 篇文章")
     expect(source_row(page).locator(".source-index-count b")).to_have_text(
         "3" if view == "podcast" else "2")
     source_summary = "2 个来源，" + summary
@@ -180,7 +180,7 @@ def round_trip(page, output, label, view, unread_only=False):
     expect(entries).to_have_count(filtered)
     expect(page.locator("#timeline-title")).to_have_text(f"{title}聚合 Alpha")
     expect(page.locator("#continuity-summary")).to_have_text(
-        "2 条未听完" if view == "podcast" else "1 条未读" if view in {"video", "notification"} else "1 篇未读")
+        "2 条未听完" if view == "podcast" else "1 条未读" if view in {"social", "video", "notification"} else "1 篇未读")
     assert page.evaluate("history.state.list.source") == selected
     page.screenshot(path=str(output / f"{label}-{view}-selected.png"))
 
