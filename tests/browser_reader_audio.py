@@ -105,7 +105,7 @@ def lazy_loading_flow(browser, base, output):
         nav(page, "article")
         expect(page.locator(".entry")).to_have_count(5)
         requests.clear()
-        page.locator("#continuity-refresh" if width < 768 else "#refresh").click()
+        page.locator("#continuity-refresh" if page.locator("body.continuity").count() else "#refresh").click()
         expect(page.locator("#refresh")).to_be_enabled()
         # The fixture contains a generating TTS job. Its timer must stay quiet
         # while the article view is active and playback is paused.

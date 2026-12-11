@@ -1264,6 +1264,7 @@ function renderTimeline() {
   $("list-title").textContent = source?.title || "全部" + view.title;
   $("list-keyboard-hint").textContent = state.activeView === "notification"
     ? "Enter 打开通知　J / K 切换通知" : "Enter 打开文章　J / K 切换文章";
+  $("list-keyboard-hint").hidden = state.activeView === "podcast";
   const unread = unreadCount(scopedEntries());
   $("mark-workflow-read").hidden = state.activeView === "podcast" || unread === 0;
   $("toggle-workflows").setAttribute("aria-expanded", String(state.sourceIndex || state.filtersOpen));
@@ -1275,6 +1276,9 @@ function renderTimeline() {
   const list = $("article-list");
   list.hidden = state.sourceIndex;
   const focusedKey = document.activeElement?.closest("[data-entry]")?.dataset.entry;
+  const podcastFocus = state.activeView === "podcast"
+    ? ["[data-audio-row-toggle]", ".podcast-title", ".audio-more > summary"]
+      .find(selector => document.activeElement?.matches(selector)) : null;
   const scrollTop = $("timeline-scroll").scrollTop;
   list.replaceChildren(...entries.map(state.activeView === "podcast" ? audio.renderEntry : renderEntry));
   list.classList.toggle("legacy-list", !["article", "social", "podcast"].includes(state.activeView));
@@ -1283,16 +1287,21 @@ function renderTimeline() {
   for (const view of ["picture", "video", "notification"]) list.classList.toggle(view + "-list", state.activeView === view);
   $("continuity-source-back").lastChild.textContent = "返回" + view.title;
   scheduleSocialClamps();
-  if (focusedKey) entryRow(focusedKey)?.focus({ preventScroll: true });
+  if (focusedKey) {
+    const focusedRow = entryRow(focusedKey);
+    (podcastFocus && focusedRow?.querySelector(podcastFocus) || focusedRow)?.focus({ preventScroll: true });
+  }
   $("timeline-scroll").scrollTop = scrollTop;
   list.setAttribute("aria-busy", String(state.loading));
-  const failed = state.directoryError || sources.some((source) => state.feedErrors.has(source.workflowId)
+  const audioFailed = state.activeView === "podcast" && audio.catalogError();
+  const failed = audioFailed || state.directoryError || sources.some((source) => state.feedErrors.has(source.workflowId)
     && (state.activeSource === "*" || source.id === state.activeSource));
   $("loading-state").hidden = entries.length > 0 || !state.loading;
   $("feed-status").hidden = !sourceMessage && !failed && !(state.loading && entries.length);
-  $("feed-status").textContent = failed
-    ? (entries.length ? "部分订阅读取失败，已保留可阅读的内容。可点击刷新重试。" : "订阅读取失败，请点击刷新重试。")
-    : sourceMessage || (state.activeView === "notification"
+  $("feed-status").textContent = audioFailed ? "音频信息读取失败，请点击刷新重试。已显示的节目说明仍可查看。" : failed
+    ? (entries.length ? (state.activeView === "podcast" ? "部分订阅读取失败，已保留可收听的节目。可点击刷新重试。"
+      : "部分订阅读取失败，已保留可阅读的内容。可点击刷新重试。") : "订阅读取失败，请点击刷新重试。")
+    : sourceMessage || (state.activeView === "podcast" ? "正在刷新播客，已显示的节目可以继续收听。" : state.activeView === "notification"
       ? "正在刷新，已显示的通知可以继续查看。" : "正在刷新，已显示的文章可以继续阅读。");
   const empty = !state.sourceIndex && !entries.length && !state.loading;
   $("empty-state").hidden = !empty;
@@ -1307,7 +1316,7 @@ function renderTimeline() {
   }
   if (!failed && !sourceMessage && state.activeView === "podcast") {
     $("empty-title").textContent = "这里还没有可听的内容";
-    $("empty-copy").textContent = "订阅原声播客，或在文章中点“听”按需生成朗读。也可以切换类型和状态筛选。";
+    $("empty-copy").textContent = "可以稍后刷新、切换来源，或调整类型和收听状态筛选。";
   }
   const unreadEmpty = document.body.classList.contains("continuity") && !failed && state.unreadOnly && scopedEntries().length && !entries.length;
   const unreadNoun = { video: "视频", notification: "通知" }[state.activeView] || "文章";

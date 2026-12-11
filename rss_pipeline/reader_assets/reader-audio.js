@@ -70,7 +70,7 @@ export function createAudioController(hooks) {
   const mediaFailures = new Set();
   let restorePosition = null, serverProgress = {}, remoteProgressBusy = new Set(), remoteProgressPending = new Map();
   let queueSave = Promise.resolve();
-  let catalogSignature = "";
+  let catalogSignature = "", catalogReady = false, catalogError = false;
   let channel;
   try { channel = new BroadcastChannel("rss-reader:audio-playback"); }
   catch { /* Single-tab playback continues without BroadcastChannel. */ }
@@ -176,8 +176,11 @@ export function createAudioController(hooks) {
     refreshBusy = true;
     try {
       const data = await api("");
+      const catalogStateChanged = !catalogReady || catalogError;
+      catalogReady = true;
+      catalogError = false;
       const signature = JSON.stringify(data.assets);
-      let changed = signature !== catalogSignature || authenticated !== Boolean(data.authenticated);
+      let changed = catalogStateChanged || signature !== catalogSignature || authenticated !== Boolean(data.authenticated);
       catalogSignature = signature;
       assets = new Map(data.assets.map((asset) => [asset.id, asset]));
       const wasAuthenticated = authenticated;
@@ -217,7 +220,9 @@ export function createAudioController(hooks) {
       else updateControls();
       return true;
     } catch (error) {
+      catalogError = true;
       if (hooks.podcastActive()) inform(error.message);
+      hooks.changed();
       return false;
     } finally { refreshBusy = false; }
   }
@@ -681,7 +686,9 @@ export function createAudioController(hooks) {
     const title = button(hooks.title(entry), () => openParent(entry)); title.className = "podcast-title";
     info.append(title);
     if (!asset) {
-      info.append(node("p", "audio-source", hooks.source(entry) + " · 本条没有音频"), node("p", "audio-source", "查看节目说明"));
+      const availability = catalogError ? "音频信息暂不可用，请刷新重试"
+        : !catalogReady ? "音频信息读取中…" : "本条没有音频 · 点标题查看节目说明";
+      info.append(node("p", "audio-source podcast-availability", hooks.source(entry) + " · " + availability));
       row.append(node("div", "audio-cover", hooks.source(entry).slice(0, 2)), info);
       return row;
     }
@@ -779,6 +786,7 @@ export function createAudioController(hooks) {
   setInterval(() => { if ((hooks.podcastActive() || current && !media.paused)
     && [...assets.values()].some((asset) => ACTIVE.has(asset.state) || asset.state === "downloading")) refresh(); }, 2500);
   return { refresh, renderEntry, viewEntries, parentAsset, updateControls, renderFilters, extraEntries, loadEntry, navigationCount,
+    catalogError: () => catalogError,
     isPodcast: (entry) => Boolean(parentAsset(entry)) || entry.view === "podcast",
     unfinished: (entry) => Boolean(parentAsset(entry)) && !progressValue(parentAsset(entry).id).completed,
     subscription: () => openPanel("subscription"), requestListen };
