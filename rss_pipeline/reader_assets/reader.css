@@ -1438,6 +1438,12 @@ body:not(.sources-collapsed) #expand-sources { display: none; }
 .reading-social .prose .social-reader-quote { margin: 26px 0; padding: 22px 24px; border: 1px solid var(--line); background: var(--side); color: var(--ink); font-size: 17px; line-height: 2; }
 .reading-social .prose img { width: auto; max-width: 100%; max-height: none; height: auto; }
 .reading-social .prose .social-cover img { margin: 0; max-height: 360px; }
+/* Only audited glyph markers opt out of photograph layout, at any prose size. */
+.prose img.emoji, .prose img.wp-smiley {
+  display: inline; width: 1em; height: 1em; max-width: none;
+  margin: 0 .07em; padding: 0; border: 0; background: none;
+  vertical-align: -.1em;
+}
 @media (max-width: 767px) {
   .article-list.social-list { padding: 0 26px 90px; max-width: none; }
   .social-list .social-entry { padding: 23px 0 25px; }

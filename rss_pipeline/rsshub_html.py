@@ -12,6 +12,7 @@ STRUCTURAL_CLASSES = {
     "div": {"rsshub-quote", "rsshub-reply-context", "quote", "quoted"},
     "blockquote": {"rsshub-quote"},
     "p": {"rsshub-quote-author", "image-caption"},
+    "img": {"emoji", "wp-smiley"},
 }
 _INLINE_AUTHOR = {"a", "b", "strong", "span", "img"}
 

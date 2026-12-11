@@ -10,6 +10,7 @@ from ..config import StrictModel
 from ..image_sources import IMAGE_HINT_ATTRIBUTES
 from ..items import Item, clean_html, plain_text
 from ..network import Fetcher
+from ..rsshub_html import STRUCTURAL_CLASSES
 from . import Action, ActionContext, ActionResult
 
 
@@ -130,6 +131,11 @@ def _extract_html(body: bytes, url: str) -> str | None:
                     for name in {"width", "height"} | IMAGE_HINT_ATTRIBUTES
                     if image.get(name) is not None
                 }
+                # Extraction discards classes; restore only audited inline glyph
+                # semantics, using the same ambiguity check as the image hints.
+                classes = set(image.get("class", "").split()) & STRUCTURAL_CLASSES["img"]
+                if classes:
+                    attributes["class"] = " ".join(sorted(classes))
                 # Keep only unambiguous hints when a URL occurs more than once.
                 if key not in image_attributes:
                     image_attributes[key] = attributes
