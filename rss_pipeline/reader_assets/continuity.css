@@ -310,6 +310,8 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
 .continuity .social-entry:hover { background:none; }
 .continuity .social-byline { gap:8px; min-height:32px; font-size:13px; }
 .continuity .social-avatar { border:0; background:var(--surface); }
+.continuity .social-entry .social-avatar { margin-right:8px; }
+.continuity .social-entry .social-origin { flex-shrink:0; }
 .continuity .social-avatar.source-fallback { border-radius:6px; }
 .continuity .social-time { font-size:13px; }
 .continuity .social-time-separator { margin:0; }
@@ -436,6 +438,7 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
 @media(max-width:767px) {
   .continuity .social-byline { flex-wrap:wrap; column-gap:6px; padding-right:0; }
   .continuity .social-avatar { width:24px; height:24px; }
+  .continuity .social-entry .social-avatar { margin-right:4px; }
   .continuity .social-identity, .continuity .social-time { font-size:12px; }
   .continuity .social-origin { max-width:80px; font-size:11px; }
   .continuity .social-read-state { font-size:10px; }

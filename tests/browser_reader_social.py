@@ -106,6 +106,13 @@ def feed_xml(entries):
 def install_routes(context, base):
     context.route("**/reader/api/subscriptions", lambda r: r.fulfill(json={"subscriptions": SUBSCRIPTIONS}))
     data = {**fixtures(base), "empty": []}
+    entries = [{"feed_id": feed, "guid": fixture_guid(entry["id"]), "read": False}
+               for feed, items in data.items() for entry in items]
+    views = {view: {"total": 0, "unread": 0, "entries": []}
+             for view in ("article", "social", "picture", "video", "notification", "podcast")}
+    views["social"].update(total=len(entries), unread=len(entries), entries=entries)
+    context.route("**/reader/api/view-counts", lambda route: route.fulfill(
+        json={"subject": None, "views": views}))
     for name, entries in data.items():
         context.route(f"**/feeds/{name}.xml", lambda r, _request, body=feed_xml(entries): r.fulfill(content_type="application/rss+xml", body=body))
 
@@ -299,10 +306,10 @@ def walk(page, context, base, out, width, theme):
     page.locator("#mark-workflow-read").click()
     expect(page.locator(".social-entry.unread")).to_have_count(0)
     expect(page.locator(".social-entry")).to_have_count(TOTAL)
-    expect(page.locator("#unread-summary")).to_have_text("0 篇未读")
+    expect(page.locator("#unread-summary")).to_have_text("0 条未读")
     page.screenshot(path=str(out / f"all-read-{width}-{theme}.png"))
     page.locator("#undo-read").click()
-    assert page.locator(".social-entry.unread").count() > 0
+    expect(page.locator(".social-entry.unread").first).to_be_visible()
     page.locator("#timeline-scroll").evaluate("e=>e.scrollTop=0")
     page.screenshot(path=str(out / f"timeline-{width}-{theme}.png"))
     page.locator(".social-body, .social-title").evaluate_all("nodes=>nodes.forEach(e=>e.style.fontSize=(parseFloat(getComputedStyle(e).fontSize)*2)+'px')")
@@ -312,7 +319,7 @@ def walk(page, context, base, out, width, theme):
     def failed_feed(route):
         route.fulfill(status=503, body="fixture unavailable")
     context.route("**/feeds/community.xml", failed_feed)
-    page.locator("#continuity-refresh" if width < 768 else "#refresh").click()
+    page.locator("#continuity-refresh").click()
     expect(page.locator("#refresh")).to_be_enabled()
     expect(page.locator(".social-entry")).to_have_count(TOTAL)
     expect(page.locator("#feed-status")).to_contain_text("已保留")
@@ -326,7 +333,7 @@ def walk(page, context, base, out, width, theme):
     expect(page.locator("#feed-status")).to_contain_text("已保留")
     source(page, "全部")
     context.unroute("**/feeds/community.xml", failed_feed)
-    page.locator("#continuity-refresh" if width < 768 else "#refresh").click()
+    page.locator("#continuity-refresh").click()
     expect(page.locator("#refresh")).to_be_enabled()
     expect(row(page, "short")).to_have_class(re.compile("read"))
     source(page, "空来源")
@@ -336,7 +343,7 @@ def walk(page, context, base, out, width, theme):
     page.locator("#empty-action").click()
     expect(page.locator(".social-entry")).to_have_count(TOTAL)
     context.route("**/reader/api/subscriptions", lambda r: r.fulfill(json={"subscriptions": []}))
-    page.locator("#continuity-refresh" if width < 768 else "#refresh").click()
+    page.locator("#continuity-refresh").click()
     expect(page.locator("#refresh")).to_be_enabled()
     expect(page.locator("#empty-title")).to_have_text("还没有社媒订阅")
     page.screenshot(path=str(out / f"no-sources-{width}-{theme}.png"))
@@ -348,7 +355,11 @@ def walk(page, context, base, out, width, theme):
 
 
 def settings_view_changes(page, base, out, prefix):
-    """A settings return can reclassify the same published body while it is open."""
+    """A settings return can reclassify the same published body in both directions."""
+    login = page.context.request.post(base + "/reader/api/auth/login",
+                                      data={"token": "views-fixture-only"},
+                                      headers={"Origin": base})
+    assert login.ok
     mode = {"view": "social"}
     page.route("**/reader/api/subscriptions", lambda route: route.fulfill(json={
         "subscriptions": [{**s, "view": mode["view"]} if s["id"] == "x-subscriptions" else s
@@ -361,13 +372,21 @@ def settings_view_changes(page, base, out, prefix):
     expect(page.locator("#article-content .social-reader-quote")).to_have_count(2)
     expect(page.locator("#article-content video")).to_have_count(0)
     for view in ("article", "social"):
-        # Exercise T-68's bookmark restoration without writing configuration.
-        page.evaluate("document.querySelector('.rail-settings').click()")
+        # Reach settings through the visible account menu, without config writes.
+        close_reader(page)
+        page.locator("#timeline-scroll").evaluate("e=>e.scrollTop=0")
+        page.locator("#reader-account").click()
+        page.locator('dialog.ac-menu [data-settings-tab="account"]').click()
         expect(page.locator("#settings-root")).to_be_visible()
         mode["view"] = view
-        page.locator('.settings-back-reading:visible, .settings-auth-return:visible, .settings-auth-top button:visible').first.click()
+        page.locator('#settings-root [data-return]:visible').first.click()
         expect(page.locator("#settings-root")).to_be_hidden()
         expect(page.locator("#refresh")).to_be_enabled()
+        if page.viewport_size["width"] < 768:
+            page.locator("#continuity-views").click()
+        nav = "#view-bottom" if page.viewport_size["width"] < 768 else "#view-rail"
+        page.locator(nav + f' [data-view="{view}"]').click()
+        row(page, "quote").locator(".social-byline" if view == "social" else ".entry-source").click()
         expect(page.locator("#reader-layer")).to_be_visible()
         expect(page.locator("#article-content .social-reader-quote")).to_have_count(2 if view == "social" else 0)
         expect(page.locator("#article-content video")).to_have_count(0)

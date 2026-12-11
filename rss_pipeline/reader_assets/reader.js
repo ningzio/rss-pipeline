@@ -978,11 +978,11 @@ function unavailableCount() {
 }
 
 function unreadUnit(view) {
-  return view === "podcast" ? " 条未听完" : ["video", "notification"].includes(view) ? " 条未读" : " 篇未读";
+  return view === "podcast" ? " 条未听完" : ["social", "video", "notification"].includes(view) ? " 条未读" : " 篇未读";
 }
 
 function entryCountUnit(view) {
-  return { video: "条视频", notification: "条通知" }[view] || "篇文章";
+  return { social: "条帖子", video: "条视频", notification: "条通知" }[view] || "篇文章";
 }
 
 function renderUnreadSummary() {
@@ -1262,8 +1262,9 @@ function renderTimeline() {
   }[source?.status];
   $("timeline-title").textContent = document.body.classList.contains("continuity") && source ? source.title : view.title;
   $("list-title").textContent = source?.title || "全部" + view.title;
-  $("list-keyboard-hint").textContent = state.activeView === "notification"
-    ? "Enter 打开通知　J / K 切换通知" : "Enter 打开文章　J / K 切换文章";
+  $("list-keyboard-hint").textContent = state.activeView === "social"
+    ? "Enter 打开帖子　J / K 切换帖子" : state.activeView === "notification"
+      ? "Enter 打开通知　J / K 切换通知" : "Enter 打开文章　J / K 切换文章";
   $("list-keyboard-hint").hidden = state.activeView === "podcast";
   const unread = unreadCount(scopedEntries());
   $("mark-workflow-read").hidden = state.activeView === "podcast" || unread === 0;
@@ -1302,7 +1303,8 @@ function renderTimeline() {
     ? (entries.length ? (state.activeView === "podcast" ? "部分订阅读取失败，已保留可收听的节目。可点击刷新重试。"
       : "部分订阅读取失败，已保留可阅读的内容。可点击刷新重试。") : "订阅读取失败，请点击刷新重试。")
     : sourceMessage || (state.activeView === "podcast" ? "正在刷新播客，已显示的节目可以继续收听。" : state.activeView === "notification"
-      ? "正在刷新，已显示的通知可以继续查看。" : "正在刷新，已显示的文章可以继续阅读。");
+      ? "正在刷新，已显示的通知可以继续查看。" : state.activeView === "social"
+        ? "正在刷新，已显示的帖子可以继续阅读。" : "正在刷新，已显示的文章可以继续阅读。");
   const empty = !state.sourceIndex && !entries.length && !state.loading;
   $("empty-state").hidden = !empty;
   const noSources = !sources.length;
@@ -1319,13 +1321,13 @@ function renderTimeline() {
     $("empty-copy").textContent = "可以稍后刷新、切换来源，或调整类型和收听状态筛选。";
   }
   const unreadEmpty = document.body.classList.contains("continuity") && !failed && state.unreadOnly && scopedEntries().length && !entries.length;
-  const unreadNoun = { video: "视频", notification: "通知" }[state.activeView] || "文章";
+  const unreadNoun = { social: "帖子", video: "视频", notification: "通知" }[state.activeView] || "文章";
   if (unreadEmpty) {
-    $("empty-title").textContent = ["video", "notification"].includes(state.activeView) ? "没有未读" + unreadNoun : "未读已经读完";
+    $("empty-title").textContent = ["social", "video", "notification"].includes(state.activeView) ? "没有未读" + unreadNoun : "未读已经读完";
     $("empty-copy").textContent = state.activeView === "video"
       ? "所有视频仍在这里，可以切回全部继续浏览。"
       : state.activeView === "notification" ? "所有通知仍在这里，可以切回全部继续查看。"
-        : "所有文章仍在这里，可以切回全部继续阅读。";
+        : "所有" + unreadNoun + "仍在这里，可以切回全部继续阅读。";
   }
   $("empty-action").hidden = !unreadEmpty && (failed || (!noSources && !source));
   $("empty-action").textContent = unreadEmpty ? "查看全部" + unreadNoun : noSources ? "查看文章" : "查看全部" + view.title;
