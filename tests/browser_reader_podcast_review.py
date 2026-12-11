@@ -122,6 +122,56 @@ def close_queue(page):
     return hit
 
 
+def menus(page, output, label, mobile):
+    def activate(control):
+        control.tap() if mobile else control.click()
+
+    first = row(page, FIRST).locator("details")
+    summary = first.locator("summary")
+    activate(summary)
+    page.keyboard.press("Tab")
+    expect(first.get_by_role("button", name="入队", exact=True)).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(first).not_to_have_attribute("open", "")
+    expect(summary).to_be_focused()
+    activate(summary)
+    page.keyboard.press("Shift+Tab")
+    expect(first).not_to_have_attribute("open", "")
+    expect(row(page, FIRST).get_by_role("button", name="播放", exact=True)).to_be_focused()
+    activate(summary)
+    activate(page.locator("#reader-account"))
+    expect(first).not_to_have_attribute("open", "")
+    expect(page.locator("dialog.ac-menu")).to_be_visible()
+    page.keyboard.press("Escape")
+    second = row(page, LONG).locator("details")
+    activate(second.locator("summary"))
+    activate(summary)
+    expect(page.locator(".audio-more[open]")).to_have_count(1)
+    expect(first).to_have_attribute("open", "")
+    options = page.locator("#podcast-options")
+    activate(options.locator("summary"))
+    expect(first).not_to_have_attribute("open", "")
+    expect(options).to_have_attribute("open", "")
+    page.locator(".audio-status-filter").select_option("unfinished")
+    expect(options).to_have_attribute("open", "")
+    expect(page.get_by_role("button", name="未听完", exact=True)).to_have_attribute("aria-pressed", "true")
+    page.locator(".audio-status-filter").select_option("all")
+    page.keyboard.press("Escape")
+    expect(options).not_to_have_attribute("open", "")
+    expect(options.locator("summary")).to_be_focused()
+    activate(options.locator("summary"))
+    # The filter popover covers the first row; use the next visible summary.
+    activate(second.locator("summary"))
+    expect(options).not_to_have_attribute("open", "")
+    activate(summary)
+    activate(first.get_by_role("button", name="入队", exact=True))
+    expect(first).not_to_have_attribute("open", "")
+    expect(summary).to_be_focused()
+    capture(page, output, label + "-menus-dismissed")
+    return {"escape_focus": True, "tab_outside_closes": True, "outside_account_action": True, "exclusive": True,
+            "filter_inside_stays_open": True, "action_closes": True, "touch": mobile}
+
+
 def normal(page, base, output, label, mobile):
     page.goto(base + "/reader")
     nav(page, "podcast")
@@ -134,10 +184,17 @@ def normal(page, base, output, label, mobile):
     expect(row(page, "城市声音 3：在路上慢慢听").locator(".audio-cover img")).to_have_count(0)
     expect(row(page, "城市声音 3：在路上慢慢听").locator(".audio-cover")).to_have_text("城市")
     # Keep source/long titles within the information column; cover crops without stretch.
-    assert row(page, LONG).locator(".podcast-title").evaluate("e=>e.scrollWidth<=e.clientWidth")
+    title = row(page, LONG).locator(".podcast-title")
+    expect(title).to_have_css("-webkit-line-clamp", "2")
+    assert title.evaluate("""e=>e.scrollWidth<=e.clientWidth &&
+        e.getBoundingClientRect().height<=parseFloat(getComputedStyle(e).lineHeight)*2+.1""")
+    expect(title).to_have_accessible_name(LONG)
+    expect(row(page, LONG)).to_have_css("border-bottom-width", "0px")
+    expect(page.locator("#podcast-filters")).to_have_css("border-bottom-width", "1px")
     for image in page.locator(".podcast-entry .audio-cover img").all()[:2]:
         image.evaluate("e=>e.decode()")
         expect(image).to_have_css("object-fit", "cover")
+    menu_checks = menus(page, output, label, mobile)
     first = row(page, FIRST)
     first.get_by_role("button", name="播放", exact=True).focus()
     page.keyboard.press("Space")
@@ -151,8 +208,24 @@ def normal(page, base, output, label, mobile):
     expect(row(page, FIRST)).to_contain_text("已听完")
     page.get_by_role("button", name="未听完", exact=True).click()
     expect(row(page, FIRST)).to_have_count(0)
+    page.reload()
+    expect(page.get_by_role("button", name="未听完", exact=True)).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".podcast-entry")).to_have_count(TOTAL - 2)
+    expect(row(page, FIRST)).to_have_count(0)
+    page.locator("#podcast-options summary").click()
+    expect(page.locator(".audio-status-filter")).to_have_value("unfinished")
+    page.keyboard.press("Escape")
+    capture(page, output, label + "-unfinished-reloaded")
     page.get_by_role("button", name="全部节目", exact=True).click()
+    page.reload()
+    expect(page.get_by_role("button", name="全部节目", exact=True)).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".podcast-entry")).to_have_count(TOTAL)
     expect(row(page, FIRST)).to_be_visible()
+    expect(page.locator("#audio-bar")).to_be_visible()
+    # Reload restores the mini player without fetching media until play.
+    first.get_by_role("button", name="播放", exact=True).click()
+    wait_media(page, "a=>!a.paused&&Number.isFinite(a.duration)")
+    first.get_by_role("button", name="暂停", exact=True).click()
     second = row(page, LONG)
     second.locator("summary").click()
     second.get_by_role("button", name="入队", exact=True).click()
@@ -239,6 +312,7 @@ def normal(page, base, output, label, mobile):
     expect(page.locator("#audio-bar")).to_be_visible()
     expect(page.locator("audio")).to_have_js_property("paused", True)
     return {"list": geometry, "player": player_geometry, "queue_close": queue_hit,
+            "menus": menu_checks, "filter_reload_and_reset": True, "title_two_lines": True,
             "scroll": {"scrollTop": scroll, "header": hidden_chrome, "zero_reflow": True},
             "keyboard_toggle_focus": True, "keyboard_seek_skip_speed": True,
             "synthesized_touch_seek": mobile, "queue_next_view_continuity_resume": True}

@@ -60,7 +60,9 @@ export function createAudioController(hooks) {
   let assets = new Map(), current = null, authenticated = false, ownerLoaded = false;
   let scope = "guest", playbackScope = scope, progress = stored("guest:progress", {});
   let queue = stored("guest:queue", []), queueVersion = 0, autoNext = stored("auto-next", true);
-  let rate = stored("rate", 1), type = "all", status = "all", personal = false, oldest = false;
+  const savedStatus = stored("status-filter", "all");
+  let rate = stored("rate", 1), type = "all", personal = false, oldest = false;
+  let status = ["all", "unfinished", "generating", "failed"].includes(savedStatus) ? savedStatus : "all";
   let library = new Set(stored("guest:library", [])), feedEnabled = false, feedURL = null;
   let libraryDates = stored("guest:library-dates", {});
   const dismissedTTS = new Set(stored("guest:removed-tts", []));
@@ -79,6 +81,37 @@ export function createAudioController(hooks) {
   filters.id = "podcast-filters";
   filters.hidden = true;
   $("list-meta").after(filters);
+
+  function closeMenus(except = null) {
+    document.querySelectorAll(".audio-more[open],.podcast-options[open]").forEach(menu => {
+      if (menu !== except) menu.open = false;
+    });
+  }
+  function prepareMenu(menu, summary) {
+    menu.name = "podcast-menus";
+    summary.addEventListener("click", () => {
+      if (!menu.open) {
+        window.dispatchEvent(new Event("reader:closemenus"));
+        closeMenus(menu);
+      }
+    });
+  }
+  window.addEventListener("reader:closemenus", () => closeMenus());
+  function dismissOutside(event) {
+    document.querySelectorAll(".audio-more[open],.podcast-options[open]").forEach(menu => {
+      if (!menu.contains(event.target)) menu.open = false;
+    });
+  }
+  document.addEventListener("pointerdown", dismissOutside, true);
+  document.addEventListener("focusin", dismissOutside);
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    const menu = document.querySelector(".audio-more[open],.podcast-options[open]");
+    if (!menu) return;
+    event.preventDefault(); event.stopPropagation();
+    closeMenus();
+    menu.querySelector("summary").focus({ preventScroll: true });
+  }, true);
 
   function inform(message) {
     notice.textContent = message;
@@ -627,12 +660,13 @@ export function createAudioController(hooks) {
   }
   function renderFilters() {
     filters.hidden = !hooks.podcastActive();
+    if (filters.hidden) closeMenus();
     if (filters.hidden || filters.childElementCount) return;
     const quick = node("div", "podcast-quick-filter");
     quick.setAttribute("aria-label", "收听状态");
     for (const [value, label] of [["all", "全部节目"], ["unfinished", "未听完"]]) {
       const choice = button(label, () => {
-        status = value; select.value = value;
+        status = value; select.value = value; remember("status-filter", status);
         quick.querySelectorAll("button").forEach(control => control.setAttribute("aria-pressed", String(control === choice)));
         hooks.changed();
       });
@@ -640,6 +674,7 @@ export function createAudioController(hooks) {
     }
     const options = node("details", "podcast-options"); options.id = "podcast-options";
     const summary = node("summary", "text-button", "更多筛选");
+    prepareMenu(options, summary);
     const advanced = node("div", "podcast-options-content");
     const kinds = node("div", "audio-type-filter"); kinds.setAttribute("aria-label", "音频类型");
     for (const [value, label] of [["all", "全部音频"], ["native", "原声"], ["tts", "AI 朗读"]]) {
@@ -650,8 +685,9 @@ export function createAudioController(hooks) {
     for (const [value, label] of [["all", "全部状态"], ["unfinished", "未听完"], ["generating", "生成中"], ["failed", "需处理"]]) {
       const option = node("option", "", label); option.value = value; select.append(option);
     }
+    select.value = status;
     select.addEventListener("change", () => {
-      status = select.value;
+      status = select.value; remember("status-filter", status);
       quick.querySelectorAll("button").forEach((control, index) => control.setAttribute("aria-pressed", String(status === (index ? "unfinished" : "all"))));
       hooks.changed();
     });
@@ -717,7 +753,13 @@ export function createAudioController(hooks) {
     else actions.append(button("入队", () => enqueue(asset)));
     const more = node("details", "audio-more");
     const summary = node("summary", "text-button", "更多"); summary.setAttribute("aria-label", "更多音频操作");
+    prepareMenu(more, summary);
     const menu = node("div", "audio-more-menu");
+    menu.addEventListener("click", event => {
+      if (!event.target.closest("button")) return;
+      more.open = false;
+      summary.focus({ preventScroll: true });
+    }, true);
     menu.append(button("入队", () => { enqueue(asset); more.open = false; }), button(library.has(asset.id) ? "移出听单" : "加入听单", () => setLibrary(asset, !library.has(asset.id))),
       button(value.completed ? "标为未听完" : "标为已听完", () => markCompleted(asset, !value.completed)));
     if (ACTIVE.has(asset.state)) menu.append(button("取消生成", async () => {

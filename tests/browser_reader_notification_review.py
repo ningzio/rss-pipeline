@@ -120,10 +120,13 @@ def presentation(page, output, label, width):
         assert abs(row["baseline"]["source"]["y"] - row["baseline"]["time"]["y"]) < .1, row
         assert abs(row["baseline"]["source"]["h"] - row["baseline"]["time"]["h"]) < .1, row
         assert row["elements"][".entry-time"]["style"]["fontSize"] == "12px", row
-        assert row["border"]["borderBottom"].startswith("1px solid"), row
+        assert row["border"]["borderBottom"].startswith("0px none"), row
         assert row["style"]["boxShadow"] == "none", row
         content = row["elements"][".entry-content"]["box"]
         title_box = row["elements"][".entry-title"]["box"]
+        title_style = row["elements"][".entry-title"]["style"]
+        assert title_style["webkitLineClamp"] == "2", row
+        assert title_box["h"] <= float(title_style["lineHeight"].removesuffix("px")) * 2 + .1, row
         assert title_box["x"] >= content["x"] and title_box["w"] <= content["w"] + .1, row
         excerpt = row["elements"][".entry-excerpt"]
         if excerpt:
@@ -136,6 +139,7 @@ def presentation(page, output, label, width):
     rows.first.focus()
     page.keyboard.press("Enter")
     expect(page.locator("#reader-layer")).to_be_visible()
+    expect(page.locator("#article-title")).to_have_text(title.text_content())
     assert "/reader/" in page.url
     expect(page.locator("#original-link")).to_have_attribute(
         "href", "https://fixtures.example.org/updates-a/0")

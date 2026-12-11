@@ -10,6 +10,7 @@ const SUBSCRIPTIONS = "/reader/api/settings/subscriptions";
 const AUTH = "/reader/api/auth";
 const CONFIG = "/admin/api/config";
 const STATUS = { ready: "更新正常", preparing: "准备中", paused: "暂停中", invalid: "订阅失效" };
+const SHORT_STATUS = { ready: "正常", preparing: "准备", paused: "暂停", invalid: "失效" };
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
 const clone = (value) => structuredClone(value);
 
@@ -448,7 +449,11 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     } else if (entry.status === "invalid") origin.append(element("span", "", "聚合已删除"));
     name.append(origin);
     const view = element("span", "settings-sub-view", VIEWS.find(([id]) => id === entry.view)?.[1] || "文章");
-    const status = element("span", `settings-status settings-status-${entry.status}`); status.append(settingsIcon(entry.status || "ready"), element("span", "", STATUS[entry.status] || STATUS.ready));
+    const state = Object.hasOwn(STATUS, entry.status) ? entry.status : "ready";
+    const status = element("span", `settings-status settings-status-${state}`);
+    status.setAttribute("role", "img"); status.setAttribute("aria-label", STATUS[state]); status.title = STATUS[state];
+    const statusText = element("span", "", SHORT_STATUS[state]); statusText.setAttribute("aria-hidden", "true");
+    status.append(settingsIcon(state), statusText);
     const address = element("code", "settings-sub-url", entry.url || new URL(`/feeds/${encodeURIComponent(entry.workflow_id)}.xml`, location.origin).href);
     address.title = address.textContent;
     name.append(address);

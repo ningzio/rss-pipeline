@@ -262,6 +262,16 @@ function localDateTime(seconds) {
 }
 function section(parent, title, copy) { const node = element("section", "", "ac-section"); node.append(element("h2", title)); if (copy) node.append(element("p", copy, "ac-muted")); parent.append(node); return node; }
 function heading(parent, title, copy) { const h = element("h1", title); h.tabIndex = -1; parent.append(h); if (copy) parent.append(element("p", copy, "ac-muted")); return h; }
+function renderLocalReading(main) {
+  const local = section(main, "本机阅读", "本机已读仍可使用；明暗主题跟随系统设置。"); local.id = "reading-info";
+  const preferences = element("a", "阅读偏好", "ac-button ac-quiet");
+  preferences.href = settingsURL({ tab: "account", section: "reading-info" });
+  preferences.addEventListener("click", event => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault(); navigateSettings(preferences.href);
+  });
+  local.append(preferences);
+}
 export async function showAccount(path = "/reader/account") {
   if (settingsHost) {
     return navigateSettings(settingsURL(settingsLocation(path, Boolean(IdentityAdapter.current().session?.admin_authenticated))));
@@ -295,10 +305,11 @@ export async function showAccount(path = "/reader/account") {
         await authRequest("/bootstrap/confirm", json("POST", { confirmation })); await identityChanged(); await showAccount(path);
       }), "ac-primary"));
       else main.append(button("绑定管理员登录方式", () => openLogin({ intent: "bootstrap", returnTo: path }), "ac-primary"));
+      renderLocalReading(main);
       main.append(button("退出应急管理", () => confirmLogout(), "ac-quiet")); return;
     }
     if (identity.status !== "authenticated") {
-      heading(main, "登录后管理账户", "使用受邀账号登录。你可以随时返回公开阅读。"); main.append(button("登录", () => openLogin({ returnTo: path }), "ac-primary")); return;
+      heading(main, "登录后管理账户", "使用受邀账号登录。你可以随时返回公开阅读。"); main.append(button("登录", () => openLogin({ returnTo: path }), "ac-primary")); renderLocalReading(main); return;
     }
     if (path.endsWith("sessions")) await renderSessions(main);
     else await renderIdentities(main, identity);
@@ -330,12 +341,14 @@ export async function renderSettingsAccount(main, path = "/reader/account", { bo
           await identityChanged(); await showAccount(path);
         }), "ac-primary"));
       else main.append(button("绑定管理员登录方式", () => openLogin({ intent: "bootstrap", returnTo: "/reader/account" }), "ac-primary"));
+      renderLocalReading(main);
       main.append(button("退出应急管理", () => confirmLogout(), "ac-quiet ac-danger"));
       return;
     }
     if (identity.status !== "authenticated") {
       heading(main, "账户与登录", "公开阅读可以继续，登录后同步已读与收藏。");
       main.append(button("登录", () => openLogin({ returnTo: "/reader/settings?tab=account" }), "ac-primary"));
+      renderLocalReading(main);
       return;
     }
     if (path.endsWith("sessions")) await renderSessions(main);
@@ -369,7 +382,7 @@ async function renderIdentities(main, identity) {
     }
   }
   const sessions = section(main, "活跃会话", "查看已登录设备，或让其他设备退出本站。"); sessions.append(button("管理活跃会话", () => navigateAccount("/reader/account/sessions")));
-  const local = section(main, "本机阅读", "本机已读仍可使用；明暗主题跟随系统设置。"); local.id = "reading-info";
+  renderLocalReading(main);
   main.append(button("退出登录", () => confirmLogout(), "ac-quiet ac-danger"));
 }
 async function renderSessions(main) {
