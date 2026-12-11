@@ -194,6 +194,10 @@ def test_real_model_padding_sample_is_accepted_and_restores_source_whitespace():
             '<p title="Guide" class="">Read the guide.</p>',
             '<p class="" title="Guide">阅读指南。</p>',
         ),
+        (
+            '<p title="">Read the guide.</p>',
+            '<p>阅读指南。</p>',
+        ),
     ],
 )
 def test_translation_accepts_boundary_padding_attribute_order_and_whitespace(source, response):
@@ -239,6 +243,15 @@ def test_translation_rejects_missing_reordered_injected_or_internal_padding_node
     assert "Read" not in json.dumps(error.value.details)
 
 
+def test_translation_rejects_model_added_empty_attributes():
+    with pytest.raises(TranslationValidationError) as error:
+        asyncio.run(run(article("<p>Read the guide.</p>"), Params(), context(SimpleNamespace(
+            translate=AsyncMock(return_value='<p title="">阅读指南。</p>'),
+        ))))
+    assert error.value.reason == "structure_changed"
+    assert error.value.details["kind"] == "attributes_changed"
+
+
 @pytest.mark.parametrize("source,response", [
     ('<p class=" ">Read the guide.</p>', '<p>阅读指南。</p>'),
     ('<p>Read the guide.</p>', '<p class="">阅读指南。</p>'),
@@ -256,7 +269,6 @@ def test_empty_class_serializations_restore_source_spelling(source, response):
     ('<p class="">Read the guide.</p>', '<p class="quote">阅读指南。</p>'),
     ('<p class="quote">Read the guide.</p>', '<p class="changed">阅读指南。</p>'),
     ('<p class="\u00a0">Read the guide.</p>', '<p>阅读指南。</p>'),
-    ('<p title="">Read the guide.</p>', '<p>阅读指南。</p>'),
 ])
 def test_class_tolerance_keeps_meaningful_and_other_attributes_strict(source, response):
     with pytest.raises(ValueError):

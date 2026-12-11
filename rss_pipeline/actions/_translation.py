@@ -155,6 +155,38 @@ def _structure(node: str | _Element):
     return node.tag, attrs, bool(node.end), tuple(map(_structure, _significant(node)))
 
 
+def _attributes_match(expected: tuple, actual: tuple) -> bool:
+    """Allow omission of source attributes whose value is exactly empty.
+
+    The source element is restored after validation, so omission cannot change
+    the published markup. Attributes added by the model still have to match an
+    existing source attribute.
+    """
+    remaining = list(actual)
+    for expected_attribute in expected:
+        if expected_attribute in remaining:
+            remaining.remove(expected_attribute)
+        elif expected_attribute[1] != "":
+            return False
+    return not remaining
+
+
+def _structure_matches(expected, actual) -> bool:
+    if type(expected) is not type(actual):
+        return False
+    if isinstance(expected, str):
+        return expected == actual
+    if expected[0] != actual[0] or expected[2] != actual[2]:
+        return False
+    if not _attributes_match(expected[1], actual[1]):
+        return False
+    expected_children, actual_children = expected[3], actual[3]
+    return len(expected_children) == len(actual_children) and all(
+        _structure_matches(expected_child, actual_child)
+        for expected_child, actual_child in zip(expected_children, actual_children)
+    )
+
+
 def _structure_description(value):
     """Return a safe, content-free description for a structure diagnostic."""
     if isinstance(value, str):
@@ -194,7 +226,7 @@ def _structure_difference(expected, actual, path="root"):
             "expected": _structure_description(expected),
             "actual": _structure_description(actual),
         }
-    if expected[1] != actual[1]:
+    if not _attributes_match(expected[1], actual[1]):
         return {
             "path": path,
             "kind": "attributes_changed",
@@ -267,7 +299,7 @@ async def _fragment(source: str, language: str, context: ActionContext) -> str:
         raise TranslationValidationError("invalid_html") from None
     expected_structure = _structure(original)
     actual_structure = _structure(result)
-    if expected_structure != actual_structure:
+    if not _structure_matches(expected_structure, actual_structure):
         raise TranslationValidationError(
             "structure_changed",
             _structure_difference(expected_structure, actual_structure),
