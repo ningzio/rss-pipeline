@@ -230,6 +230,10 @@ def test_translation_accepts_boundary_padding_attribute_order_and_whitespace(sou
             "<section><p>Read one.</p><p>Read two.</p></section>",
             "<section><p>阅读一。</p>\u200b<p>阅读二。</p></section>",
         ),
+        (
+            "<p>Read the guide.</p>",
+            "<p>阅读指南。</p>\u200d",
+        ),
     ],
 )
 def test_translation_rejects_missing_reordered_injected_or_internal_padding_nodes(source, response):

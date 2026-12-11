@@ -31,7 +31,7 @@ _PROTECTED = {"pre", "code", "script", "style"}
 # completed response. They carry no prose when they occur as document padding.
 # Keep this allowlist narrow so format characters inside translated prose are
 # not silently normalized.
-_MODEL_PADDING_CHARS = frozenset("\u200b\u200c\u200d\u2060\u2062\u2063\ufeff")
+_MODEL_PADDING_CHARS = frozenset("\u200b\u200c\u2063")
 
 
 class TranslationValidationError(ValueError):
