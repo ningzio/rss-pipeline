@@ -478,6 +478,7 @@ export function createAudioController(hooks) {
       if (!current) continue;
       const title = button(current.title, () => openPanel("player"));
       title.className = "audio-bar-title";
+      title.replaceChildren(node("span", "audio-bar-name", current.title));
       const typeLabel = node("span", "audio-bar-kind", current.kind === "native" ? "原声" : "AI 朗读");
       title.prepend(typeLabel);
       const queueButton = button("播放队列，" + queue.length + " 条", () => openPanel("queue"), "queue");

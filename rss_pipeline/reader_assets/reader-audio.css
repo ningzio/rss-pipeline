@@ -37,6 +37,7 @@
 .audio-bar .audio-cover { width: 44px; height: 44px; font-size: 16px; }
 .audio-bar-title { display: flex; flex: 1 1 200px; min-width: 0; align-items: flex-start; flex-direction: column; border: 0; background: transparent; color: var(--ink); font: 14px/1.6 var(--ui); padding: 0; text-align: left; max-height: 52px; overflow: hidden; cursor: pointer; overflow-wrap: anywhere; }
 .audio-bar-kind { display: block; color: var(--muted); font-size: 11px; }
+.audio-bar-name { display: block; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .audio-controls { display: flex; align-items: center; justify-content: center; gap: 16px; }
 .audio-time { display: flex; flex: 1 1 180px; flex-direction: column; min-width: 0; gap: 4px; }
 .audio-seek { width: 100%; min-height: 24px; margin: 0; accent-color: var(--accent); cursor: pointer; }
