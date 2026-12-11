@@ -175,6 +175,27 @@ def no_overflow(page):
             assert box["y"] + box["height"] <= page.viewport_size["height"] + 1, (selector, box)
 
 
+def translation_alignment(page):
+    # Each pane has its own left edge; the result pane also has a border.
+    # Compare text axes rather than hard-coding a responsive gutter value.
+    axes = page.evaluate("""() => {
+      const root = document.querySelector('#reader-ai-translation');
+      const x = e => e.getBoundingClientRect().x;
+      const axes = {
+        title: x(document.querySelector('#reader-ai-translation-heading')) - x(root),
+        status: parseFloat(getComputedStyle(document.querySelector('#reader-ai-translation-state')).paddingLeft),
+      };
+      for (const [name, selector] of [['source', '.reader-ai-source-pane'], ['result', '.reader-ai-result-pane']]) {
+        const pane = document.querySelector(selector), left = x(pane) + pane.clientLeft;
+        axes[name + 'Label'] = x(pane.querySelector('h3')) - left;
+        axes[name + 'Body'] = x(pane.querySelector(name === 'source' ? '.prose' : '#reader-ai-result-content')) - left;
+      }
+      return axes;
+    }""")
+    assert max(axes.values()) - min(axes.values()) < .5, axes
+    return axes
+
+
 def translation_accessibility_and_type(page):
     # Covered chrome must leave both hit testing and keyboard navigation.
     expect(page.locator('#reader-tools')).to_be_hidden()
@@ -192,7 +213,8 @@ def translation_accessibility_and_type(page):
     assert typography[0] == typography[1], typography
     expected = '15px' if page.viewport_size['width'] < 768 else '16px'
     assert typography[0]['fontSize'] == expected, typography
-    return {'focus_sequence': focus, 'typography': typography}
+    return {'focus_sequence': focus, 'typography': typography,
+            'alignment': translation_alignment(page)}
 
 
 def check_request(page, index, kind):
@@ -318,6 +340,7 @@ def signed_in_flow(browser, base, output, width, theme):
     for image in page.locator("#reader-ai-result-content img").all():
         assert not image.evaluate("e => e.hasAttribute('onerror') || e.hasAttribute('onload')")
     assert page.evaluate("window.injected !== true")
+    translation_axes = translation_alignment(page)
     if width >= 768:
         boxes = [page.locator(selector).bounding_box() for selector in (
             "#reader-ai-source-content", "#reader-ai-result-content",
@@ -355,6 +378,7 @@ def signed_in_flow(browser, base, output, width, theme):
     return {"viewport": [width, height], "theme": theme, "requests": 5,
             "summary_bounds": summary_box, "article_bounds": article_box,
             "translation_layout": "columns" if width >= 768 else "stacked_with_priority_switch",
+            "translation_axes": translation_axes,
             "overflow": False, "javascript_errors": errors}
 
 
