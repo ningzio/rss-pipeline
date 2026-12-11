@@ -131,8 +131,6 @@ export function mountReaderAI(options) {
   }
   function begin(kind) {
     const identity = getIdentity();
-    const entry = getEntry();
-    if (!entry?.guid || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/u.test(entry.workflowId)) return;
     if (identity.status !== "authenticated" || !identity.subject) {
       showLogin(kind);
       return;
@@ -140,10 +138,19 @@ export function mountReaderAI(options) {
     restoreFocus = trigger;
     setMenu(false);
     abortRequest();
-    renderInitialState(kind);
-    const requestId = requestSequence;
-    activeController = new AbortController();
-    void request(entry, kind, requestId, activeController);
+    try {
+      renderInitialState(kind);
+      const entry = getEntry();
+      if (!entry?.guid || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/u.test(entry.workflowId)) {
+        fail(kind, new Error("文章信息已失效，请返回列表重新打开文章后重试。"));
+        return;
+      }
+      const requestId = requestSequence;
+      activeController = new AbortController();
+      void request(entry, kind, requestId, activeController);
+    } catch {
+      fail(kind, new Error("暂时无法打开 AI 助手，请返回列表重新打开文章后重试。"));
+    }
   }
   function renderInitialState(kind) {
     if (kind === "summary") {
@@ -165,11 +172,11 @@ export function mountReaderAI(options) {
     translationError.hidden = true;
     translationState.hidden = false;
     translationState.textContent = "正在准备全文翻译…";
-    translationHeading.textContent = getTitle();
     if (translation.hidden) previousScrollerTop = originalScroller.scrollTop;
     translation.hidden = false;
     document.body.classList.add("reader-ai-translation-open");
     originalScroller.hidden = true;
+    translationHeading.textContent = getTitle();
     const original = makeOriginalContent();
     original.removeAttribute("id");
     original.querySelectorAll("[id]").forEach(node => node.removeAttribute("id"));
@@ -226,6 +233,11 @@ export function mountReaderAI(options) {
     let sawError = false;
     let meta = null;
     let reader;
+    let timedOut = false;
+    // Safari versions without AbortSignal.any/timeout still support an ordinary
+    // AbortController. The sequence distinguishes our cancellation from a
+    // transport AbortError, which must remain visible to the reader.
+    const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 180000);
     const accumulated = [];
     const parser = createSSEParser(event => {
       if (requestId !== requestSequence || activeEntry?.key !== entry.key || sawDone || sawError) return;
@@ -277,9 +289,10 @@ export function mountReaderAI(options) {
           "X-Reader-Subject": identity.subject,
         },
         body: JSON.stringify({ feed_id: entry.workflowId, guid: entry.guid, kind, language }),
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(180000)]),
+        signal: controller.signal,
       });
-      if (requestId !== requestSequence || controller.signal.aborted) return;
+      if (requestId !== requestSequence) return;
+      if (controller.signal.aborted) throw new Error("生成超时，请重试。");
       if (response.status === 401) {
         showLogin(kind);
         return;
@@ -303,10 +316,12 @@ export function mountReaderAI(options) {
       if (sawError) return;
       if (!sawDone) throw new Error("连接提前结束，结果尚未完成。请重试。");
     } catch (error) {
-      if (requestId !== requestSequence || error.name === "AbortError") return;
-      if (error.name === "TimeoutError") error.message = "生成超时，请重试。";
-      fail(kind, error);
+      if (requestId !== requestSequence) return;
+      const message = timedOut || error?.name === "TimeoutError" ? "生成超时，请重试。"
+        : error?.name === "AbortError" ? describeError() : error?.message || describeError();
+      fail(kind, new Error(message));
     } finally {
+      clearTimeout(timeout);
       await reader?.cancel().catch(() => {});
       reader?.releaseLock();
       if (activeController === controller) activeController = null;
@@ -344,12 +359,8 @@ export function mountReaderAI(options) {
       menu.querySelector('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
     } else setMenu(false);
   });
-  menu.addEventListener("click", event => {
-    const item = event.target.closest("[role='menuitem']:not(:disabled)");
-    if (!item) return;
-    if (item === summaryAction) begin("summary");
-    else if (item === translationAction) begin("translation");
-  });
+  summaryAction.addEventListener("click", () => begin("summary"));
+  translationAction.addEventListener("click", () => begin("translation"));
   menu.addEventListener("keydown", event => {
     const items = [...menu.querySelectorAll('[role="menuitem"]:not(:disabled)')];
     const current = items.indexOf(document.activeElement);
@@ -398,7 +409,11 @@ export function mountReaderAI(options) {
   });
   window.addEventListener("pagehide", suspend);
   mobile.addEventListener("change", syncTranslationOrder);
-  window.addEventListener("reader:identitychange", suspend);
+  window.addEventListener("reader:identitychange", () => {
+    const kind = !panel.hidden ? "summary" : !translation.hidden ? "translation" : null;
+    suspend();
+    if (kind && getIdentity().status !== "authenticated") showLogin(kind);
+  });
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape" || event.defaultPrevented
         || document.querySelector('dialog[open]:not(#reader-layer):not(#reader-ai-login-guide)')) return;

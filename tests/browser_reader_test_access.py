@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 NAMES = ("desktop-light", "mobile-light", "desktop-dark", "mobile-dark")
 
 
-def serve(state, port):
+def serve(state, port, *, ssl_certfile=None, ssl_keyfile=None):
     import uvicorn
 
     import rss_pipeline.ai as ai_module
@@ -79,7 +79,8 @@ def serve(state, port):
             yield
 
     app.router.lifespan_context = lifespan
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="info", proxy_headers=True)
+    uvicorn.run(app, host="127.0.0.1", port=port, log_level="info", proxy_headers=True,
+                ssl_certfile=ssl_certfile, ssl_keyfile=ssl_keyfile)
 
 
 def activate(locator):
