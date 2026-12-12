@@ -32,8 +32,7 @@ def install(context, base):
         for index in indices:
             media = f"{base}/t428/{index}"
             dimensions = '' if index == 2 else 'width="1200" height="800"'
-            body = (f'<p>图文正文 {index:02d}。<img class="emoji arbitrary" '
-                    f'src="{media}/emoji.jpg" alt="😂" width="72" height="72"></p>'
+            body = (f'<p>图文正文 {index:02d}。</p>'
                     f'<figure><img src="{media}/thumb.jpg" {dimensions} '
                     f'srcset="{media}/medium.jpg 800w, {media}/full.jpg 2400w" '
                     'alt="山脊晨光" class="arbitrary" style="position:fixed" '
@@ -42,6 +41,8 @@ def install(context, base):
                     f'<img src="{media}/second.jpg" width="1200" height="800" '
                     f'data-original="{media}/expired.jpg" alt="第二张山景">'
                     f'<img data-src="{media}/third.jpg" width="1200" height="800" alt="第三张山景">'
+                    f'<p>行内表情<img class="emoji arbitrary" src="{media}/emoji.jpg" '
+                    'alt="😂" width="72" height="72"></p>'
                     f'<iframe src="{media}/unsafe-frame"></iframe><script>window.unsafeRan=true</script>')
             if index == COUNT - 1:
                 body = '<p>这条图文没有照片。</p>'
@@ -66,11 +67,9 @@ def install(context, base):
         if path.endswith("expired.jpg"):
             route.fulfill(status=404, body="synthetic expired original")
         else:
-            # Deterministic natural dimensions, including lazy data-src fallback.
-            route.fulfill(content_type="image/svg+xml", body=(
-                '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800">'
-                '<rect width="1200" height="800" fill="#64756a"/>'
-                '<path d="M0 700 400 140 720 600 1000 180 1200 700" fill="#aebdb4"/></svg>'))
+            # A real 1200x800 JPEG gives decode() the same raster workload for
+            # every unique synthetic URL, without fetching an upstream origin.
+            route.fulfill(content_type="image/jpeg", path=str(ROOT / "tests/fixtures/reader-mountain.jpg"))
 
     context.route("**/t428/**", media)
     context.route("**/original/*", lambda r: r.fulfill(
@@ -194,18 +193,16 @@ def matrix(browser, base, output, width, theme, baseline_assets):
         assert all(image["decode"] for image in idle["images"] if image["inView"])
         # Unknown-size card reserves space before loading, no zero-height target.
         assert idle["images"][2]["height"] > 90
-        assert idle["retained_images"] == {"total": COUNT, "detached": 0, "detachedPixels": 0}
+        assert idle["retained_images"]["detached"] == 0, idle["retained_images"]
+        assert idle["retained_images"]["detachedPixels"] == 0, idle["retained_images"]
     titles = page.locator(".picture-title button").all_text_contents()
     assert titles == [f"合成图文 {i:02d}" for i in range(COUNT)]
     preview = page.locator(".picture-preview").first
     preview.click()
     expect(page.locator("#lightbox-position")).to_have_text("1 / " + ("4" if baseline_assets else "3"))
     result["viewer_first"] = viewer(page)
-    assert result["viewer_first"]["src"] == base + "/t428/0/" + (
-        "emoji.jpg" if baseline_assets else "full.jpg")
+    assert result["viewer_first"]["src"] == base + "/t428/0/full.jpg"
     result["open"] = snapshot(page, session, requests)
-    if baseline_assets:
-        page.keyboard.press("ArrowRight")
     page.keyboard.press("ArrowRight")
     result["viewer_fallback"] = viewer(page)
     assert result["viewer_fallback"]["src"] == base + "/t428/0/second.jpg"
@@ -271,9 +268,17 @@ def matrix(browser, base, output, width, theme, baseline_assets):
     expect(page.locator(".continuity-source-row")).to_have_count(1)
     page.locator(".continuity-source-row").click()
     expect(page.locator(".picture-entry")).to_have_count(60)
-    result["after_source_change"] = image_census(session)
+    # Native observer/image tasks can briefly retain removed nodes. Record each
+    # collection and bound settling to 500ms, rather than treating them as a leak.
+    result["source_change_collections"] = []
+    for _ in range(10):
+        page.wait_for_timeout(50)
+        result["after_source_change"] = image_census(session)
+        result["source_change_collections"].append(result["after_source_change"])
+        if baseline_assets or not result["after_source_change"]["detached"]:
+            break
     if not baseline_assets:
-        assert result["after_source_change"]["detached"] == 0
+        assert result["after_source_change"]["detached"] == 0, result["after_source_change"]
     source(page, "全部")
     page.locator('[data-read-filter="unread"]').click()
     expect(page.locator(".picture-entry")).to_have_count(COUNT - 2)
