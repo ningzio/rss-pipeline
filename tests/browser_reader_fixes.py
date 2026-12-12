@@ -23,7 +23,7 @@ from reader_views_fixture import fixture_guid
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 12, 6, 12, tzinfo=UTC)
-VERSION = "20261211.003"
+VERSION = "20261212.001"
 # Ingestion happens after every sample so future dates reach the browser unchanged.
 FIRST_FETCH = NOW + timedelta(days=366)
 LONG_TITLE = "标题开头：长标题应完整换行 " + "NoSpacesInThisLongToken" * 16
@@ -68,6 +68,16 @@ TIME_BOUNDARIES = [
     (604_799_999, "6天{suffix}"),
     (604_800_000, "12月6日 20:00"), (604_800_001, "12月6日 20:00"),
 ]
+INACTIVE_ANCHORS = """
+<p><a href="javascript:window.readerUnsafeRan=1">危险脚本</a>
+<a href="jav&#x09;ascript:window.readerUnsafeRan=1">混淆脚本</a>
+<a href="data:text/html,unsafe">数据协议</a>
+<a href="vbscript:msgbox(1)">VB 协议</a>
+<a href="file:///etc/passwd">本地文件</a>
+<a href="blob:https://source.example.org/fixture">Blob 协议</a>
+<a href="">空链接</a><a>缺少链接</a>
+<a href="javascript:alert(1)">https://outside.example.org/unsafe-label</a></p>
+"""
 BODY = """
 <p>正文：<a href="https://t.co/fixture">X 帖链接</a>，
 <a href="https://outside.example.org/guide?q=1&amp;x=2" target="_self" rel="opener">
@@ -78,14 +88,7 @@ BODY = """
 https://outside.example.org/plain?q=1&amp;x=2，
 (https://outside.example.org/guide_(intro)).
 </p>
-<p><a href="javascript:window.readerUnsafeRan=1">危险脚本</a>
-<a href="jav&#x09;ascript:window.readerUnsafeRan=1">混淆脚本</a>
-<a href="data:text/html,unsafe">数据协议</a>
-<a href="vbscript:msgbox(1)">VB 协议</a>
-<a href="file:///etc/passwd">本地文件</a>
-<a href="blob:https://source.example.org/fixture">Blob 协议</a>
-<a href="">空链接</a><a>缺少链接</a>
-<a href="javascript:alert(1)">https://outside.example.org/unsafe-label</a></p>
+""" + INACTIVE_ANCHORS + """
 <script>window.readerUnsafeRan=1</script>
 <svg onload="window.readerUnsafeRan=1"><a href="javascript:alert(1)">SVG</a></svg>
 <p onclick="window.readerUnsafeRan=1" style="position:fixed">安全正文</p>
@@ -291,6 +294,221 @@ def assert_invalid_date(page):
         refresh(page)
 
 
+def inactive_link_styles(content):
+    """No-href anchors are ordinary prose; tabIndex alone is not focus evidence."""
+    return content.locator("a:not([href])").evaluate_all("""els => els.map(a => ({
+        text: a.textContent, color: getComputedStyle(a).color,
+        parent_color: getComputedStyle(a.parentElement).color,
+        decoration: getComputedStyle(a).textDecorationLine,
+        cursor: getComputedStyle(a).cursor,
+        parent_cursor: getComputedStyle(a.parentElement).cursor,
+        tab_index: a.tabIndex, tabindex_attribute: a.getAttribute('tabindex'),
+        role: a.getAttribute('role'), target: a.getAttribute('target'), rel: a.getAttribute('rel'),
+    }))""")
+
+
+def assert_inactive_links(page, context, content):
+    styles = inactive_link_styles(content)
+    for anchor in styles:
+        assert anchor["color"] == anchor["parent_color"], anchor
+        assert anchor["decoration"] == "none", anchor
+        assert anchor["cursor"] == anchor["parent_cursor"], anchor
+        assert anchor["tabindex_attribute"] is None, anchor
+        assert anchor["role"] is None, anchor
+        assert anchor["target"] is None and anchor["rel"] is None, anchor
+    # Record trusted input and inspect both browsing contexts: script/data/blob
+    # URLs must neither run nor open a new page, even when clicked directly.
+    content.evaluate("""e => {
+        window.inactiveLinkClicks = [];
+        window.inactiveLinkRecorder = new AbortController();
+        e.addEventListener('click', event => {
+            const a = event.target.closest('a:not([href])');
+            if (a) window.inactiveLinkClicks.push({text:a.textContent, trusted:event.isTrusted});
+        }, {capture:true, signal:window.inactiveLinkRecorder.signal});
+    }""")
+    before = page.url
+    pages = len(context.pages)
+    dialogs = []
+
+    def dismiss(dialog):
+        dialogs.append(dialog.type)
+        dialog.dismiss()
+
+    page.on("dialog", dismiss)
+    try:
+        for anchor in content.locator("a:not([href])").all():
+            anchor.click()
+            assert page.url == before
+            assert len(context.pages) == pages
+            assert page.evaluate("window.readerUnsafeRan === undefined")
+        clicks = page.evaluate("window.inactiveLinkClicks")
+        assert len(clicks) == len(styles), clicks
+        assert all(click["trusted"] for click in clicks), clicks
+        assert not dialogs, dialogs
+    finally:
+        page.evaluate("window.inactiveLinkRecorder.abort()")
+        page.remove_listener("dialog", dismiss)
+    return {"anchors": styles, "clicks": clicks}
+
+
+def assert_article_link_focus(page):
+    # Chromium reports tabIndex=0 for a bare <a> without making it focusable.
+    # Walk the real dialog sequence to verify semantics, including mobile's trap.
+    page.locator("#back-to-list").focus()
+    sequence = []
+    for _ in range(80):
+        page.keyboard.press("Tab")
+        focused = page.evaluate("""() => ({
+            id:document.activeElement.id, text:document.activeElement.textContent.trim().slice(0, 90),
+            href:document.activeElement.getAttribute('href'),
+            inactive:document.activeElement.matches('#article-content a:not([href])'),
+            outline:getComputedStyle(document.activeElement).outlineStyle,
+        })""")
+        sequence.append(focused)
+        assert not focused["inactive"], sequence
+        if focused["id"] == "back-to-list":
+            break
+    else:
+        raise AssertionError(sequence)
+    links = [step for step in sequence if step["href"]]
+    assert any(step["text"] == "X 帖链接" for step in links), sequence
+    assert all(step["outline"] != "none" for step in links), links
+    return sequence
+
+
+def open_social_link_fixture(page, base, width):
+    from playwright.sync_api import expect
+
+    # Reuse the exact dangerous-protocol fixture in social bodies and quotes.
+    # Valid links on either side make an accidental inert Tab stop observable.
+    controls = ('<a href="https://t.co/fixture">X 帖链接</a> '
+                '<a href="javascript:window.readerUnsafeRan=1">无效首链接</a> '
+                '<a href="https://outside.example.org/guide">普通外链</a>')
+    body = ('<p>' + controls + '</p>' + INACTIVE_ANCHORS
+            + '<div class="rsshub-quote"><p>' + controls + '</p>' + INACTIVE_ANCHORS + '</div>'
+            + '<p>' + '截断范围以外的正文。' * 80
+            + '<a href="https://outside.example.org/hidden">截断后链接</a></p>')
+    rss = ET.Element("rss", version="2.0")
+    channel = ET.SubElement(rss, "channel")
+    item = ET.SubElement(channel, "item")
+    for tag, value in (("guid", fixture_guid("social-inactive")), ("title", "安全社交正文"),
+                       ("link", "https://x.com/fixture/status/1"), ("description", body)):
+        ET.SubElement(item, tag).text = value
+    subscription = {"id": "social-inactive", "workflow_id": "social-inactive",
+                    "title": "安全社交正文", "view": "social", "status": "ready",
+                    "url": base + "/fixtures/social-inactive.xml"}
+    page.route("**/reader/api/subscriptions", lambda route: route.fulfill(
+        json={"subscriptions": [subscription]}))
+    page.route("**/fixtures/social-inactive.xml", lambda route: route.fulfill(
+        body=ET.tostring(rss), content_type="application/rss+xml"))
+    page.goto(base + "/reader")
+    if width < 768:
+        page.locator("#continuity-views").click()
+    nav = "#view-bottom" if width < 768 else "#view-rail"
+    page.locator(nav + ' [data-view="social"]').click()
+    social_row = page.locator(".social-entry")
+    expect(social_row).to_have_count(1)
+    page.evaluate("document.fonts.ready")
+    return social_row
+
+
+def assert_social_links(page, context, base, artifacts, width, color):
+    from playwright.sync_api import expect
+
+    social_row = open_social_link_fixture(page, base, width)
+    expect(social_row.get_by_text("截断后链接", exact=True)).to_have_attribute("tabindex", "-1")
+    styles = inactive_link_styles(social_row)
+    for anchor in styles:
+        assert anchor["color"] == anchor["parent_color"], anchor
+        assert anchor["decoration"] == "none", anchor
+        assert anchor["tabindex_attribute"] is None, anchor
+    first = social_row.locator(".social-body").first.get_by_role("link", name="X 帖链接")
+    second = social_row.locator(".social-body").first.get_by_role("link", name="普通外链")
+    first.focus()
+    page.keyboard.press("Tab")
+    expect(second).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(first).to_be_focused()
+    with context.expect_page() as opened:
+        page.keyboard.press("Enter")
+    popup = opened.value
+    popup.wait_for_url("https://t.co/fixture", wait_until="domcontentloaded")
+    assert popup.evaluate("window.opener === null")
+    popup.close()
+    social_row.scroll_into_view_if_needed()
+    page.screenshot(path=str(artifacts / f"reader-{width}-{color}-social.png"))
+    social_row.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#reader-layer")).to_be_visible()
+    content = page.locator("#article-content")
+    inactive = assert_inactive_links(page, context, content)
+    tab_sequence = assert_article_link_focus(page)
+    content.get_by_text("无效首链接", exact=True).first.scroll_into_view_if_needed()
+    page.screenshot(path=str(artifacts / f"reader-{width}-{color}-social-article.png"))
+    return {"preview_anchors": styles, "reader": inactive, "tab_sequence": tab_sequence,
+            "valid_keyboard_activation": "passed", "clipped_link_skipped": True}
+
+
+def assert_translation_links(browser, base, artifacts, width, color):
+    from browser_reader_ai import authenticated_context, event, set_mock
+    from playwright.sync_api import expect
+
+    # Preprocessed artifacts now appear on demand through the AI translation UI.
+    # Use its existing contract-shaped SSE mock; no model or account is contacted.
+    context = authenticated_context(browser, width, 1000 if width == 1440 else 900, color)
+
+    def route_request(route):
+        if route.request.url.startswith(base + "/"):
+            route.fallback()
+        else:
+            route.fulfill(content_type="text/html", body="Fixture destination")
+
+    context.route("**/*", route_request)
+    errors = BrowserErrors(context)
+    page = context.new_page()
+    page.goto(base + "/reader")
+    row(page, "links").click()
+    markup = ('<p>译文：<a href="../translation">译文链接</a> '
+              '<a href="javascript:alert(1)">译文危险链接</a> '
+              '<a href="https://artifact.example.org/summary">摘要链接</a></p>'
+              + INACTIVE_ANCHORS + '<script>window.readerUnsafeRan=1</script>')
+    set_mock(page, {"parts": [
+        event("meta", {"request_id": "fixture-inactive", "cache": "preprocess", "kind": "translation"}),
+        event("delta", {"text": markup}),
+        event("done", {"artifact_id": "fixture-inactive", "kind": "translation", "language": "zh",
+                       "origin": "preprocess", "usage": {"estimated": False}}),
+    ]})
+    page.locator("#reader-ai").click()
+    page.locator("#reader-ai-translation-action").click()
+    expect(page.locator("#reader-ai-translation-state")).to_have_text("翻译完成 · 原文未被改写")
+    if width < 768:
+        page.locator('button[data-translation-focus="translated"]').click()
+    content = page.locator("#reader-ai-result-content")
+    expect(content.locator("script")).to_have_count(0)
+    inactive = assert_inactive_links(page, context, content)
+    first = content.get_by_role("link", name="译文链接", exact=True)
+    second = content.get_by_role("link", name="摘要链接", exact=True)
+    expect(first).to_have_attribute("href", "https://source.example.org/translation")
+    expect(first).to_have_attribute("target", "_blank")
+    expect(first).to_have_attribute("rel", "noopener noreferrer")
+    first.focus()
+    page.keyboard.press("Tab")
+    expect(second).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(first).to_be_focused()
+    with context.expect_page() as opened:
+        page.keyboard.press("Enter")
+    popup = opened.value
+    popup.wait_for_url("https://source.example.org/translation", wait_until="domcontentloaded")
+    assert popup.evaluate("window.opener === null")
+    popup.close()
+    content.locator("a:not([href])").first.scroll_into_view_if_needed()
+    page.screenshot(path=str(artifacts / f"reader-{width}-{color}-translation.png"))
+    result = {"inactive_links": inactive, "valid_keyboard_activation": "passed", **errors.result()}
+    context.close()
+    return result
+
+
 def assert_links(page, context, ingested=False):
     from playwright.sync_api import expect
 
@@ -348,15 +566,9 @@ def assert_links(page, context, ingested=False):
     assert page.locator("#article-content a[href]").evaluate_all(
         "els => els.every(el => ['http:', 'https:'].includes(new URL(el.href).protocol))",
     )
-    # The current theme colors all anchors. Preserve the safety assertion by
-    # exercising an inert unsafe link and checking the document and URL directly.
     content = page.locator("#article-content")
-    unsafe = content.locator("a:not([href])").filter(has_text="危险脚本").first
-    if unsafe.count():
-        unsafe.click()
-        assert page.url == before
-        assert page.evaluate("window.readerUnsafeRan === undefined")
-    content = page.locator("#article-content")
+    inactive_links = assert_inactive_links(page, context, content)
+    tab_sequence = assert_article_link_focus(page)
     expect(content.locator("script, style, svg, base, iframe, [onclick], [onload]")).to_have_count(0)
     expect(content.locator("pre a, code a, a a")).to_have_count(0)
     expect(content.locator("pre code").last).to_have_text(SIGNED_URL)
@@ -380,7 +592,7 @@ def assert_links(page, context, ingested=False):
     expect(fallback).to_have_attribute("rel", "noopener noreferrer")
     assert page.evaluate("window.readerUnsafeRan === undefined")
     assert page.url == before
-    return expected_urls
+    return {"urls": expected_urls, "inactive_links": inactive_links, "tab_sequence": tab_sequence}
 
 
 def check_browser(base, artifacts):
@@ -426,18 +638,12 @@ def check_browser(base, artifacts):
                 expect(page.locator("#article-date")).to_have_text("12/6 20:00")
                 expect(page.locator("#article-date")).to_have_attribute("title", "2026年12月6日 20:00:00")
                 links = assert_links(page, context)
-                inert_links = page.locator("#article-content").evaluate("""e => ({
-                  issue: 'T-448', body_color: getComputedStyle(e).color,
-                  anchors: [...e.querySelectorAll('a:not([href])')].map(a => ({
-                    color: getComputedStyle(a).color, tab_index: a.tabIndex
-                  }))
-                })""")
-                page.locator("#article-view").evaluate("el => el.scrollTop = 0")
+                page.locator("#article-content a:not([href])").first.scroll_into_view_if_needed()
                 page.evaluate("window.scrollTo(0, 0)")
                 page.screenshot(path=str(artifacts / f"reader-{width}-{color}-article.png"))
                 close_reader(page)
                 row(page, "ingested").click()
-                assert_links(page, context, ingested=True)
+                ingested_links = assert_links(page, context, ingested=True)
                 close_reader(page)
                 row(page, "source-fallback").click()
                 expect(page.get_by_role("link", name="来源兜底链接")).to_have_attribute(
@@ -451,12 +657,17 @@ def check_browser(base, artifacts):
                 }""")
                 assert pwa["worker"].endswith("/reader/sw.js?v=" + VERSION), pwa
                 assert pwa["caches"] == ["rss-reader-shell-" + VERSION], pwa
+                close_reader(page)
+                social_links = assert_social_links(page, context, base, artifacts, width, color)
                 browser_errors = errors.result()
+                translation_links = assert_translation_links(browser, base, artifacts, width, color)
                 results.append({
                     "width": width, "color": color, "layout": layout,
                     "date_samples": len(DATES), "links": links, "pwa": pwa,
                     "time_boundaries": boundaries, "invalid_date": "passed",
-                    "known_issue_measurements": [inert_links],
+                    "ingested_links": ingested_links,
+                    "social_links": social_links,
+                    "translation_links": translation_links,
                     **browser_errors,
                 })
                 context.close()
