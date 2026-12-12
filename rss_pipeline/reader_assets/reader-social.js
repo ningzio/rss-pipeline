@@ -360,7 +360,9 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
         const fullHeight = body.scrollHeight;
         body.hidden = remaining <= 0;
         if (remaining <= 0 || fullHeight > body.clientHeight + 2) truncated = true;
-        remaining -= Math.ceil(Math.min(fullHeight, body.clientHeight) / lineHeight);
+        // clientHeight rounds fractional line boxes (29.75px becomes 30px),
+        // which would charge two lines for each one-line text segment.
+        remaining -= Math.round(body.getBoundingClientRect().height / lineHeight);
       }
       row.querySelector(".social-more").hidden = !truncated && !row.dataset.socialFallback;
       for (const body of row.querySelectorAll(".social-quote-body")) {
