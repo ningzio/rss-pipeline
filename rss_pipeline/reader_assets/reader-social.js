@@ -107,7 +107,8 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
       const src = image.dataset.readerFullSrc || image.getAttribute("src");
       if (!src) return null;
       if (!imageByURL.has(src)) {
-        const value = { src, preview: image.getAttribute("src") || src, alt: image.getAttribute("alt") || "", index: images.length };
+        const value = { src, preview: image.getAttribute("src") || src, alt: image.getAttribute("alt") || "", index: images.length,
+          width: Number(image.getAttribute("width")), height: Number(image.getAttribute("height")) };
         imageByURL.set(src, value);
         images.push(value);
       }
@@ -237,6 +238,13 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
     const button = element("button", "social-image");
     button.type = "button";
     button.dataset.socialImage = image.index;
+    const { width, height } = image;
+    if (Number.isSafeInteger(width) && width > 0 && width <= 2147483647
+      && Number.isSafeInteger(height) && height > 0 && height <= 2147483647) {
+      button.classList.add("known-size");
+      button.style.setProperty("--social-image-width", width + "px");
+      button.style.setProperty("--social-image-ratio", width / height);
+    }
     button.setAttribute("aria-haspopup", "dialog");
     button.setAttribute("aria-label", (image.alt || "帖子图片，第 " + (image.index + 1) + " 张") + "，查看大图，共 " + count + " 张");
     const img = element("img", "");
