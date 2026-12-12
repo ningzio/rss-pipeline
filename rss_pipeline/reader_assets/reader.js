@@ -1362,6 +1362,7 @@ function renderTimeline() {
   }
   $("empty-action").hidden = !unreadEmpty && (failed || (!noSources && !source));
   $("empty-action").textContent = unreadEmpty ? "查看全部" + unreadNoun : noSources ? "查看文章" : "查看全部" + view.title;
+  $("empty-action").dataset.action = unreadEmpty ? "all-entries" : noSources ? "articles" : "all-sources";
 }
 
 function entryRow(key) {
@@ -2182,10 +2183,10 @@ for (const nav of [$("view-rail"), $("view-bottom")]) nav.addEventListener("clic
   if (button) selectView(button.dataset.view);
 });
 $("empty-action").addEventListener("click", () => {
-  if (state.unreadOnly && document.body.classList.contains("continuity")) {
+  if ($("empty-action").dataset.action === "all-entries") {
     state.unreadOnly = false; selectList(state.activeView, state.activeSource); return;
   }
-  if (!sourcesForView().length) selectView("article");
+  if ($("empty-action").dataset.action === "articles") selectView("article");
   else selectList(state.activeView, "*");
 });
 
