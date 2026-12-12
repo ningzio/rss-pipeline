@@ -13,7 +13,7 @@ import tempfile
 import time
 from pathlib import Path
 from urllib.error import URLError
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from urllib.request import urlopen
 
 from browser_reader_views import load, source, wait_reader
@@ -83,8 +83,58 @@ def route_units(page, base):
     }""")
 
 
+def read_storage(page):
+    # Read committed records independently of read-state.js's in-memory cache.
+    return page.evaluate("""async () => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open('rss-reader:read:v2');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        return await new Promise((resolve, reject) => {
+          const tx = db.transaction(['read_state', 'legacy', 'sync_meta'], 'readonly');
+          const reads = tx.objectStore('read_state').getAll();
+          const legacy = tx.objectStore('legacy').getAll();
+          const instance = tx.objectStore('sync_meta').get('instance');
+          tx.oncomplete = () => resolve({database: db.name, reads: reads.result,
+            legacy: legacy.result, instance: instance.result});
+          tx.onabort = () => reject(tx.error);
+        });
+      } finally { db.close(); }
+    }""")
+
+
+def check_reads(page, base, identities):
+    expected = {tuple(identity) for identity in identities}
+    expect(page.locator(".entry.read")).to_have_count(len(expected))
+    visible_reads = page.locator(".entry.read").evaluate_all(
+        "rows => rows.map(e => e.dataset.entry)"
+    )
+    assert {tuple(json.loads(key)) for key in visible_reads} == expected, visible_reads
+    stored = read_storage(page)
+    assert not stored["instance"].get("activeSubject"), stored
+    namespace = base + "/guest/" + stored["instance"]["generation"]
+    assert len(stored["reads"]) == len(expected), stored
+    assert {(row["feed_id"], row["guid"]) for row in stored["reads"]} == expected, stored
+    assert all(row["namespace"] == namespace for row in stored["reads"]), stored
+    return stored
+
+
 def check_history(page, base, out, width):
     load(page, base)
+    # Migrate an unopened entry, so opening it cannot mask a broken migration.
+    migrated = ["articles-zh", fixture_guid("appinn-4")]
+    read_key = "rss-reader:read:v1:" + ":".join(quote(part, safe="") for part in migrated)
+    page.evaluate("key => {localStorage.setItem(key, '1'); localStorage.setItem('unrelated-preference', 'keep')}", read_key)
+    page.reload()
+    expect(page.locator(".entry")).to_have_count(25)
+    expect(page.locator("#refresh")).to_be_enabled()
+    migration = check_reads(page, base, [migrated])
+    assert len(migration["legacy"]) == 1, migration
+    checkpoint = migration["legacy"][0]
+    assert checkpoint["id"] == read_key and checkpoint["resolved"], checkpoint
+    assert [checkpoint["feed_id"], checkpoint["identity"]] == migrated, checkpoint
     source(page, "小众软件")
     page.evaluate("document.fonts.ready")
     row = page.locator(".entry").nth(5)
@@ -94,8 +144,8 @@ def check_history(page, base, out, width):
     page.wait_for_function("() => document.querySelector('#list-meta').getAnimations().length === 0")
     key = row.get_attribute("data-entry")
     feed, guid = json.loads(key)
-    read_key = "rss-reader:read:v1:" + quote(feed, safe="") + ":" + quote(guid, safe="")
-    page.evaluate("key => {localStorage.setItem(key, '1'); localStorage.setItem('unrelated-preference', 'keep')}", read_key)
+    visited = [[feed, guid]]
+    expect(row).to_have_class("entry unread")
     list_top = page.locator("#timeline-scroll").evaluate("e => e.scrollTop")
     source_top = page.locator("#feed-filters").evaluate("e => e.scrollTop")
     start = page.evaluate("navigation.currentEntry.index")
@@ -114,6 +164,7 @@ def check_history(page, base, out, width):
         second = base + resource("appinn-6")
         expect(page).to_have_url(second)
         urls.append(second)
+        visited.append([feed, fixture_guid("appinn-6")])
         assert page.evaluate("navigation.currentEntry.index") == start + 2
         read_top = 450
         page.locator("#article-view").evaluate("e => e.scrollTop = 450")
@@ -139,6 +190,7 @@ def check_history(page, base, out, width):
         third = base + resource("appinn-7")
         expect(page).to_have_url(third)
         urls.append(third)
+        visited.append([feed, fixture_guid("appinn-7")])
     page.locator("#back-to-list").click()
     expect(page.locator("#reader-layer")).not_to_be_visible()
     expect(page).to_have_url(base + "/reader")
@@ -157,10 +209,21 @@ def check_history(page, base, out, width):
     assert page.evaluate("key => localStorage.getItem(key)", read_key) == "1"
     assert page.evaluate("localStorage.getItem('unrelated-preference')") == "keep"
     keys = page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('rss-reader:read:v1:'))")
-    assert len(keys) == len(urls) and all("urn%3Arss-pipeline%3A" in key for key in keys), keys
+    # v1 remains a migration backup; new reads persist in v2 IndexedDB.
+    assert keys == [read_key], keys
+    stored = check_reads(page, base, [migrated, *visited])
     page.screenshot(path=str(out / f"{width}-list-restored.png"))
+    page.reload()
+    expect(page.locator(".entry")).to_have_count(18)
+    expect(page.locator("#refresh")).to_be_enabled()
+    reloaded = check_reads(page, base, [migrated, *visited])
+    assert reloaded == stored, reloaded
+    assert page.evaluate("key => localStorage.getItem(key)", read_key) == "1"
+    assert page.evaluate("localStorage.getItem('unrelated-preference')") == "keep"
     return {"entry_urls": urls, "list_top": list_top,
-            "source_top": source_top, "guid_storage_keys": keys, "refresh_and_history": True}
+            "source_top": source_top, "legacy_storage_keys": keys, "migration": migration,
+            "visited_entries": visited, "read_storage": reloaded,
+            "read_state_survives_reload": True, "refresh_and_history": True}
 
 
 def check_direct_links(page, base, out, width):
@@ -305,20 +368,49 @@ def main():
                     browser = playwright.chromium.launch(headless=True)
                     result["chromium"] = browser.version
                     for width, height in ((1440, 1000), (390, 844)):
-                        print(f"Testing resource routes at {width}", flush=True)
-                        context = browser.new_context(viewport={"width": width, "height": height}, has_touch=width == 390)
-                        page = context.new_page()
-                        page.on("pageerror", lambda error: errors.append(str(error)))
-                        matrix = {}
-                        if width == 1440:
-                            result["route_and_prefix_units"] = route_units(page, base)
-                        matrix["history_storage_list"] = check_history(page, base, out, width)
-                        matrix["direct_and_legacy_links"] = check_direct_links(page, base, out, width)
-                        matrix["recovery"] = check_recovery(page, base, out, width)
-                        matrix["pwa"] = check_offline(page, context, base)
-                        result["asset_version"] = page.locator('script[src*="reader.js"]').get_attribute("src").rsplit("?v=", 1)[1]
-                        result["matrix"][str(width)] = matrix
-                        context.close()
+                        for theme in ("light", "dark"):
+                            label = f"{width}-{theme}"
+                            print(f"Testing resource routes at {label}", flush=True)
+                            captures = out / label
+                            captures.mkdir(exist_ok=True)
+                            context = browser.new_context(
+                                viewport={"width": width, "height": height},
+                                has_touch=width == 390, color_scheme=theme,
+                            )
+                            page = context.new_page()
+                            page.on("pageerror", lambda error: errors.append(str(error)))
+                            console_errors, request_origins = [], set()
+                            page.on("console", lambda msg: console_errors.append(
+                                {"phase": phase, "text": msg.text}
+                            ) if msg.type == "error" else None)
+                            context.on("request", lambda request: request_origins.add(
+                                urlsplit(request.url).netloc
+                            ))
+                            matrix = {}
+                            phase = "route_units"
+                            if width == 1440:
+                                result["route_and_prefix_units"] = route_units(page, base)
+                            phase = "history"
+                            matrix["history_storage_list"] = check_history(page, base, captures, width)
+                            phase = "direct_links"
+                            matrix["direct_and_legacy_links"] = check_direct_links(page, base, captures, width)
+                            phase = "recovery"
+                            matrix["recovery"] = check_recovery(page, base, captures, width)
+                            phase = "offline"
+                            matrix["pwa"] = check_offline(page, context, base)
+                            expected_network_errors = {
+                                ("recovery", "Failed to load resource: net::ERR_FAILED"),
+                                ("offline", "Failed to load resource: net::ERR_INTERNET_DISCONNECTED"),
+                            }
+                            unexpected = [error for error in console_errors
+                                          if (error["phase"], error["text"]) not in expected_network_errors]
+                            assert not unexpected, unexpected
+                            assert request_origins == {urlsplit(base).netloc}, request_origins
+                            matrix["expected_network_console_errors"] = console_errors
+                            matrix["request_origins"] = sorted(request_origins)
+                            result["asset_version"] = page.locator('script[src*="reader.js"]').get_attribute("src").rsplit("?v=", 1)[1]
+                            result["matrix"][label] = matrix
+                            context.close()
                     browser.close()
                 assert not errors, errors
                 result["javascript_errors"] = errors
