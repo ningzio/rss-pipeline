@@ -381,7 +381,7 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
       // Overflow must not leave invisible links in the keyboard sequence.
       for (const body of row.querySelectorAll(".social-body, .social-quote-body")) {
         const bounds = body.getBoundingClientRect();
-        for (const anchor of body.querySelectorAll("a")) {
+        for (const anchor of body.querySelectorAll("a[href]")) {
           const box = anchor.getBoundingClientRect();
           anchor.tabIndex = body.hidden || box.top >= bounds.bottom || box.bottom <= bounds.top ? -1 : 0;
         }

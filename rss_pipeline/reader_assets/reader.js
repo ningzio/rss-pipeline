@@ -761,7 +761,7 @@ function copySafeNode(node, outputDocument, base, linkify = true) {
     if (tag === "img" && attr.name.toLowerCase() === "src") setReaderImageSource(safe, value);
     else safe.setAttribute(attr.name.toLowerCase(), value);
   }
-  if (tag === "a") {
+  if (tag === "a" && safe.hasAttribute("href")) {
     setExternalLink(safe);
   }
   if (tag === "img") {
