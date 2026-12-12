@@ -38,7 +38,9 @@ def all_articles(page, count=7):
 
 
 def refresh(page):
-    page.locator("#continuity-refresh" if page.viewport_size["width"] < 768 else "#refresh").click()
+    button = page.locator("#continuity-refresh")
+    expect(button).to_be_visible()
+    button.click()
 
 
 def empty_source_history(page, base, output, label):
