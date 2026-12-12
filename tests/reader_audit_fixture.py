@@ -8,11 +8,14 @@ import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from reader_views_fixture import fixture_guid
+
 
 def serve(state, host, port):
     import uvicorn
     from fastapi.responses import FileResponse, Response
 
+    from rss_pipeline.ai_runtime.pricing import PriceSync
     from rss_pipeline.app import create_app
     from rss_pipeline.config import Config
     from rss_pipeline.items import Artifact, Item
@@ -23,6 +26,8 @@ def serve(state, host, port):
         async def get(self, url, **kwargs):
             return FetchResponse(304, {}, b"", url)
 
+    PriceSync.start = lambda self: None
+
     catalog = [
         ("engineering", "技术观察", 28),
         ("photography", "山野摄影", 3),
@@ -32,6 +37,10 @@ def serve(state, host, port):
     settings = Config.model_validate({"workflows": [
         {"id": key, "title": title, "interval": "1d", "keep_latest": 60,
          "sources": [{"url": f"https://fixtures.example.org/{key}.xml"}]}
+        for key, title, _ in catalog
+    ], "subscriptions": [
+        {"id": key, "workflow_id": key, "title": title,
+         "view": "article", "kind": "aggregation"}
         for key, title, _ in catalog
     ]})
     os.environ["RSS_PIPELINE_CONFIG"] = str(state / "fixture.yaml")
@@ -94,7 +103,7 @@ def serve(state, host, port):
                     + "<p>耐心等待云层散开，才能看到山谷的层次。</p>" * 20
                 )
             entries.append(Item(
-                guid=f"{workflow.id}-{index}", title=title,
+                guid=fixture_guid(f"{workflow.id}-{index}"), title=title,
                 link=f"https://fixtures.example.org/{workflow.id}/{index}",
                 published=now - timedelta(hours=index + (0 if workflow.id == "engineering" else 1)),
                 content=content, summary="", source="fixture", artifacts=artifacts,

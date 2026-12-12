@@ -10,46 +10,45 @@ import json
 import re
 from pathlib import Path
 
-from browser_reader_audit import load, no_overflow
+from browser_reader_audit import choose_workflow, load, no_overflow
+from browser_reader_controls import BrowserErrors, close_reader, refresh
 from browser_reader_design import contrast, targets
 from playwright.sync_api import expect, sync_playwright
 
 
 def choose(page, feed):
-    if page.locator("#toggle-workflows").is_visible():
-        page.locator("#toggle-workflows").click()
-    page.locator(f'[data-feed="{feed}"]').click()
-
+    choose_workflow(page, feed)
 
 
 def refresh_feedback(page):
-    status = page.locator("#sync-status")
-    article = page.locator("#article-view")
-    desktop = page.viewport_size["width"] >= 768
-    for pattern, message in (("**/feeds/engineering.xml", "部分订阅未能读取"),
-                             ("**/reader/api/feeds", "工作流列表暂不可用")):
-        before = article.evaluate("e => e.scrollTop") if desktop else page.evaluate("scrollY")
-        page.route(pattern, lambda route: route.fulfill(status=503, body="fixture failure"))
-        page.locator("#refresh").click()
-        expect(page.locator("#refresh")).to_be_enabled()
-        expect(status).to_be_visible()
-        expect(status).to_contain_text(message)
-        expect(status).to_contain_text("可点击刷新重试")
-        after = article.evaluate("e => e.scrollTop") if desktop else page.evaluate("scrollY")
-        assert before == after
+    # Refresh is a list action. Its background button is inert in the modal reader.
+    expect(page.locator("#reader-layer")).to_be_hidden()
+    for pattern, message in (("**/feeds/engineering.xml", "已保留可阅读的内容"),
+                             ("**/reader/api/subscriptions", "已保留可阅读的内容")):
+        anchor = page.locator(".entry").nth(3)
+        before = anchor.bounding_box()["y"]
+        requests = []
+
+        def fail(route):
+            requests.append(route.request.url)
+            route.fulfill(status=503, body="fixture failure")
+
+        page.route(pattern, fail)
+        refresh(page)
+        assert requests, pattern
+        expect(page.locator("#feed-status")).to_be_visible()
+        expect(page.locator("#feed-status")).to_contain_text(message)
+        expect(page.locator("#feed-status")).to_contain_text("刷新重试")
+        # The warning adds height; scroll anchoring keeps the same row in place.
+        assert abs(anchor.bounding_box()["y"] - before) < 1
         page.unroute(pattern)
-    page.locator("#refresh").click()
-    expect(page.locator("#refresh")).to_be_enabled()
-    expect(status).to_be_visible()
-    expect(status).to_contain_text("已更新")
+    refresh(page)
+    expect(page.locator("#feed-status")).to_be_hidden()
+    expect(page.locator("#continuity-refresh")).to_have_accessible_name("刷新订阅")
 
 
 def focus_breakpoints(page):
-    # A long real feed title must never run underneath the original-link hitbox.
-    page.locator("#back-to-list").click()
-    choose(page, "engineering")
-    page.locator(".entry").first.click()
-    page.locator("#focus-article").click()
+    # Continuity always fills the viewport; its title and original-link tool never intersect.
     page.keyboard.press("j")
     page.keyboard.press("j")
     expect(page.locator("#article-title")).to_contain_text("ReleaseNotesFor")
@@ -62,125 +61,125 @@ def focus_breakpoints(page):
                       and source["y"] < title["y"] + title["height"]
                       and source["y"] + source["height"] > title["y"])
         assert not intersects, (width, title, source)
-        if width < 960:
-            assert source["y"] > 930
+        paper = page.locator(".reader-article").bounding_box()
+        assert paper["width"] <= 720
+        assert abs(paper["x"] + paper["width"] / 2 - width / 2) < 1
+        expect(page.locator("#reader-layer")).to_have_attribute("aria-modal", "true")
         targets(page, ["#original-link"])
         no_overflow(page)
     page.keyboard.press("k")
     page.keyboard.press("k")
 
+
 def desktop_focus(page):
     choose(page, "engineering")
-    page.locator(".entry").first.click()
+    rail = page.locator("#timeline-scroll")
+    row = page.locator(".entry").first
+    row.click()
     page.evaluate("document.fonts.ready")
     content = page.locator("#article-content")
-    expect(content.locator(".content-label")).to_have_text(["AI 摘要", "AI 翻译", "原文"])
+    # RSS carries the original body; supplemental AI artifacts are separate.
+    expect(content.locator(".content-label")).to_have_count(0)
+    expect(content.locator("h2")).to_have_text("写入队列与背压")
+    expect(content).not_to_contain_text("本次排障从写入队列开始")
     for selector in ("pre", "table"):
         block = content.locator(selector)
         assert block.evaluate("e => e.scrollWidth > e.clientWidth")
         block.evaluate("e => e.scrollLeft = 100")
         assert block.evaluate("e => e.scrollLeft") > 0
     page.evaluate("window.bookContent = document.querySelector('#article-content').firstChild")
-    page.evaluate("window.bookRow = document.querySelector('.entry')")
-    rail = page.locator("#timeline-scroll")
-    rail.evaluate("e => e.scrollTop = 420")
     article = page.locator("#article-view")
     article.evaluate("e => e.scrollTop = 640")
-    page.locator("#focus-article").click()
-    expect(page.locator("body")).to_have_class("reading-active focus-mode")
-    expect(page.locator("#timeline-view")).to_be_hidden()
+    expect(page.locator("#reader-layer")).to_have_attribute("aria-modal", "true")
+    expect(page.locator("#shell-root")).to_have_js_property("inert", True)
     expect(page.locator("#workflow-navigation")).to_be_hidden()
-    paper = page.locator(".reading-paper").bounding_box()
-    assert paper["width"] == 660, paper
-    assert abs(paper["x"] + 330 - page.viewport_size["width"] / 2) < 1, paper
-    assert article.evaluate("e => e.scrollTop") > 0
-    assert page.evaluate("bookContent === document.querySelector('#article-content').firstChild")
-    refresh_feedback(page)
-    before = article.evaluate("e => e.scrollTop")
-    page.locator("#refresh").click()
-    expect(page.locator("#refresh")).to_be_enabled()
-    assert article.evaluate("e => e.scrollTop") == before
-    assert page.evaluate("bookContent === document.querySelector('#article-content').firstChild")
+    paper = page.locator(".reader-article").bounding_box()
+    assert paper["width"] == 720, paper
+    assert abs(paper["x"] + 360 - page.viewport_size["width"] / 2) < 1, paper
     theme_colors = []
     for theme in ("light", "dark", "light"):
         page.emulate_media(color_scheme=theme)
         theme_colors.append(page.locator("body").evaluate("e => getComputedStyle(e).backgroundColor"))
         assert page.evaluate("bookContent === document.querySelector('#article-content').firstChild")
     assert theme_colors[0] == theme_colors[2] != theme_colors[1]
-    no_overflow(page)
-    targets(page, ["#back-to-list", "#share-article", "#refresh", "#next-article", "#original-link"])
-    page.evaluate("window.bookRow = document.querySelector('.entry')")
-    page.locator("#back-to-list").click()
-    expect(page.locator("#timeline-view")).to_be_visible()
+    assert article.evaluate("e => e.scrollTop") == 640
+    page.wait_for_function("() => history.state.readTop === 640")
+    page.reload()
+    expect(page.locator("#reader-loading")).to_be_hidden()
+    expect(article).to_have_js_property("scrollTop", 640)
+    close_reader(page)
+    rail.evaluate("e => e.scrollTop = 420")
+    before_key = row.get_attribute("data-entry")
+    refresh_feedback(page)
     assert rail.evaluate("e => e.scrollTop") == 420
-    assert page.evaluate("bookRow === document.querySelector('.entry')")
-    page.locator("#focus-article").click()
+    expect(row).to_have_attribute("data-entry", before_key)
+    expect(row).to_have_class(re.compile(r"\bread\b"))
+    row.click()
+    expect(article).to_have_js_property("scrollTop", 0)
     page.keyboard.press("j")
     expect(page.locator("#article-title")).to_have_text("Small tools, long lives")
-    expect(page.locator("body")).to_have_class("reading-active focus-mode")
-    assert article.evaluate("e => e.scrollTop") == 0
     page.keyboard.press("k")
     expect(page.locator("#article-title")).to_contain_text("SQLite in production")
     page.reload()
-    expect(page.locator("body")).to_have_class("reading-active focus-mode")
+    expect(page.locator("#reader-loading")).to_be_hidden()
+    expect(page.locator("#reader-layer")).to_have_attribute("aria-modal", "true")
     focus_breakpoints(page)
-    page.locator("#back-to-list").click()
-    return {"660px_centered": True, "refresh_keeps_dom_and_scroll": True,
-            "focus_return_keeps_queue_dom_and_scroll": True,
-            "system_theme_keeps_dom": True, "jk_in_focus": True, "focus_reload": True,
-            "responsive_original_link": True,
+    targets(page, ["#back-to-list", "#share-article", "#original-link"])
+    no_overflow(page)
+    close_reader(page)
+    return {"720px_centered_modal": True, "refresh_keeps_list_identity_and_scroll": True,
+            "system_theme_keeps_article_dom_and_scroll": True, "jk_in_reader": True,
+            "reload_restores_reading_position": True, "responsive_original_link": True,
             "visible_refresh_success_and_failures": True}
 
 
 def mobile_return(page):
-    toggle = page.locator("#toggle-workflows")
-    expect(page.locator("#feed-filters")).to_be_hidden()
-    toggle.click()
-    expect(toggle).to_have_attribute("aria-expanded", "true")
-    page.locator('[data-feed="world"]').click()
-    expect(toggle).to_be_focused()
-    expect(page.locator("#feed-filters")).to_be_hidden()
-    expect(page.locator("#workflow-label")).to_contain_text("世界各地")
+    choose(page, "world")
+    expect(page.locator("#toggle-workflows")).to_have_attribute("aria-expanded", "false")
+    expect(page.locator("#continuity-source-index")).to_be_hidden()
+    expect(page.locator("#timeline-title")).to_contain_text("世界各地")
     no_overflow(page)
     choose(page, "*")
     row = page.locator(".entry").nth(18)
     row.scroll_into_view_if_needed()
-    position = page.evaluate("scrollY")
+    rail = page.locator("#timeline-scroll")
+    position = rail.evaluate("e => e.scrollTop")
+    assert position > 0
     row.click()
-    expect(page.locator("#timeline-view")).to_be_hidden()
-    page.locator("#next-article").click()
-    expect(page.locator("#back-to-list")).to_have_accessible_name("返回目录")
+    expect(page.locator("#reader-layer")).to_have_attribute("aria-modal", "true")
+    expect(page.locator("#shell-root")).to_have_js_property("inert", True)
+    expect(page.locator("#back-to-list")).to_have_accessible_name(re.compile("返回"))
+    close_reader(page)
+    assert abs(rail.evaluate("e => e.scrollTop") - position) < 2
+    expect(row).to_be_focused()
     refresh_feedback(page)
-    page.locator("#back-to-list").click()
-    expect(page.locator("#timeline-view")).to_be_visible()
-    assert abs(page.evaluate("scrollY") - position) < 2
-    return {"subscription_disclosure_and_focus": True, "long_workflow": True,
-            "single_pane": True, "list_scroll_after_next_and_back": True, "named_return_button": True,
+    assert abs(rail.evaluate("e => e.scrollTop") - position) < 2
+    return {"subscription_disclosure": True, "long_workflow": True,
+            "modal_reader": True, "list_scroll_after_return": True, "named_return_button": True,
             "visible_refresh_success_and_failures": True}
 
 
 def photography_and_read_sync(page, context, base, output, label):
-    page.goto(base + "/reader")
-    expect(page.locator(".entry")).to_have_count(34)
+    load(page, base)
     choose(page, "photography")
-    expect(page.locator(".entry-thumbnail")).to_have_count(2)
+    # Article lists omit thumbnails; the picture view owns image cards.
+    expect(page.locator(".entry-thumbnail")).to_have_count(0)
     assert page.locator(".entry").filter(has_text="摄影师").locator("img").count() == 0
     page.locator(".entry").first.click()
     image = page.locator("#article-content img")
     image.scroll_into_view_if_needed()
-    page.wait_for_function("document.querySelector('#article-content img').naturalWidth > 100")
+    page.wait_for_function("() => document.querySelector('#article-content img').naturalWidth > 100")
     assert image.evaluate("e => Math.abs(e.width/e.height - e.naturalWidth/e.naturalHeight)") < .01
     image.click()
     expect(page.locator("#image-lightbox")).to_be_visible()
-    page.wait_for_function("document.querySelector('#lightbox-image').naturalWidth > 100")
+    page.wait_for_function("() => document.querySelector('#lightbox-image').naturalWidth > 100")
     expect(page.locator("#lightbox-image")).to_be_visible()
     expect(page.locator("#lightbox-status")).to_be_hidden()
     page.screenshot(path=str(output / f"book-lightbox-{label}-loaded.png"))
     page.keyboard.press("Escape")
     expect(page.locator("#image-lightbox")).to_be_hidden()
     expect(image).to_be_focused()
-    page.goto(base + "/reader")
-    expect(page.locator(".entry")).to_have_count(34)
+    load(page, base)
     unread = page.locator(".entry.unread").first
     key = unread.get_attribute("data-entry")
     count = int(page.locator("#unread-summary").inner_text().split()[0])
@@ -196,7 +195,7 @@ def photography_and_read_sync(page, context, base, output, label):
     expect(page.locator("#mark-workflow-read")).to_be_hidden()
     page.reload()
     expect(page.locator(".entry.read")).to_have_count(34)
-    return {"photo_thumbnails_and_avatar_exclusion": True, "natural_image_ratio": True,
+    return {"article_list_omits_thumbnails_and_avatars": True, "natural_image_ratio": True,
             "lightbox_escape_and_focus": True, "real_cross_tab_read_sync": True,
             "all_read_and_reload": True}
 
@@ -216,11 +215,11 @@ def main():
                                               color_scheme=theme, service_workers="block",
                                               reduced_motion="reduce", has_touch=width == 390)
                 page = context.new_page()
-                errors = []
-                page.on("pageerror", lambda error: errors.append(str(error)))
+                errors = BrowserErrors(context, http=(("/feeds/engineering.xml", 503),
+                    ("/reader/api/subscriptions", 503)))
                 load(page, args.base_url)
                 page.evaluate("document.fonts.ready")
-                expected = "rgb(245, 241, 232)" if theme == "light" else "rgb(37, 40, 33)"
+                expected = "rgb(245, 245, 244)" if theme == "light" else "rgb(28, 30, 31)"
                 assert page.locator("body").evaluate("e => getComputedStyle(e).backgroundColor") == expected
                 result = desktop_focus(page) if width == 1440 else mobile_return(page)
                 if width == 1440:
@@ -231,9 +230,9 @@ def main():
                 text = contrast(page, [".entry-title", ".entry-excerpt", ".entry-origin"])
                 assert min(c["ratio"] for c in text) >= 4.5, text
                 no_overflow(page)
-                assert not errors, errors
+                browser_errors = errors.result()
                 results.append({"viewport": width, "theme": theme, **result,
-                                "min_contrast": min(c["ratio"] for c in text), "page_errors": errors})
+                                "min_contrast": min(c["ratio"] for c in text), **browser_errors})
                 context.close()
         browser.close()
     (args.artifacts / "book-results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2))
