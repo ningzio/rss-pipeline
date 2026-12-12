@@ -235,6 +235,9 @@ def quote_layout(browser, base, output, width, height, theme):
     expect(page.locator("#refresh")).to_be_enabled()
     choose(page)
     expect(page.locator(".social-entry")).to_have_count(len(data))
+    # Other source workers can still replace the timeline after the first
+    # social feed arrives. Measure only after the whole refresh has finished.
+    expect(page.locator("#refresh")).to_be_enabled()
     page.evaluate("document.fonts.ready")
     measured = {}
     for kind in ("video", "image"):
