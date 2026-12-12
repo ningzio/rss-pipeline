@@ -120,6 +120,15 @@ export function createImageChrome(layer) {
   let position = 1000000, pending = 0, frame = 0, animation = 0, idle = 0, lastInput = 0;
   let touch = null, dragged = false;
 
+  function measureFooter() {
+    if (!layer.open || layer.dataset.entryView !== "picture") return;
+    // Reserve the actual caption/navigation height, including wrapped mobile rows.
+    // Transforms and opacity never resize this box, so scroll-driven chrome does
+    // not change the photograph's available space.
+    layer.style.setProperty("--picture-footer-space", `${regions[1].offsetHeight + 12}px`);
+  }
+  new ResizeObserver(measureFooter).observe(regions[1]);
+
   function paint(p) {
     model.p = p;
     regions.forEach((region, index) => {
@@ -138,6 +147,7 @@ export function createImageChrome(layer) {
   function reset() {
     show(); position = 1000000; lastInput = 0; touch = null; dragged = false;
     model.mobile = mobile.matches; model.rebase(position, performance.now());
+    measureFooter();
   }
   function settle() {
     if (!layer.open || !model.activeDir) return;
@@ -178,7 +188,8 @@ export function createImageChrome(layer) {
   }, { passive: true });
   layer.addEventListener("touchstart", event => {
     dragged = false;
-    touch = event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
+    touch = event.touches.length === 1 && !event.target.closest(".lightbox-caption")
+      ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
     if (!touch) show();
   }, { passive: true });
   layer.addEventListener("touchmove", event => {
