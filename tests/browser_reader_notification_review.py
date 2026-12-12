@@ -191,8 +191,20 @@ def read_projection(page, output, label):
     expect(page.locator(".entry.read")).to_have_count(24)
     expect(page.locator("body")).to_have_attribute("data-view", "notification")
     capture(page, output, label + "-all-read")
+    # An empty source is different from a source whose entries are all read.
+    # Its recovery must change source in one click while keeping the filter.
+    page.locator('[data-read-filter="unread"]').click()
+    page.locator("#toggle-workflows").click()
+    page.locator(".continuity-source-row").filter(has_text="尚无更新").click()
+    expect(page.locator("#empty-action")).to_have_text("查看全部通知")
+    page.locator("#empty-action").click()
+    expect(page.locator("#source-picker-name")).to_have_text("全部来源")
+    expect(page.locator('[data-read-filter="unread"]')).to_have_attribute("aria-checked", "true")
+    expect(page.locator("#empty-title")).to_have_text("没有未读通知")
+    capture(page, output, label + "-empty-source-recovered")
     return {"open_return_counts": True, "source_counts": True,
-            "bulk_undo": True, "expiry_reload": True, "empty_recovery": True}
+            "bulk_undo": True, "expiry_reload": True, "empty_recovery": True,
+            "unread_empty_source_recovers_in_one_click": True}
 
 
 def case(browser, base, output, width, theme, mode="normal"):
@@ -232,6 +244,13 @@ def case(browser, base, output, width, theme, mode="normal"):
                     "failure": "订阅暂时不可用"}[mode]
         expect(page.locator("#empty-title")).to_have_text(expected)
         capture(page, output, label)
+        if mode == "no-sources":
+            page.locator('[data-read-filter="unread"]').click()
+            expect(page.locator("#empty-action")).to_have_text("查看文章")
+            page.locator("#empty-action").click()
+            expect(page.locator("body")).to_have_attribute("data-view", "article")
+            capture(page, output, label + "-recovered")
+            result["unread_no_sources_recovers_in_one_click"] = True
     assert not errors, errors
     if mode != "failure":
         assert not consoles, consoles
