@@ -326,6 +326,7 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
 .continuity .social-quote-head { font-size:13px; }
 .continuity .social-media { max-width:620px; gap:4px; margin-top:13px; overflow:hidden; border-radius:6px; }
 .continuity .social-media.count-1 { max-width:620px; }
+.continuity .social-media.count-1 > .social-image { border-radius:6px; }
 .continuity .social-media.count-1 > .social-image.known-size {
   width:min(100%,var(--social-image-width),calc(360px * var(--social-image-ratio)));
   aspect-ratio:var(--social-image-ratio);
