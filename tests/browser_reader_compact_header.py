@@ -9,6 +9,7 @@ import argparse
 import json
 from pathlib import Path
 
+from browser_reader_controls import BrowserErrors, refresh
 from browser_reader_design import contrast
 from browser_reader_views import COUNTS, check_targets, load, no_overflow, source, view
 from playwright.sync_api import expect, sync_playwright
@@ -19,14 +20,14 @@ ROOT = Path(__file__).resolve().parents[1]
 def geometry(page):
     return page.evaluate("""() => {
       const box = selector => {
-        const {x, y, width, height, bottom} = document.querySelector(selector).getBoundingClientRect();
-        return {x, y, width, height, bottom};
+        const {x, y, width, height, right, bottom} = document.querySelector(selector).getBoundingClientRect();
+        return {x, y, width, height, right, bottom};
       };
-      return {header: box('.list-header'), list: box('#timeline-scroll'),
-        podcastFilters: document.querySelector('#podcast-filters') ? box('#podcast-filters') : null,
-        brand: box('.mobile-brand-label'), sync: box('#sync-status'),
-        refresh: box('#refresh'), meta: box('.header-bottom'),
-        markRead: box('#mark-workflow-read')};
+      return {header: box('.list-header'), list: box('#timeline-scroll'), rail:box('.rail'),
+        title:box('#continuity-views'), summary:box('.continuity-summary'),
+        refresh:box('#continuity-refresh'), meta:box('.header-bottom'),
+        picker:box('#toggle-workflows'), filters:box('.entry-filters'),
+        markRead:box('#mark-workflow-read')};
     }""")
 
 
@@ -37,27 +38,30 @@ def capture(page, output, label):
 
 
 def header_checks(page, mobile):
+    # Continuity has a top rail and a heading; the former 105px header is retired.
     bounds = geometry(page)
     no_overflow(page)
-    check_targets(page, ["#refresh", "#mark-workflow-read"])
-    filter_height = bounds["podcastFilters"]["height"] if bounds["podcastFilters"] else 0
-    if filter_height:
-        check_targets(page, ["#podcast-filters button"])
-    if mobile:
-        check_targets(page, ["#toggle-workflows"])
-        assert bounds["list"]["y"] - filter_height <= page.viewport_size["height"] * .15, bounds
-        assert bounds["header"]["height"] - filter_height == 105, bounds
-        assert bounds["brand"]["bottom"] <= bounds["refresh"]["bottom"], bounds
-        assert bounds["sync"]["y"] >= bounds["refresh"]["y"], bounds
-        assert bounds["sync"]["bottom"] <= bounds["refresh"]["bottom"], bounds
-        assert bounds["sync"]["x"] >= bounds["brand"]["x"] + bounds["brand"]["width"], bounds
-        assert bounds["sync"]["x"] + bounds["sync"]["width"] <= bounds["refresh"]["x"], bounds
-        heading = page.locator("#timeline-heading").bounding_box()
-        assert heading["height"] <= 1 or page.locator(".list-heading").bounding_box()["height"] == 1
-        if page.locator("#mark-workflow-read").is_visible():
-            assert bounds["markRead"]["y"] == bounds["meta"]["y"], bounds
-    summary = ["#source-picker-name", "#source-picker-count"] if mobile else ["#unread-summary"]
-    colors = contrast(page, [".mobile-brand-label", "#sync-status", "#mark-workflow-read", *summary])
+    controls = ["#continuity-refresh", "#toggle-workflows", "#continuity-views"]
+    if page.locator("#mark-workflow-read").is_visible():
+        controls.append("#mark-workflow-read")
+    for selector in controls:
+        expect(page.locator(selector)).to_be_visible()
+    check_targets(page, controls)
+    assert bounds["rail"]["bottom"] == bounds["list"]["y"], bounds
+    assert bounds["header"]["y"] == bounds["rail"]["bottom"], bounds
+    assert bounds["header"]["bottom"] <= page.viewport_size["height"] * .4, bounds
+    assert bounds["title"]["bottom"] <= bounds["meta"]["y"], bounds
+    assert bounds["refresh"]["bottom"] <= bounds["rail"]["bottom"], bounds
+    if page.locator(".entry-filters").is_visible():
+        assert bounds["picker"]["right"] <= bounds["filters"]["x"] + 1, bounds
+    if page.locator("#mark-workflow-read").is_visible():
+        assert bounds["filters"]["right"] <= bounds["markRead"]["x"] + 1, bounds
+        assert bounds["markRead"]["bottom"] <= bounds["meta"]["bottom"], bounds
+    first = page.locator(".entry").first
+    if first.is_visible():
+        assert first.bounding_box()["y"] >= bounds["header"]["bottom"] - 1, bounds
+    colors = contrast(page, [".continuity-brand", ".continuity-summary",
+                             "#source-picker-name", "#mark-workflow-read"])
     assert min(color["ratio"] for color in colors) >= 4.5, colors
     return bounds
 
@@ -65,8 +69,7 @@ def header_checks(page, mobile):
 def interactions(page, base, output, label):
     view(page, "article")
     expect(page.locator("#unread-summary")).to_have_text("25 篇未读")
-    page.locator("#refresh").click()
-    expect(page.locator("#refresh")).to_be_enabled()
+    refresh(page)
     expect(page.locator("#sync-status")).to_contain_text("已更新")
     expect(page.locator(".entry")).to_have_count(25)
     source(page, "小众软件")
@@ -104,7 +107,6 @@ def main():
     assert not output.is_relative_to(ROOT)
     output.mkdir(parents=True, exist_ok=True)
     results = {}
-    errors = []
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         results["chromium"] = browser.version
@@ -115,7 +117,7 @@ def main():
                     has_touch=width == 390, service_workers="block", device_scale_factor=1,
                 )
                 page = context.new_page()
-                page.on("pageerror", lambda error: errors.append(str(error)))
+                browser_errors = BrowserErrors(context)
                 label = f"{width}-{theme}"
                 if args.before_css:
                     page.route("**/reader/assets/reader.css?*", lambda route: route.fulfill(
@@ -130,15 +132,16 @@ def main():
                     assert results[label + "-before"] == results[label + "-after"]
                 for name, count in COUNTS.items():
                     view(page, name)
-                    expect(page.locator("#unread-summary")).to_have_text(f"{count} 篇未读")
+                    unit = "条" if name in {"social", "video", "notification", "podcast"} else "篇"
+                    state = "未听完" if name == "podcast" else "未读"
+                    expect(page.locator("#continuity-summary")).to_have_text(f"{count} {unit}{state}")
                     results[label + "-" + name] = header_checks(page, width == 390)
                     if width == 390:
                         capture(page, output, label + "-" + name)
                 results[label + "-interactions"] = interactions(page, args.base_url, output, label)
+                results[label + "-errors"] = browser_errors.result()
                 context.close()
         browser.close()
-    assert not errors, errors
-    results["javascript_errors"] = errors
     (output / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2))
     print(json.dumps(results, ensure_ascii=False, indent=2))
 

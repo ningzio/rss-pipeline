@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlparse
 
+from browser_reader_controls import BrowserErrors, refresh
 from browser_reader_social import close_reader, feed_xml, item, row
 from browser_reader_views import no_overflow
 from playwright.sync_api import expect, sync_playwright
@@ -25,8 +26,11 @@ def loaded(avatar, url):
     expect(image).to_have_attribute("referrerpolicy", "no-referrer")
     expect(image).to_have_attribute("alt", "")
     assert image.evaluate("e => e.complete && e.naturalWidth > 0")
-    assert avatar.evaluate("e => getComputedStyle(e).borderRadius") == "50%"
-    assert avatar.text_content() == ""
+    radius = avatar.evaluate("e => getComputedStyle(e).borderRadius")
+    assert radius == ("6px" if "source-fallback" in avatar.get_attribute("class")
+                         else "50%"), radius
+    # Fallback text remains underneath the absolutely positioned opaque image.
+    assert image.evaluate("e => getComputedStyle(e).position") == "absolute"
 
 
 def fallback(avatar, initials="测"):
@@ -35,15 +39,14 @@ def fallback(avatar, initials="测"):
     expect(avatar.locator("img")).to_have_count(0)
 
 
-def refresh(page):
-    page.locator("#refresh").click()
-    expect(page.locator("#refresh")).to_be_enabled()
-
-
 def walk(browser, base, out, width, height, theme):
     context = browser.new_context(viewport={"width": width, "height": height},
                                   color_scheme=theme, service_workers="block")
-    errors, image_headers, pending = [], [], []
+    errors = BrowserErrors(context, http=(("/fixtures/missing-avatar.jpg", 404),
+        *((f"/feeds/{name}.xml", 503) for name in
+          ("x-subscriptions", "community", "direct-workflow"))),
+        network=("/fixtures/mountain.jpg", "/fixtures/missing-avatar.jpg", "/reader/assets/icon.svg", "/reader/api/view-counts"))
+    image_headers, pending = [], []
     state = {"fail_feed": False}
     photo = base + "/fixtures/mountain.jpg?avatar=account"
     logo = base + "/reader/assets/icon.svg?avatar=community"
@@ -81,7 +84,6 @@ def walk(browser, base, out, width, height, theme):
                                 content_type="application/rss+xml", body=body))
     context.route(slow, lambda r: pending.append(r))
     page = context.new_page()
-    page.on("pageerror", lambda error: errors.append(str(error)))
 
     def request_image(request):
         if "avatar=" in request.url:
@@ -91,6 +93,8 @@ def walk(browser, base, out, width, height, theme):
     page.goto(base + "/reader")
     expect(page.locator("#refresh")).to_be_enabled()
     nav = "#view-rail" if width >= 768 else "#view-bottom"
+    if width < 768:
+        page.locator("#continuity-views").click()
     page.locator(nav + ' [data-view="social"]').click()
     expect(page.locator(".social-entry")).to_have_count(8)
     page.evaluate("document.fonts.ready")
@@ -151,10 +155,11 @@ def walk(browser, base, out, width, height, theme):
     row(page, "loaded").focus()
     page.keyboard.press("Enter")
     loaded(page.locator("#social-reading-meta .social-avatar"), changed)
-    # Also refresh an open reading layer using the existing refresh handler.
+    # The reader is modal: return, refresh visibly, then reopen the cached post.
     images.pop("account")
-    page.evaluate("document.getElementById('refresh').click()")
-    expect(page.locator("#refresh")).to_be_enabled()
+    close_reader(page)
+    refresh(page)
+    row(page, "loaded").click()
     fallback(page.locator("#social-reading-meta .social-avatar"))
     close_reader(page)
     fallback(avatar)
@@ -177,12 +182,12 @@ def walk(browser, base, out, width, height, theme):
     context.set_offline(False)
     refresh(page)
     loaded(avatar, offline)
-    assert not errors, errors
+    browser_errors = errors.result()
     assert image_headers and all("referer" not in value["headers"] for value in image_headers)
     result = {"source_id_mapping": True, "direct_subscription": True, "community_logo": True,
               "missing_invalid_broken_legacy_fallback": True, "loading_preserves_size": True,
-              "refresh_cached_post_and_open_reader": True, "removed_image_fallback": True,
-              "offline_fallback_and_retry": True, "no_referrer": True, "javascript_errors": errors}
+              "refresh_cached_post_then_reopen_reader": True, "removed_image_fallback": True,
+              "offline_fallback_and_retry": True, "no_referrer": True, **browser_errors}
     context.close()
     return result
 
