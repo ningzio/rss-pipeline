@@ -372,6 +372,7 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
 .continuity .video-original { display:flex; align-items:center; width:max-content; min-height:44px; max-width:100%; color:var(--accent); font:13px/1.5 var(--ui); text-decoration:none; }
 .continuity .video-inline .reader-video { margin:0; }
 .continuity .video-inline .video-stage { aspect-ratio:16/9; border:0; border-radius:6px; overflow:hidden; }
+.continuity .video-inline .video-stage:fullscreen { aspect-ratio:auto; border-radius:0; }
 .continuity .video-inline .video-status { display:block; margin:8px 0 0; color:var(--muted); font:12px/1.6 var(--ui); overflow:visible; }
 .continuity .video-inline .video-controls { gap:6px 12px; }
 .continuity .video-inline .video-controls :is(button,a) { min-height:44px; font:12px/1.5 var(--ui); border-radius:6px; }

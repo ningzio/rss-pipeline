@@ -76,6 +76,18 @@ def typography_and_playback(page, output, label, width, theme):
     media = row.locator("iframe").bounding_box()
     assert abs(stage["width"] / stage["height"] - 16 / 9) < .01
     assert all(abs(stage[key] - media[key]) < .1 for key in stage), (stage, media)
+    page.get_by_role("button", name="全屏播放", exact=True).click()
+    page.wait_for_function("() => document.fullscreenElement !== null")
+    fullscreen = row.locator(".video-stage")
+    expect(fullscreen).to_have_css("border-radius", "0px")
+    expect(fullscreen).to_have_css("aspect-ratio", "auto")
+    result["fullscreen"] = fullscreen.bounding_box()
+    assert result["fullscreen"]["width"] == page.viewport_size["width"]
+    assert result["fullscreen"]["height"] == page.viewport_size["height"]
+    capture(page, output, label + "-fullscreen")
+    page.evaluate("document.exitFullscreen()")
+    page.wait_for_function("() => document.fullscreenElement === null")
+    expect(fullscreen).to_have_css("border-radius", "6px")
     # The card keeps the single original destination in inline mode.
     expect(row.locator(".video-inline a")).to_have_count(0)
     expect(row.locator(".video-original")).to_be_visible()
