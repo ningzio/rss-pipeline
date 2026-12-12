@@ -492,7 +492,7 @@ time,.count {
   margin:1.8em 0 2em}
 .prose figure img {
   display:block;
-  width:100%;
+  width:auto;
   height:auto}
 .prose figure>a {
   display:block}
