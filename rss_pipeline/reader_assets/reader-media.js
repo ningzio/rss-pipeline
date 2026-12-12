@@ -1,4 +1,4 @@
-import { createVideoPlayer } from "./reader-video.js?v=20261212.001";
+import { createVideoPlayer } from "./reader-video.js?v=20261212.002";
 
 const IMAGE_REFERRER_POLICIES = new Map([
   // Verified CDN behavior: no Referer returns 403; an origin Referer returns the image.

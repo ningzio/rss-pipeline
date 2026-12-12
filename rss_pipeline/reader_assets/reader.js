@@ -1,17 +1,17 @@
-import { configureAccount, initAccount, openLogin, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261212.001";
-import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261212.001";
-import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261212.001";
-import { createSocialRenderer } from "./reader-social.js?v=20261212.001";
-import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261212.001";
-import { createAudioController } from "./reader-audio.js?v=20261212.001";
-import { createMediaRenderer, setReaderImageSource } from "./reader-media.js?v=20261212.001";
-import { createImageChrome } from "./reader-continuity.js?v=20261212.001";
+import { configureAccount, initAccount, openLogin, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261212.002";
+import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261212.002";
+import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261212.002";
+import { createSocialRenderer } from "./reader-social.js?v=20261212.002";
+import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261212.002";
+import { createAudioController } from "./reader-audio.js?v=20261212.002";
+import { createMediaRenderer, setReaderImageSource } from "./reader-media.js?v=20261212.002";
+import { createImageChrome } from "./reader-continuity.js?v=20261212.002";
 
-import { readState } from "./read-state.js?v=20261212.001";
-import { IdentityAdapter } from "./identity.js?v=20261212.001";
-import { createReadScroll } from "./read-scroll.js?v=20261212.001";
-import { mountReadChrome } from "./read-preferences.js?v=20261212.001";
-import { mountReaderAI } from "./reader-ai.js?v=20261212.001";
+import { readState } from "./read-state.js?v=20261212.002";
+import { IdentityAdapter } from "./identity.js?v=20261212.002";
+import { createReadScroll } from "./read-scroll.js?v=20261212.002";
+import { mountReadChrome } from "./read-preferences.js?v=20261212.002";
+import { mountReaderAI } from "./reader-ai.js?v=20261212.002";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
@@ -120,6 +120,7 @@ let loadingScope = "", scopeController, scopeLoadPending = false;
 let viewCounts = null, countRequest = null, countStatus = "idle", countErrorContext = null;
 let countTimer, countIdle;
 let countReadSignature;
+let listRestore = null;
 
 function countContext() {
   const identity = IdentityAdapter.current();
@@ -229,14 +230,14 @@ async function openSettings(path = "/reader/settings", fromHistory = false) {
     if (!settingsUI) {
       const style = document.createElement("link");
       style.rel = "stylesheet";
-      style.href = "/reader/assets/settings.css?v=20261212.001";
+      style.href = "/reader/assets/settings.css?v=20261212.002";
       document.head.append(style);
-      const { mountSettings } = await import("./settings.js?v=20261212.001");
+      const { mountSettings } = await import("./settings.js?v=20261212.002");
       settingsUI = await mountSettings($("settings-root"), {
         onReturn: (view) => {
           if (view && settingsBookmark) {
             settingsBookmark.readerOpen = false;
-            settingsBookmark.list = { ...settingsBookmark.list, view, source:"*", sourceIndex:false, listTop:0 };
+            settingsBookmark.list = { ...settingsBookmark.list, view, source:"*", sourceIndex:false, listTop:0, focusKey:null, anchor:null };
             state.readerOpen = false;
             state.activeArticle = null;
           }
@@ -337,6 +338,7 @@ function selectList(view, source, resetSources = false) {
     closeReader();
     return;
   }
+  listRestore = null;
   state.activeView = normalizeView(view);
   state.activeSource = source;
   state.sourceIndex = false;
@@ -368,6 +370,7 @@ function syncSourceDrawer(open) {
 function openSources() {
   if (document.body.classList.contains("continuity") && !state.readerOpen) {
     if (state.sourceIndex) return history.back();
+    listRestore = null;
     history.replaceState({ ...history.state, list: snapshotList() }, "");
     state.sourceIndex = true;
     state.sourceQuery = "";
@@ -1186,7 +1189,7 @@ function reconcileSourceSelection() {
   state.activeSource = "*";
   $("timeline-scroll").scrollTop = 0;
   listMeta.reset();
-  if (state.baseSnapshot) state.baseSnapshot = { ...state.baseSnapshot, source: "*", listTop: 0, focusKey: null };
+  if (state.baseSnapshot) state.baseSnapshot = { ...state.baseSnapshot, source: "*", listTop: 0, focusKey: null, anchor: null };
   history.replaceState({ ...history.state, list: snapshotList() }, "");
 }
 
@@ -1363,6 +1366,7 @@ function renderTimeline() {
   $("empty-action").hidden = !unreadEmpty && (failed || (!noSources && !source));
   $("empty-action").textContent = unreadEmpty ? "查看全部" + unreadNoun : noSources ? "查看文章" : "查看全部" + view.title;
   $("empty-action").dataset.action = unreadEmpty ? "all-entries" : noSources ? "articles" : "all-sources";
+  restoreListPosition();
 }
 
 function entryRow(key) {
@@ -1554,13 +1558,53 @@ async function shareArticle() {
   }
 }
 
-function snapshotList(focusKey = null) {
+function listAnchor(focusKey) {
+  const scroller = $("timeline-scroll");
+  if (state.sourceIndex || scroller.scrollTop === 0) return null;
+  const viewport = scroller.getBoundingClientRect();
+  const visible = (row) => {
+    const rect = row.getBoundingClientRect();
+    return rect.bottom > viewport.top && rect.top < viewport.bottom;
+  };
+  const focused = entryRow(focusKey);
+  const row = focused && visible(focused) ? focused
+    : Array.from($("article-list").children).find(visible);
+  return row ? { key: row.dataset.entry, offset: row.getBoundingClientRect().top - viewport.top } : null;
+}
+
+function snapshotList(focusKey = document.activeElement?.closest("[data-entry]")?.dataset.entry || null) {
   return {
     view: state.activeView, source: state.activeSource, unreadOnly: state.unreadOnly,
     sourceIndex: state.sourceIndex, sourceQuery: state.sourceQuery,
     listTop: $("timeline-scroll").scrollTop, sourceTop: $("feed-filters").scrollTop,
-    windowY: window.scrollY, focusKey,
+    windowY: window.scrollY, focusKey, anchor: listAnchor(focusKey),
   };
+}
+
+function restoreListPosition() {
+  const snapshot = listRestore;
+  if (!snapshot) return;
+  if (state.activeView !== snapshot.view || state.activeSource !== snapshot.source
+      || state.unreadOnly !== Boolean(snapshot.unreadOnly) || state.sourceIndex !== Boolean(snapshot.sourceIndex)
+      || state.sourceQuery !== (snapshot.sourceQuery || "")) {
+    listRestore = null;
+    return;
+  }
+  const scroller = $("timeline-scroll");
+  const row = snapshot.anchor && entryRow(snapshot.anchor.key);
+  // listTop is the numeric fallback for older history entries or a missing row.
+  // The visible row owns the position when banners or later feeds change layout.
+  scroller.scrollTop = row && Number.isFinite(snapshot.anchor.offset)
+    ? scroller.scrollTop + row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - snapshot.anchor.offset
+    : Number(snapshot.listTop) || 0;
+  if (state.readerOpen || hasEntryRoute() || !state.loaded || state.loading
+      || scopeFeeds().some(feed => readableFeed(feed) && !state.loadedFeeds.has(feed.id) && !state.feedErrors.has(feed.id))) return;
+  // Never replace a return bookmark with a partially loaded/clamped position.
+  // Once its scope settles, history records the actual offset at that anchor.
+  const settled = { ...snapshot, listTop: scroller.scrollTop, anchor: row ? listAnchor(snapshot.anchor.key) : null };
+  state.baseSnapshot = settled;
+  history.replaceState({ ...history.state, readerVersion: 2, list: settled }, "");
+  listRestore = null;
 }
 
 function baseURL() { return "/reader" + location.search; }
@@ -1715,6 +1759,7 @@ function switchArticle(offset, keyboard = false) {
 function restoreList(snapshot) {
   readScroll.reset();
   if (!snapshot) return;
+  listRestore = snapshot;
   if (state.activeView !== snapshot.view || state.activeSource !== snapshot.source || state.unreadOnly !== Boolean(snapshot.unreadOnly)
       || state.sourceIndex !== Boolean(snapshot.sourceIndex) || state.sourceQuery !== (snapshot.sourceQuery || "")) {
     state.unreadOnly = Boolean(snapshot.unreadOnly);
@@ -1726,8 +1771,8 @@ function restoreList(snapshot) {
     renderTimeline();
     ensureScope();
   }
-  $("timeline-scroll").scrollTop = Number(snapshot.listTop) || 0;
   listMeta.reset();
+  restoreListPosition();
   $("feed-filters").scrollTop = Number(snapshot.sourceTop) || 0;
   window.scrollTo(0, Number(snapshot.windowY) || 0);
 }
@@ -1757,7 +1802,7 @@ function showTimeline() {
     restoreList(state.baseSnapshot);
     for (const row of $("article-list").children) row.classList.toggle("returned", row.dataset.entry === state.baseSnapshot?.focusKey);
     (entryRow(state.baseSnapshot?.focusKey) || $("timeline-heading")).focus({ preventScroll: true });
-    history.replaceState({ readerVersion: 2, list: state.baseSnapshot || snapshotList() }, "");
+    history.replaceState({ readerVersion: 2, list: listRestore || snapshotList(state.baseSnapshot?.focusKey) }, "");
   }
   updateReadState();
   if (selection) {
@@ -1814,7 +1859,7 @@ function routeFromLocation(event) {
     if (!state.readerOpen) restoreList(history.state?.list);
     showTimeline();
     syncSourceDrawer(Boolean(history.state?.drawer));
-    history.replaceState({ ...history.state, readerVersion: 2, list: snapshotList() }, "");
+    history.replaceState({ ...history.state, readerVersion: 2, list: listRestore || snapshotList(history.state?.list?.focusKey) }, "");
     ensureScope();
     return;
   }
@@ -1886,6 +1931,7 @@ function openEntry(entry, keyboard = false) {
   const reading = state.readerOpen;
   if (reading) saveReadingPosition();
   if (!reading) {
+    listRestore = null;
     state.baseSnapshot = snapshotList(entry.key);
     state.navigationKeys = filteredEntries().map((entry) => entry.key);
     history.replaceState({ readerVersion: 2, list: state.baseSnapshot }, "", baseURL());
@@ -2402,6 +2448,13 @@ wide.addEventListener("change", () => {
   syncReaderPresentation();
 });
 $("article-view").addEventListener("scroll", saveReadingPosition, { passive: true });
+// A reader's return bookmark survives background loads, but must not pull the
+// list back after the user starts browsing while the remaining sources load.
+for (const name of ["wheel", "touchstart", "pointerdown", "keydown"]) {
+  $("timeline-scroll").addEventListener(name, event => {
+    if (event.isTrusted && !state.readerOpen) listRestore = null;
+  }, { passive: true });
+}
 window.addEventListener("pagehide", saveReadingPosition);
 window.addEventListener("popstate", routeFromLocation);
 window.addEventListener("hashchange", routeFromLocation);
@@ -2425,7 +2478,7 @@ new ResizeObserver(() => {
 }).observe($("read-undo-toast"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261212.001", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261212.002", { scope: "/reader" }).catch(() => {}));
 }
 
 const readScroll = createReadScroll({

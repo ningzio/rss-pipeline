@@ -289,11 +289,15 @@ def check_desktop(page, artifacts, color_scheme):
     expect(rows).to_have_count(ENTRY_COUNT)
     expect(page.locator("#refresh")).to_be_enabled()
     settle_list(page)
-    # T-450: loading the remaining feeds and failure banner after a cold route
-    # can move the list. Record it separately from stable-list restoration.
-    cold_return = {"issue": "T-450", "expected_scroll": list_top,
+    # Cold return restores the saved visible row after independent sources and
+    # the protected-source warning arrive, just like a fully loaded list.
+    cold_return = {"expected_scroll": list_top,
                    "actual_scroll": scroll.evaluate("e => e.scrollTop"),
                    "expected_row_y": row_top, "actual_row_y": target.bounding_box()["y"]}
+    assert cold_return["actual_scroll"] == list_top, cold_return
+    assert abs(cold_return["actual_row_y"] - row_top) < 1, cold_return
+    assert page.evaluate("history.state.list.listTop") == list_top
+    assert page.evaluate("history.state.list.focusKey") == target_key
     expect(target).to_be_in_viewport()
     expect(target).to_be_focused()
     expect(target).to_have_class(re.compile(r"\bread\b"))
@@ -398,7 +402,7 @@ def check_desktop(page, artifacts, color_scheme):
             "total_and_unread_counts": True, "vertical_source_navigation": True,
             "keyboard_and_editable_guard": True, "full_viewport_modal": True,
             "stable_list_close_escape_and_back_restore_scroll_and_focus": True,
-            "cold_reload_return_measurement": cold_return, "reload_and_forward": True,
+            "cold_reload_return_restoration": cold_return, "reload_and_forward": True,
             "responsive_breakpoints": [390, 767, 768, 1024, 1199, 1200, 1440]}
 
 
@@ -821,14 +825,14 @@ def check_browser(base, artifacts):
                 # Actual PWA activation and shell resources use the new version.
                 pwa = page.evaluate("""async () => {
                     const registration = await navigator.serviceWorker.ready;
-                    const cache = await caches.open('rss-reader-shell-20261212.001');
+                    const cache = await caches.open('rss-reader-shell-20261212.002');
                     return {worker: registration.active.scriptURL,
                             keys: await caches.keys(),
                             urls: (await cache.keys()).map(request => request.url)};
                 }""")
-                assert pwa["worker"].endswith("/reader/sw.js?v=20261212.001"), pwa
-                assert pwa["keys"] == ["rss-reader-shell-20261212.001"], pwa
-                assert any("manifest.webmanifest?v=20261212.001" in url for url in pwa["urls"])
+                assert pwa["worker"].endswith("/reader/sw.js?v=20261212.002"), pwa
+                assert pwa["keys"] == ["rss-reader-shell-20261212.002"], pwa
+                assert any("manifest.webmanifest?v=20261212.002" in url for url in pwa["urls"])
                 results.append({"viewport": [width, height], "color_scheme": color_scheme,
                                 **browser_errors, "pwa": pwa, **result})
                 context.close()
