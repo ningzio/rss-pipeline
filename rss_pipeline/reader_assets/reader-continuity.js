@@ -125,7 +125,8 @@ export function createImageChrome(layer) {
     // Reserve the actual caption/navigation height, including wrapped mobile rows.
     // Transforms and opacity never resize this box, so scroll-driven chrome does
     // not change the photograph's available space.
-    layer.style.setProperty("--picture-footer-space", `${regions[1].offsetHeight + 12}px`);
+    const height = regions[1].getBoundingClientRect().height;
+    layer.style.setProperty("--picture-footer-space", `${height + 12}px`);
   }
   new ResizeObserver(measureFooter).observe(regions[1]);
 

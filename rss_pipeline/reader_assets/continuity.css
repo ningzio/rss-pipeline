@@ -439,6 +439,7 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
 .continuity-viewer:is([data-entry-view="picture"],[data-entry-view="social"]) #lightbox-status { color:var(--muted); }
 .continuity-viewer[data-entry-view="picture"] #lightbox-close { margin-left:auto; }
 .continuity-viewer .lightbox-caption { color:var(--muted); font:13px/1.6 var(--ui); max-width:60ch; }
+.continuity-viewer[data-entry-view="picture"] .lightbox-caption { max-height:4.8em; }
 .continuity-viewer .lightbox-button { background:none; color:var(--muted); border:0; border-radius:6px; min-height:44px; min-width:44px; font:13px/1.5 var(--ui); }
 .continuity-viewer .lightbox-button:focus-visible { outline-color:var(--ring); }
 .continuity-viewer .lightbox-button:hover { background:var(--surface); }

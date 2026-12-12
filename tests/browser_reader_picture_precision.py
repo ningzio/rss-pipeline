@@ -103,6 +103,9 @@ def matrix(browser, base, output, width, theme, baseline):
     expect(page.locator(".picture-entry")).to_have_count(2)
     expect(page.locator("#refresh")).to_be_enabled()
     page.evaluate("document.fonts.ready")
+    page.locator("#toggle-workflows").click()
+    expect(page.locator(".source-index-detail")).to_have_text(["2 篇图文", "2 篇图文"])
+    page.locator("#continuity-source-back").click()
     preview = page.locator(".picture-preview").first
     preview.click()
     image = page.locator("#lightbox-image")
@@ -121,6 +124,9 @@ def matrix(browser, base, output, width, theme, baseline):
         failures.append(f"photo/footer clearance {footer_top - bottom}px < 12px")
     caption = page.locator("#lightbox-caption")
     assert caption.evaluate("e=>e.scrollHeight > e.clientHeight"), before
+    visible_lines = caption.evaluate("e=>e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)")
+    if abs(visible_lines - 3) > .01:
+        failures.append(f"caption shows {visible_lines} lines, clipping the third line")
     # Wheel scrolling a caption must not affect the chrome or photo.
     box = caption.bounding_box()
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)

@@ -1010,7 +1010,7 @@ function unreadUnit(view) {
 }
 
 function entryCountUnit(view) {
-  return { social: "条帖子", video: "条视频", notification: "条通知" }[view] || "篇文章";
+  return { social: "条帖子", picture: "篇图文", video: "条视频", notification: "条通知" }[view] || "篇文章";
 }
 
 function renderUnreadSummary() {
