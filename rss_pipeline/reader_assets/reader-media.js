@@ -38,6 +38,14 @@ export function createMediaRenderer({ safeFragment, imageRoot, title, source, re
   }, { root: imageRoot, rootMargin: "600px 0px" }) : null;
   let active = null;
 
+  function observePreview(image, src) {
+    // Native lazy thresholds can include most of a long media list.
+    if (previewObserver) {
+      pendingPreviews.set(image, src);
+      previewObserver.observe(image);
+    } else setReaderImageSource(image, src);
+  }
+
   function images(entry) {
     if (imageCache.has(entry)) return imageCache.get(entry);
     const fragment = safeFragment(entry.html, entry.baseURL);
@@ -98,12 +106,7 @@ export function createMediaRenderer({ safeFragment, imageRoot, title, source, re
         button.append(node("span", "picture-error", "图片未能加载 · 打开查看"));
       }, { once: true });
       button.append(image);
-      // Native lazy-loading distances vary by browser/network and can include
-      // most of a long grid. Withhold src until this preview is near the scroller.
-      if (previewObserver) {
-        pendingPreviews.set(image, photo.preview);
-        previewObserver.observe(image);
-      } else setReaderImageSource(image, photo.preview);
+      observePreview(image, photo.preview);
     } else button.append(node("span", "picture-error", "本条没有图片 · 查看图文"));
     const caption = node("span", "picture-provenance");
     caption.append(time(entry));
@@ -144,11 +147,12 @@ export function createMediaRenderer({ safeFragment, imageRoot, title, source, re
     const poster = descriptor?.poster || entry.thumbnail;
     if (poster) {
       const image = node("img", "");
-      image.src = poster;
       image.alt = "";
       image.loading = "lazy";
+      image.decoding = "async";
       image.addEventListener("error", () => image.remove(), { once: true });
       preview.append(image);
+      observePreview(image, poster);
     }
     const play = node("span", "video-preview-play");
     play.innerHTML = playIcon;
