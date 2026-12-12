@@ -1,9 +1,10 @@
 import asyncio
 from copy import deepcopy
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
-from test_pipeline import SourceResponses, UnusedAI, rss
+from test_pipeline import UnusedAI, rss
 
 from rss_pipeline.app import create_app
 from rss_pipeline.config import Config, SourceConfig, WorkflowConfig
@@ -21,17 +22,74 @@ URL = "https://fixture.example/rss"
 API = "/reader/api/settings/subscriptions"
 
 
+class SubscriptionFeed:
+    async def get(self, url, *, headers=None, max_bytes):
+        assert url == URL
+        # Startup, hot reloads and inspect independently read the same fixed feed.
+        # A single-use SourceResponses queue makes them race for its only reply.
+        return FetchResponse(200, {}, rss(("one", "Existing")), url)
+
+
 @pytest.fixture
-def client(tmp_path, monkeypatch):
+def subscription_fetcher():
+    return SubscriptionFeed()
+
+
+@pytest.fixture
+def client_factory(tmp_path, monkeypatch):
     config = {"workflows": [{"id": "original", "title": "Original", "interval": "1d",
                               "sources": [{"url": URL}], "view": "social"}]}
     path = tmp_path / "config.yaml"
     path.write_text(dump_yaml(config))
     monkeypatch.setenv("RSS_PIPELINE_CONFIG", str(path))
     monkeypatch.setenv("RSS_PIPELINE_ADMIN_TOKEN", "fixture-token")
-    fetcher = SourceResponses(**{URL: [(200, {}, rss(("one", "Existing")))]})
-    with TestClient(create_app(state_dir=tmp_path, fetcher=fetcher, ai=UnusedAI())) as value:
+
+    def factory(fetcher):
+        return TestClient(create_app(state_dir=tmp_path, fetcher=fetcher, ai=UnusedAI()))
+
+    return factory
+
+
+@pytest.fixture
+def client(client_factory, subscription_fetcher):
+    with client_factory(subscription_fetcher) as value:
         yield value
+
+
+@pytest.fixture
+def controlled_fetch_client(client_factory, subscription_fetcher):
+    entered = {caller: asyncio.Event() for caller in ("background", "inspect")}
+    release = {caller: asyncio.Event() for caller in entered}
+    finished = {caller: asyncio.Event() for caller in entered}
+    outcomes = []
+
+    class GatedFetcher:
+        async def get(self, url, *, headers=None, max_bytes):
+            # Poller supplies its cache validators; inspect has no headers argument.
+            caller = "inspect" if headers is None else "background"
+            entered[caller].set()
+            await release[caller].wait()
+            try:
+                reply = await subscription_fetcher.get(url, headers=headers, max_bytes=max_bytes)
+            except Exception as exc:
+                outcomes.append((caller, type(exc).__name__))
+                raise
+            else:
+                outcomes.append((caller, reply.status))
+                return reply
+            finally:
+                finished[caller].set()
+
+    async def release_all():
+        for event in release.values():
+            event.set()
+
+    with client_factory(GatedFetcher()) as value:
+        try:
+            yield value, entered, release, finished, outcomes
+        finally:
+            # Let lifespan drain the real initial poll even after a failed assertion.
+            value.portal.call(release_all)
 
 
 def revision(client):
@@ -213,9 +271,72 @@ def test_fetcher_concurrency_is_bounded_across_all_callers():
 def test_inspect_feed_gets_title_without_leaking_upstream_url_in_errors(client):
     response = client.post("/reader/api/settings/inspect", headers=AUTH, json={"url": URL})
     assert response.status_code == 200
-    assert "title" in response.json()
-    assert client.post("/reader/api/settings/inspect", headers=AUTH,
-                       json={"url": "file:///private"}).status_code == 422
+    assert response.json()["title"] == "Example"
+    assert URL not in response.text
+    invalid = client.post("/reader/api/settings/inspect", headers=AUTH,
+                          json={"url": "file:///private"})
+    assert invalid.status_code == 422
+    assert "file:///private" not in invalid.text
+
+
+@pytest.mark.parametrize("first", ["background", "inspect"])
+def test_initial_fetch_and_inspect_can_complete_in_either_order(controlled_fetch_client, first):
+    client, entered, release, finished, outcomes = controlled_fetch_client
+    second = "inspect" if first == "background" else "background"
+
+    async def scenario():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=client.app), base_url="http://testserver",
+        ) as http:
+            inspection = asyncio.create_task(http.post(
+                "/reader/api/settings/inspect", headers=AUTH, json={"url": URL},
+            ))
+            try:
+                # Both callers must be in flight before either can consume a reply.
+                for event in entered.values():
+                    await asyncio.wait_for(event.wait(), timeout=5)
+                release[first].set()
+                await asyncio.wait_for(finished[first].wait(), timeout=5)
+                assert not finished[second].is_set()
+                release[second].set()
+                response = await asyncio.wait_for(inspection, timeout=5)
+                await asyncio.wait_for(
+                    asyncio.shield(client.app.state.tasks["original"].task), timeout=5,
+                )
+                assert response.status_code == 200, (response.text, outcomes)
+                assert response.json()["title"] == "Example"
+                assert URL not in response.text
+                assert outcomes == [(first, 200), (second, 200)]
+                store = client.app.state.pollers["original"].store
+                assert [entry.item.title for entry in store.latest_entries(10)] == ["Existing"]
+                assert store.runs()["runs"][0]["status"] == "ok"
+            finally:
+                for event in release.values():
+                    event.set()
+                await asyncio.gather(inspection, return_exceptions=True)
+
+    client.portal.call(scenario)
+
+
+@pytest.mark.parametrize("failure", ["http_status", "exception"])
+def test_inspect_upstream_failures_do_not_leak_url(client, subscription_fetcher, monkeypatch, failure):
+    upstream_url = "https://upstream.fixture.example/private-feed?key=fixture-only-key"
+    original_get = subscription_fetcher.get
+
+    async def failing_get(url, **kwargs):
+        if url == URL:
+            return await original_get(url, **kwargs)
+        assert url == upstream_url
+        if failure == "exception":
+            raise OSError(f"Cannot read {upstream_url}")
+        return FetchResponse(503, {}, upstream_url.encode(), upstream_url)
+
+    monkeypatch.setattr(subscription_fetcher, "get", failing_get)
+    response = client.post("/reader/api/settings/inspect", headers=AUTH, json={"url": upstream_url})
+    assert response.status_code == 502
+    assert response.headers["Cache-Control"] == "no-store"
+    for private_value in (upstream_url, "upstream.fixture.example", "private-feed", "fixture-only-key"):
+        assert private_value not in response.text
 
 
 def test_full_text_sampling_distinguishes_summary_full_body_and_unknown(monkeypatch):
