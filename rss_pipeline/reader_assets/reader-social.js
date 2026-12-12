@@ -107,7 +107,8 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
       const src = image.dataset.readerFullSrc || image.getAttribute("src");
       if (!src) return null;
       if (!imageByURL.has(src)) {
-        const value = { src, preview: image.getAttribute("src") || src, alt: image.getAttribute("alt") || "", index: images.length };
+        const value = { src, preview: image.getAttribute("src") || src, alt: image.getAttribute("alt") || "", index: images.length,
+          width: Number(image.getAttribute("width")), height: Number(image.getAttribute("height")) };
         imageByURL.set(src, value);
         images.push(value);
       }
@@ -237,6 +238,13 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
     const button = element("button", "social-image");
     button.type = "button";
     button.dataset.socialImage = image.index;
+    const { width, height } = image;
+    if (Number.isSafeInteger(width) && width > 0 && width <= 2147483647
+      && Number.isSafeInteger(height) && height > 0 && height <= 2147483647) {
+      button.classList.add("known-size");
+      button.style.setProperty("--social-image-width", width + "px");
+      button.style.setProperty("--social-image-ratio", width / height);
+    }
     button.setAttribute("aria-haspopup", "dialog");
     button.setAttribute("aria-label", (image.alt || "帖子图片，第 " + (image.index + 1) + " 张") + "，查看大图，共 " + count + " 张");
     const img = element("img", "");
@@ -360,7 +368,9 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
         const fullHeight = body.scrollHeight;
         body.hidden = remaining <= 0;
         if (remaining <= 0 || fullHeight > body.clientHeight + 2) truncated = true;
-        remaining -= Math.ceil(Math.min(fullHeight, body.clientHeight) / lineHeight);
+        // clientHeight rounds fractional line boxes (29.75px becomes 30px),
+        // which would charge two lines for each one-line text segment.
+        remaining -= Math.round(body.getBoundingClientRect().height / lineHeight);
       }
       row.querySelector(".social-more").hidden = !truncated && !row.dataset.socialFallback;
       for (const body of row.querySelectorAll(".social-quote-body")) {
