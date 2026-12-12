@@ -142,6 +142,7 @@ def walk(browser, base, output, width, height, theme):
         page.locator("#continuity-views").click()
     nav = "#view-rail" if width >= 768 else "#view-bottom"
     page.locator(nav + ' [data-view="picture"]').click()
+    expect(page.locator("#refresh")).to_be_enabled()
     preview = page.locator(".picture-preview img")
     loaded(preview, ORIGIN_POLICY)
     page.locator(".picture-preview").click()

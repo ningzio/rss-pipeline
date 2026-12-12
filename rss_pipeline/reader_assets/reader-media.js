@@ -24,8 +24,18 @@ const PROVIDER_NAMES = { bilibili: /b站|bilibili|哔哩哔哩/, youtube: /youtu
 
 // Published content and the validated video descriptor remain the source of truth.
 // No third-party player is contacted until the reader explicitly opens a preview.
-export function createMediaRenderer({ safeFragment, title, source, relativeTime, exactTime }) {
+export function createMediaRenderer({ safeFragment, imageRoot, title, source, relativeTime, exactTime }) {
   const imageCache = new WeakMap();
+  const pendingPreviews = new Map();
+  const previewObserver = typeof IntersectionObserver === "function" ? new IntersectionObserver(entries => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting) continue;
+      const src = pendingPreviews.get(target);
+      pendingPreviews.delete(target);
+      previewObserver.unobserve(target);
+      if (src && target.isConnected) setReaderImageSource(target, src);
+    }
+  }, { root: imageRoot, rootMargin: "600px 0px" }) : null;
   let active = null;
 
   function images(entry) {
@@ -33,18 +43,19 @@ export function createMediaRenderer({ safeFragment, title, source, relativeTime,
     const fragment = safeFragment(entry.html, entry.baseURL);
     const seen = new Set();
     const result = Array.from(fragment.querySelectorAll("img")).flatMap(image => {
-      const src = image.dataset.readerFullSrc || image.src;
+      if (image.matches(".emoji, .wp-smiley")) return [];
+      const preview = image.getAttribute("src");
+      const src = image.dataset.readerFullSrc || preview;
       if (!src || seen.has(src)) return [];
       seen.add(src);
       const caption = image.closest("figure")?.querySelector("figcaption")?.textContent.trim()
         || image.alt || title(entry);
-      return [{ image, src, preview: image.src, caption }];
+      // Retain metadata, never a detached img/figure tree with live resources.
+      return [{ src, preview, alt: image.alt, caption,
+        width: Number(image.getAttribute("width")), height: Number(image.getAttribute("height")) }];
     });
     if (!result.length && entry.thumbnail) {
-      const image = document.createElement("img");
-      setReaderImageSource(image, entry.thumbnail);
-      image.alt = title(entry);
-      result.push({ image, src: image.src, preview: image.src, caption: image.alt });
+      result.push({ src: entry.thumbnail, preview: entry.thumbnail, alt: title(entry), caption: title(entry) });
     }
     imageCache.set(entry, result);
     return result;
@@ -68,15 +79,13 @@ export function createMediaRenderer({ safeFragment, title, source, relativeTime,
     button.setAttribute("aria-label", title(entry) + (photo ? "，查看大图" : "，查看图文"));
     if (photo) {
       const image = node("img", "");
-      const width = Number(photo.image.getAttribute("width"));
-      const height = Number(photo.image.getAttribute("height"));
+      const { width, height } = photo;
       if (Number.isSafeInteger(width) && width > 0 && width <= 2147483647
           && Number.isSafeInteger(height) && height > 0 && height <= 2147483647) {
         image.width = width;
         image.height = height;
       } else button.classList.add("unknown-size");
-      setReaderImageSource(image, photo.preview);
-      image.alt = photo.image.alt || title(entry);
+      image.alt = photo.alt || title(entry);
       image.loading = "lazy";
       image.decoding = "async";
       image.addEventListener("error", () => {
@@ -89,6 +98,12 @@ export function createMediaRenderer({ safeFragment, title, source, relativeTime,
         button.append(node("span", "picture-error", "图片未能加载 · 打开查看"));
       }, { once: true });
       button.append(image);
+      // Native lazy-loading distances vary by browser/network and can include
+      // most of a long grid. Withhold src until this preview is near the scroller.
+      if (previewObserver) {
+        pendingPreviews.set(image, photo.preview);
+        previewObserver.observe(image);
+      } else setReaderImageSource(image, photo.preview);
     } else button.append(node("span", "picture-error", "本条没有图片 · 查看图文"));
     const caption = node("span", "picture-provenance");
     caption.append(time(entry));
@@ -183,6 +198,8 @@ export function createMediaRenderer({ safeFragment, title, source, relativeTime,
   }
 
   return { images, picture, video, stop, reconcile(entries, view) {
+    previewObserver?.disconnect();
+    pendingPreviews.clear();
     if (view !== "video" || !entries.some(entry => entry.key === active?.key)) stop();
   } };
 }

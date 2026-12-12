@@ -80,7 +80,7 @@ const state = {
 };
 const lightbox = { images: [], index: 0, trigger: null, fallback: false };
 const social = createSocialRenderer({ safeFragment: safeArticleFragment, displayTitle, relativeTime, exactTime });
-const media = createMediaRenderer({ safeFragment: safeArticleFragment, title: displayTitle, source: sourceLabel, relativeTime, exactTime });
+const media = createMediaRenderer({ safeFragment: safeArticleFragment, imageRoot: $("timeline-scroll"), title: displayTitle, source: sourceLabel, relativeTime, exactTime });
 const imageChrome = createImageChrome($("image-lightbox"));
 const audio = createAudioController({
   entries: () => state.entries,
@@ -673,13 +673,15 @@ function parseFeed(xmlText, feed) {
 
 // A content preview is supplementary: reject declared avatars and keep unsafe URLs out.
 function getThumbnail(markup, base) {
-  const parsed = new DOMParser().parseFromString(markup || "", "text/html");
+  const parsed = parseArticleContent(markup);
   for (const image of parsed.querySelectorAll("img")) {
+    if (image.matches(".emoji, .wp-smiley")) continue;
     const width = Number(image.getAttribute("width"));
     const height = Number(image.getAttribute("height"));
     if ((width > 0 && width <= 96) || (height > 0 && height <= 96)) continue;
     const src = safeWebURL(image.getAttribute("src"), base) || fullImageSource(image, base);
-    if (src && !/(?:^|[\/_.-])(?:avatar|emoji|icon)(?:[\/_.-]|$)/iu.test(new URL(src).pathname)) return src;
+    if (src && !isWordPressEmojiURL(src)
+        && !/(?:^|[\/_.-])(?:avatar|emoji|icon)(?:[\/_.-]|$)/iu.test(new URL(src).pathname)) return src;
   }
   return "";
 }
@@ -743,6 +745,10 @@ function copySafeNode(node, outputDocument, base, linkify = true) {
     return fragment;
   }
   const safe = outputDocument.createElement(tag);
+  if (tag === "img") {
+    safe.setAttribute("loading", "lazy");
+    safe.setAttribute("decoding", "async");
+  }
   for (const name of node.classList) {
     if (STRUCTURAL_CLASSES[tag]?.has(name)) safe.classList.add(name);
   }
@@ -756,8 +762,6 @@ function copySafeNode(node, outputDocument, base, linkify = true) {
     setExternalLink(safe);
   }
   if (tag === "img") {
-    safe.setAttribute("loading", "lazy");
-    safe.setAttribute("decoding", "async");
     const fullSource = fullImageSource(node, base);
     if (!safe.hasAttribute("src") && fullSource) setReaderImageSource(safe, fullSource);
     if (isWordPressEmojiURL(safe.getAttribute("src"))) safe.classList.add("emoji");
@@ -779,10 +783,18 @@ function copySafeNode(node, outputDocument, base, linkify = true) {
   return safe;
 }
 
+function parseArticleContent(markup) {
+  // DOMParser keeps source markup inert (including source styles/scripts).
+  // Inspect or copy this detached tree; never mount untrusted source nodes.
+  return new DOMParser().parseFromString(markup || "", "text/html").body;
+}
+
 function safeArticleFragment(markup, base) {
-  const parsed = new DOMParser().parseFromString(markup || "", "text/html");
-  const fragment = document.createDocumentFragment();
-  for (const child of parsed.body.childNodes) fragment.append(copySafeNode(child, document, base));
+  const parsed = parseArticleContent(markup);
+  // Keep sanitized copies inert too, until a consumer mounts them for reading.
+  const outputDocument = parsed.ownerDocument;
+  const fragment = outputDocument.createDocumentFragment();
+  for (const child of parsed.childNodes) fragment.append(copySafeNode(child, outputDocument, base));
   return fragment;
 }
 
@@ -811,7 +823,7 @@ function showLightboxImage(index) {
   const item = lightbox.images[lightbox.index];
   const image = $("lightbox-image");
   image.hidden = true;
-  image.alt = item.image.alt;
+  image.alt = item.alt ?? item.image.alt;
   $("lightbox-position").textContent = (lightbox.index + 1) + " / " + lightbox.images.length;
   $("lightbox-position").hidden = lightbox.images.length === 1;
   $("lightbox-caption").textContent = item.caption;
@@ -903,11 +915,11 @@ function closeLightbox() {
 }
 
 function getExcerpt(markup) {
-  const parsed = new DOMParser().parseFromString(markup || "", "text/html");
+  const parsed = parseArticleContent(markup);
   parsed.querySelectorAll("script, style, template").forEach((node) => node.remove());
   parsed.querySelectorAll("p, div, h1, h2, h3, h4, h5, h6, li, br, hr, pre, tr, blockquote, figure, figcaption")
     .forEach((node) => { node.before(" "); node.after(" "); });
-  return (parsed.body.textContent || "").replace(/\s+/g, " ").trim();
+  return (parsed.textContent || "").replace(/\s+/g, " ").trim();
 }
 
 function relativeTime(value) {
@@ -2295,8 +2307,9 @@ $("lightbox-image").addEventListener("load", () => {
 });
 $("lightbox-image").addEventListener("error", () => {
   if (!$("image-lightbox").open) return;
-  const original = lightbox.images[lightbox.index].image;
-  const fallback = safeWebURL(original.currentSrc) || safeWebURL(original.getAttribute("src"));
+  const item = lightbox.images[lightbox.index];
+  const fallback = safeWebURL(item.preview) || safeWebURL(item.image?.currentSrc)
+    || safeWebURL(item.image?.getAttribute("src"));
   if (!lightbox.fallback && fallback && fallback !== $("lightbox-image").src) {
     lightbox.fallback = true;
     setReaderImageSource($("lightbox-image"), fallback);

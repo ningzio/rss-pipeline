@@ -105,6 +105,11 @@ def matrix(browser, base, output, width, theme):
     for route, _ in held:
         route.fulfill(status=404, body="synthetic missing image")
     held.clear()
+    # Deferred previews outside the observer margin have no request to release.
+    # Scroll them into range before expecting every synthetic image to fail.
+    for preview in page.locator(".picture-preview").all():
+        preview.scroll_into_view_if_needed()
+        expect(preview.locator(".picture-error")).to_be_visible()
     expect(page.locator(".picture-error")).to_have_count(len(PHOTOS))
     after = geometry(page)
     for initial, failed in zip(before, after, strict=True):
