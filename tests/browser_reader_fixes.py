@@ -426,6 +426,12 @@ def check_browser(base, artifacts):
                 expect(page.locator("#article-date")).to_have_text("12/6 20:00")
                 expect(page.locator("#article-date")).to_have_attribute("title", "2026年12月6日 20:00:00")
                 links = assert_links(page, context)
+                inert_links = page.locator("#article-content").evaluate("""e => ({
+                  issue: 'T-448', body_color: getComputedStyle(e).color,
+                  anchors: [...e.querySelectorAll('a:not([href])')].map(a => ({
+                    color: getComputedStyle(a).color, tab_index: a.tabIndex
+                  }))
+                })""")
                 page.locator("#article-view").evaluate("el => el.scrollTop = 0")
                 page.evaluate("window.scrollTo(0, 0)")
                 page.screenshot(path=str(artifacts / f"reader-{width}-{color}-article.png"))
@@ -450,6 +456,7 @@ def check_browser(base, artifacts):
                     "width": width, "color": color, "layout": layout,
                     "date_samples": len(DATES), "links": links, "pwa": pwa,
                     "time_boundaries": boundaries, "invalid_date": "passed",
+                    "known_issue_measurements": [inert_links],
                     **browser_errors,
                 })
                 context.close()

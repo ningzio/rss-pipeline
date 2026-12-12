@@ -182,6 +182,8 @@ def photography_and_read_sync(page, context, base, output, label):
     load(page, base)
     unread = page.locator(".entry.unread").first
     key = unread.get_attribute("data-entry")
+    # A loaded RSS list can precede the independent view-count response.
+    expect(page.locator("#unread-summary")).to_have_text(re.compile(r"^\d+ 篇未读$"))
     count = int(page.locator("#unread-summary").inner_text().split()[0])
     selector = ".entry[data-entry=" + json.dumps(key) + "]"
     second = context.new_page()

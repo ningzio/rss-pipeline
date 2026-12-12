@@ -52,6 +52,10 @@ def load(page, base, query=""):
     if page.evaluate("history.state?.list?.source") not in (None, "*"):
         choose_workflow(page, "*")
     expect(page.locator(".entry")).to_have_count(34)
+    # The final empty feed can still replace list nodes after all 34 rows have
+    # arrived. Wait for the scope load before interacting with those nodes.
+    expect(page.locator("#continuity-refresh")).to_be_enabled()
+    expect(page.locator("#continuity-refresh")).to_have_attribute("aria-busy", "false")
 
 
 def no_overflow(page):
@@ -165,6 +169,8 @@ def walk(page, context, base, output, width, theme):
     # Keep ratio and overflow coverage while intrinsic-size repair is separate.
     assert image.evaluate("e => Math.abs(e.width/e.height - e.naturalWidth/e.naturalHeight)") < .01
     assert image.bounding_box()["width"] <= content.bounding_box()["width"]
+    small_image = image.evaluate("""e => ({issue: 'T-449',
+      natural_width: e.naturalWidth, rendered_width: e.getBoundingClientRect().width})""")
     shot(page, output, f"R11-after-{label}-small-image")
     close_reader(page)
     choose_workflow(page, "photography")
@@ -193,6 +199,8 @@ def walk(page, context, base, output, width, theme):
     # R12: a different real tab reads an item; this list updates without refresh.
     unread = page.locator(".entry.unread").first
     key = unread.get_attribute("data-entry")
+    # The count API resolves independently of the RSS list.
+    expect(page.locator("#unread-summary")).to_have_text(re.compile(r"^\d+ 篇未读$"))
     count_before = int(page.locator("#unread-summary").inner_text().split()[0])
     selector = ".entry[data-entry=" + json.dumps(key) + "]"
     other = context.new_page()
@@ -285,6 +293,7 @@ def walk(page, context, base, output, width, theme):
     return {"viewport": width, "theme": theme,
             "article_scroll_before_reload_and_after_reopen": [before, after],
             "list_scroll_preserved_on_refresh": before_list,
+            "known_issue_measurements": [small_image],
             "no_horizontal_overflow": True, "interactions": "passed"}
 
 
