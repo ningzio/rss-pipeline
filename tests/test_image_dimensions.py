@@ -31,7 +31,7 @@ class Images(HTMLParser):
             self.images.append(dict(attrs))
 
 
-def source_feed(html, link="https://example.org/article", *, atom=False):
+def source_feed(html, link="https://example.org/article", *, atom=False, metadata=""):
     if atom:
         return (
             '<feed xmlns="http://www.w3.org/2005/Atom"><title>Photos</title>'
@@ -41,10 +41,11 @@ def source_feed(html, link="https://example.org/article", *, atom=False):
             f'<content type="html">{escape(html)}</content></entry></feed>'
         ).encode()
     return (
-        f'<rss version="2.0" xmlns:content="{CONTENT_NS}"><channel><title>Photos</title>'
+        f'<rss version="2.0" xmlns:content="{CONTENT_NS}" '
+        'xmlns:media="http://search.yahoo.com/mrss/"><channel><title>Photos</title>'
         '<item><guid isPermaLink="false">photo</guid><title>Image dimensions</title>'
         f'<link>{escape(link)}</link><description>{escape(html)}</description>'
-        f'<content:encoded>{escape(html)}</content:encoded></item></channel></rss>'
+        f'<content:encoded>{escape(html)}</content:encoded>{metadata}</item></channel></rss>'
     ).encode()
 
 
@@ -116,6 +117,51 @@ def test_source_content_and_summary_keep_image_dimensions(atom):
         }]
 
 
+@pytest.mark.parametrize("kind", ["content", "thumbnail", "enclosure"])
+def test_matching_feed_image_metadata_supplies_missing_dimensions(kind):
+    source = config(TECH).workflows[0].sources[0]
+    tag = "enclosure" if kind == "enclosure" else "media:" + kind
+    metadata = f'<{tag} url="/photo.jpg" type="image/jpeg" width="1200" height="800"/>'
+    (entry,) = parse_feed(source_feed('<img src="/photo.jpg">', metadata=metadata), source, TECH)
+    for body in (entry.content, entry.summary):
+        assert Images(body).images == [{
+            "src": "https://example.org/photo.jpg", "width": "1200", "height": "800",
+        }]
+
+
+@pytest.mark.parametrize("html,metadata,expected", [
+    ('width="600" height="400"', 'width="1200" height="800"',
+     {"width": "600", "height": "400"}),
+    ('width="1200"', 'width="1200" height="800"', {"width": "1200", "height": "800"}),
+    ('width="600"', 'width="1200" height="800"', {"width": "600"}),
+    ("", 'width="1200"', {}),
+    ("", 'width="1200" height="80%"', {}),
+    ("", 'width="99999" height="800"', {}),
+    ("", 'width="0" height="800"', {}),
+    ("", 'width="1200" height="800"/><media:thumbnail url="/photo.jpg" '
+     'width="600" height="400"', {}),
+])
+def test_feed_image_dimensions_never_mix_partial_or_conflicting_hints(html, metadata, expected):
+    source = config(TECH).workflows[0].sources[0]
+    (entry,) = parse_feed(source_feed(
+        f'<img src="/photo.jpg" {html}><img src="/other.jpg">',
+        metadata=f'<media:content url="/photo.jpg" type="image/jpeg" {metadata}/>',
+    ), source, TECH)
+    for body in (entry.content, entry.summary):
+        first, other = Images(body).images
+        assert {key: first[key] for key in ("width", "height") if key in first} == expected
+        assert other == {"src": "https://example.org/other.jpg"}
+
+
+def test_image_enclosure_keeps_available_dimensions_without_adding_a_duplicate():
+    source = config(TECH).workflows[0].sources[0]
+    metadata = '<enclosure url="/photo.jpg" type="image/jpeg" width="1200" height="800"/>'
+    (entry,) = parse_feed(source_feed("<p>Photo.</p>", metadata=metadata), source, TECH)
+    assert Images(entry.content).images == [{
+        "src": "https://example.org/photo.jpg", "alt": "", "width": "1200", "height": "800",
+    }]
+
+
 @pytest.mark.parametrize("images,expected", [
     ('<img src="/photo.jpg" width="1200" height="800">', {"width": "1200", "height": "800"}),
     ('<img src="/photo.jpg" width="64">', {"width": "64"}),
@@ -148,8 +194,12 @@ def test_real_full_text_extractor_restores_only_unambiguous_dimensions(images, e
         assert {key: image[key] for key in ("width", "height") if key in image} == expected
 
 
-@pytest.mark.parametrize("mode", [None, "replace", "bilingual"])
-def test_dimensions_survive_pipeline_restart_and_rss_output(tmp_path, mode):
+@pytest.mark.parametrize("mode,metadata", [
+    (None, ""), ("replace", ""), ("bilingual", ""),
+    (None, '<media:content url="/photo.jpg" type="image/jpeg" width="1200" height="800"/>'),
+    (None, '<enclosure url="/photo.jpg" type="image/jpeg" width="1200" height="800"/>'),
+])
+def test_dimensions_survive_pipeline_restart_and_rss_output(tmp_path, mode, metadata):
     steps = [] if mode is None else [
         {"type": "full_text"},
         {"type": "ai_translate", "ai_config": {"provider": "chat", "model": "gpt-6.1-sol"},
@@ -160,9 +210,12 @@ def test_dimensions_survive_pipeline_restart_and_rss_output(tmp_path, mode):
     workflow.token_env = None
     workflow.sources[0].full_text = "on"
     image = '<img src="/photo.jpg" width="1200" height="800" alt="Mountain">'
+    if metadata:
+        image = '<img src="/photo.jpg" alt="Mountain">'
     html = "<p>Read the guide.</p>" + image
     fetcher = SourceResponses(**{
-        TECH: [(200, {}, rss()), (200, {}, source_feed(html)), (304, {}, b""), (304, {}, b"")],
+        TECH: [(200, {}, rss()), (200, {}, source_feed(html, metadata=metadata)),
+               (304, {}, b""), (304, {}, b"")],
         "https://example.org/article": [(200, {"content-type": "text/html"}, article_html(image))],
     })
     ai = SimpleNamespace(translate=AsyncMock(

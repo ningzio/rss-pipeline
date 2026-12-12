@@ -265,7 +265,7 @@ def walk(page, context, base, out, width, theme):
     cover = row(page, "cover", "community")
     expect(cover.locator(".social-time")).to_have_text("时间未提供")
     expect(cover.locator(".social-body")).to_have_count(0)
-    expect(cover.locator(".social-cover-caption")).to_have_text("视频封面 · 前往原文")
+    expect(cover.locator(".social-cover-caption")).to_have_text("前往原文")
     expect(row(page, "unknown").locator(".social-identity")).to_have_text("作者未提供")
     expect(row(page, "author", "community").locator(".social-identity")).to_have_text("真实字段作者")
     expect(row(page, "empty").locator(".social-body-empty")).to_be_visible()

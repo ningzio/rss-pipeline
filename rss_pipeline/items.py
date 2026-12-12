@@ -267,7 +267,41 @@ def normalize_title(title: str, body: str) -> str:
             default=end,
         )
     return normalized[:end].rstrip() + "…"
-def _with_image_enclosures(content: str, entry: dict, base: str) -> str:
+def _feed_image_dimensions(entry: dict, base: str) -> dict[str, dict[str, str]]:
+    candidates: dict[str, list[dict[str, str]]] = {}
+    for image in [*entry.get("media_content", []), *entry.get("media_thumbnail", []),
+                  *entry.get("enclosures", [])]:
+        url = safe_image_url(image.get("url") or image.get("href") or "", base)
+        dimensions = {key: _html_attribute("img", key, str(image.get(key, "")), base)
+                      for key in ("width", "height")}
+        if url and all(dimensions.values()):
+            candidates.setdefault(url, []).append(dimensions)
+    # A thumbnail and a full image may share a URL but disagree on dimensions.
+    return {url: values[0] for url, values in candidates.items()
+            if all(value == values[0] for value in values)}
+
+
+def _with_image_dimensions(content: str, dimensions: dict[str, dict[str, str]]) -> str:
+    if not dimensions:
+        return content
+    images = _ImageSources()
+    images.feed(content)
+    for tag, attributes in images.tags:
+        hints = dimensions.get(attributes.get("src"), {})
+        if not hints or any(attributes.get(key, value) != value for key, value in hints.items()):
+            continue
+        missing = "".join(f' {key}="{value}"' for key, value in hints.items()
+                          if key not in attributes)
+        if missing:
+            # Input is already sanitized HTML. Change only this image's missing
+            # layout hints, preserving all surrounding markup and body text.
+            content = content.replace(tag, tag[:-1] + missing + ">")
+    return content
+
+
+def _with_image_enclosures(
+    content: str, entry: dict, base: str, dimensions: dict[str, dict[str, str]],
+) -> str:
     # Image feeds (notably NASA IOTD) often put the photograph only in an
     # enclosure. Keep it in the body so every downstream action/reader sees it.
     images = _ImageSources()
@@ -281,7 +315,8 @@ def _with_image_enclosures(content: str, entry: dict, base: str) -> str:
         if not enclosure.get("href") or urlsplit(url).scheme not in {"http", "https"}:
             continue
         if url not in seen:
-            additions.append(f'<p><img src="{escape(url, quote=True)}" alt=""></p>')
+            hints = "".join(f' {key}="{value}"' for key, value in dimensions.get(url, {}).items())
+            additions.append(f'<p><img src="{escape(url, quote=True)}" alt=""{hints}></p>')
             seen.add(url)
     return content + "".join(additions)
 
@@ -290,10 +325,12 @@ class _ImageSources(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
         self.sources: list[str] = []
+        self.tags: list[tuple[str, dict]] = []
 
     def handle_starttag(self, tag: str, attrs: list) -> None:
         if tag == "img" and (src := dict(attrs).get("src")):
             self.sources.append(src)
+            self.tags.append((self.get_starttag_text(), dict(attrs)))
 
 
 def parse_source_feed(body: bytes, source: SourceConfig, url: str | HttpUrl) -> ParsedFeed:
@@ -351,14 +388,16 @@ def parse_source_feed(body: bytes, source: SourceConfig, url: str | HttpUrl) -> 
             identity_summary = _sanitize_html(entry_summary, url, keep_classes=False)
             identity = f"{title}\0{original_published}\0{identity_summary}"
         guid = hashlib.sha256(f"{source.key}\0{identity}".encode()).hexdigest()
-        content = clean_html(content, link or url)
+        dimensions = _feed_image_dimensions(entry, link or url)
+        content = _with_image_dimensions(clean_html(content, link or url), dimensions)
+        summary = _with_image_dimensions(summary, dimensions)
         items.append(
             Item(
                 guid=f"urn:rss-pipeline:{guid}",
                 title=normalize_title(title, content or summary),
                 link=link,
                 published=published,
-                content=_with_image_enclosures(content, entry, link or url),
+                content=_with_image_enclosures(content, entry, link or url, dimensions),
                 summary=summary,
                 source=source_name or "RSS",
                 video=video,

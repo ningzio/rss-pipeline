@@ -266,6 +266,7 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
     link.href = entry.link || poster;
     link.target = "_blank";
     link.rel = "noopener noreferrer";
+    link.setAttribute("aria-label", "视频封面，前往原文（新窗口）");
     const image = element("img", "");
     image.src = poster;
     image.alt = "视频封面";
@@ -274,7 +275,7 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
       image.hidden = true;
       link.prepend(element("span", "social-image-error", "图片未能加载"));
     }, { once: true });
-    const caption = element("span", "social-cover-caption", "视频封面 · 前往原文");
+    const caption = element("span", "social-cover-caption", "前往原文");
     caption.append(smallIcon("M11 3h6v6m0-6-9 9M8 4H3v13h13v-5"));
     link.append(image, caption);
     return link;
