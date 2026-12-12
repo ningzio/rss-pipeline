@@ -16,7 +16,14 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
 
+from reader_views_fixture import fixture_guid
+
 ROOT = Path(__file__).resolve().parents[1]
+GUIDS = {name: fixture_guid("lightbox-" + name) for name in ("gallery", "legacy", "single")}
+
+
+def article_url(base, name):
+    return base + "/reader/feeds/lightbox/entries/" + GUIDS[name].rsplit(":", 1)[1][:12]
 
 
 def serve(state, host, port):
@@ -24,20 +31,28 @@ def serve(state, host, port):
     from fastapi.responses import FileResponse, HTMLResponse, Response
     from test_image_dimensions import source_feed
 
+    from rss_pipeline.ai_runtime.pricing import PriceSync
     from rss_pipeline.app import create_app
     from rss_pipeline.config import Config
     from rss_pipeline.items import Item, parse_feed
     from rss_pipeline.network import FetchResponse
     from rss_pipeline.store import Database, Store
 
+    # No background Models.dev traffic in this isolated browser fixture.
+    PriceSync.start = lambda self: None
+
     class FixtureFetcher:
         async def get(self, url, **kwargs):
             return FetchResponse(304, {}, b"", url)
 
-    settings = Config.model_validate({"workflows": [{
-        "id": "lightbox", "title": "山野摄影", "interval": "1d", "keep_latest": 50,
-        "sources": [{"url": "https://fixtures.example.org/feed.xml"}],
-    }]})
+    settings = Config.model_validate({
+        "workflows": [{
+            "id": "lightbox", "title": "山野摄影", "interval": "1d", "keep_latest": 50,
+            "sources": [{"url": "https://fixtures.example.org/feed.xml"}],
+        }],
+        "subscriptions": [{"id": "lightbox", "workflow_id": "lightbox", "kind": "aggregation",
+                           "view": "article", "title": "山野摄影"}],
+    })
     for key in ("RSS_PIPELINE_CONFIG", "RSS_PIPELINE_EDITABLE_CONFIG"):
         os.environ[key] = str(state / "fixture.yaml")
     os.environ["RSS_PIPELINE_STATE_DIR"] = str(state)
@@ -68,14 +83,15 @@ def serve(state, host, port):
     (parsed,) = parse_feed(source_feed(body, link=base + "/post"), workflow.sources[0], base)
     published = datetime(2026, 12, 7, tzinfo=UTC)
     primary = parsed.model_copy(update={
-        "guid": "gallery", "title": "山脊上的第一束光 · Alpine light", "published": published,
+        "guid": GUIDS["gallery"], "title": "山脊上的第一束光 · Alpine light", "published": published,
     })
     legacy = primary.model_copy(update={
-        "guid": "legacy", "title": "旧文章的高清线索", "published": published - timedelta(hours=1),
+        "guid": GUIDS["legacy"], "title": "旧文章的高清线索", "published": published - timedelta(hours=1),
         "content": body, "summary": "",
     })
     single = Item(
-        guid="single", title="一张照片", link=base + "/single", published=published - timedelta(hours=2),
+        guid=GUIDS["single"], title="一张照片", link=base + "/single",
+        published=published - timedelta(hours=2),
         content='<img src="/fixtures/thumb.jpg" width="1200" height="800" alt="独幅山景">',
         summary="", source="Fixture",
     )
@@ -99,6 +115,33 @@ def image(page, alt):
     return page.locator(f'#article-content img[alt="{alt}"]')
 
 
+def reading_state(page):
+    # Read identities now live in IndexedDB. localStorage's wake UUID is only a
+    # cross-tab notification and legitimately changes when an article reopens.
+    return page.evaluate("""async () => {
+        const db = await new Promise((resolve, reject) => {
+            const request = indexedDB.open('rss-reader:read:v2', 1);
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+        const reads = await new Promise((resolve, reject) => {
+            const request = db.transaction('read_state').objectStore('read_state').getAll();
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+        db.close();
+        return {
+            url:location.href, window:scrollY,
+            article:document.getElementById('article-view').scrollTop,
+            list:document.getElementById('timeline-scroll').scrollTop,
+            reads,
+            storage:Object.fromEntries(Object.keys(localStorage).sort()
+                .filter(key => key !== 'rss-reader:read:wake')
+                .map(key => [key,localStorage.getItem(key)]))
+        };
+    }""")
+
+
 def check_browser(base, artifacts):
     from playwright.sync_api import expect, sync_playwright
 
@@ -113,32 +156,39 @@ def check_browser(base, artifacts):
                 )
                 page = context.new_page()
                 errors = []
+                expected_errors = []
                 requests = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
 
                 def console(message):
-                    if message.type == "error" and "/fixtures/expired.jpg" not in message.location.get("url", ""):
-                        errors.append(message.text)
+                    if message.type == "error":
+                        url = message.location.get("url", "")
+                        target = expected_errors if url == base + "/fixtures/expired.jpg" else errors
+                        target.append({"text": message.text, "url": message.location.get("url")})
 
                 page.on("console", console)
                 page.on("request", lambda request: requests.append(request.url))
                 page.goto(base + "/reader")
                 expect(page.locator(".entry")).to_have_count(3)
-                page.locator(".entry").first.click()
-                expect(page.locator(".entry").first).to_have_class("entry has-thumbnail read")
+                entry = page.locator(".entry", has_text="山脊上的第一束光 · Alpine light")
+                entry.click()
+                expect(page).to_have_url(article_url(base, "gallery"))
+                expect(page.locator("#reader-layer")).to_be_visible()
+                expect(entry.locator(".read-label")).to_have_text("已读")
                 expect(page.locator("#article-content img")).to_have_count(9)
                 hero = image(page, "晨光中的山谷")
                 expect(hero).to_have_attribute("width", "1200")
                 expect(hero).to_have_attribute("height", "800")
                 expect(hero).to_have_attribute("loading", "lazy")
                 hero.scroll_into_view_if_needed()
+                page.mouse.move(width / 2, height / 2)
+                page.mouse.wheel(0, 160)
+                page.wait_for_function("() => document.getElementById('article-view').scrollTop > 0")
                 page.screenshot(path=str(artifacts / f"reader-{width}-{theme}.png"))
-                before = page.evaluate("""() => ({
-                    hash:location.hash, window:scrollY,
-                    article:document.getElementById('article-view').scrollTop,
-                    list:document.getElementById('timeline-scroll').scrollTop,
-                    storage:JSON.stringify(localStorage)
-                })""")
+                before = reading_state(page)
+                assert [(row["feed_id"], row["guid"]) for row in before["reads"]] == [
+                    ("lightbox", GUIDS["gallery"]),
+                ], before
                 hero.click()
                 dialog = page.locator("#image-lightbox")
                 full = page.locator("#lightbox-image")
@@ -151,12 +201,13 @@ def check_browser(base, artifacts):
                 viewport = dialog.bounding_box()
                 assert viewport == {"x": 0, "y": 0, "width": width, "height": height}, viewport
                 # Modal focus stays in the image viewer; j/k cannot change articles.
-                for _ in range(5):
-                    page.keyboard.press("Tab")
+                for key in ["Tab"] * 5 + ["Shift+Tab"] * 5:
+                    page.keyboard.press(key)
                     assert page.evaluate("document.activeElement.closest('#image-lightbox') !== null")
                 page.keyboard.press("j")
                 page.keyboard.press("k")
-                assert page.evaluate("location.hash") == before["hash"]
+                assert page.url == before["url"]
+                expect(page.locator("#article-title")).to_have_text("山脊上的第一束光 · Alpine light")
                 page.screenshot(path=str(artifacts / f"lightbox-{width}-{theme}.png"))
                 page.screenshot(path=str(artifacts / f"lightbox-{width}-{theme}.jpg"), quality=80)
                 page.locator("#lightbox-next").click()
@@ -171,36 +222,42 @@ def check_browser(base, artifacts):
                 page.keyboard.press("Escape")
                 expect(dialog).not_to_be_visible()
                 expect(hero).to_be_focused()
-                after = page.evaluate("""() => ({
-                    hash:location.hash, window:scrollY,
-                    article:document.getElementById('article-view').scrollTop,
-                    list:document.getElementById('timeline-scroll').scrollTop,
-                    storage:JSON.stringify(localStorage)
-                })""")
+                after = reading_state(page)
                 assert before == after, (before, after)
                 page.screenshot(path=str(artifacts / f"closed-{width}-{theme}.png"))
                 page.screenshot(path=str(artifacts / f"closed-{width}-{theme}.jpg"), quality=80)
-                # Keyboard activation and all exit methods.
+                # Background/image taps reveal chrome; explicit close, Escape
+                # and browser Back exit without leaving the article.
                 hero.press("Enter")
                 expect(dialog).to_be_visible()
                 page.mouse.click(width / 2, 20)
+                expect(dialog).to_be_visible()
+                expect(page.locator("#lightbox-close")).to_be_visible()
+                page.locator("#lightbox-close").click()
                 expect(dialog).not_to_be_visible()
+                expect(hero).to_be_focused()
                 hero.press("Space")
                 expect(dialog).to_be_visible()
                 full.click()
                 expect(dialog).to_be_visible()
                 page.locator("#lightbox-close").click()
                 expect(dialog).not_to_be_visible()
+                expect(hero).to_be_focused()
                 hero.click()
                 expect(dialog).to_be_visible()
                 page.mouse.click(4, height / 2)
+                expect(dialog).to_be_visible()
+                page.go_back()
                 expect(dialog).not_to_be_visible()
+                expect(page).to_have_url(article_url(base, "gallery"))
+                expect(hero).to_be_focused()
                 # The image link opens the viewer, including Enter on the anchor.
                 linked = image(page, "山谷原片")
                 linked.locator("..").press("Enter")
                 expect(dialog).to_be_visible()
                 expect(full).to_have_attribute("src", base + "/fixtures/original.JPG?download=1#photo")
                 page.keyboard.press("Escape")
+                expect(dialog).not_to_be_visible()
                 web = image(page, "阅读摄影手记")
                 assert "image-preview" not in (web.get_attribute("class") or "")
                 expect(web.locator("..")).to_have_attribute("target", "_blank")
@@ -213,6 +270,7 @@ def check_browser(base, artifacts):
                 expect(popup.locator("h1")).to_have_text("摄影手记")
                 popup.close()
                 expect(dialog).not_to_be_visible()
+                candidates = []
                 for alt, path in (
                     ("密度候选", "/fixtures/density.jpg"),
                     ("备用原图", "/fixtures/thumb.jpg"),
@@ -223,7 +281,15 @@ def check_browser(base, artifacts):
                     image(page, alt).click()
                     expect(full).to_be_visible()
                     expect(full).to_have_attribute("src", base + path)
+                    decoded = full.evaluate("""async e => {
+                        await e.decode();
+                        return {src:e.currentSrc,width:e.naturalWidth,height:e.naturalHeight};
+                    }""")
+                    assert decoded["width"] > 0 and decoded["height"] > 0, decoded
+                    candidates.append({"alt": alt, **decoded})
                     page.keyboard.press("Escape")
+                    expect(dialog).not_to_be_visible()
+                assert base + "/fixtures/expired.jpg" in requests, requests
                 assert page.evaluate("window.unsafeRan") is None
                 # Pinch zoom uses the browser's native page scale, with no canceled touches.
                 hero.click()
@@ -244,39 +310,69 @@ def check_browser(base, artifacts):
                         })
                         page.wait_for_timeout(60)
                     session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
-                    page.wait_for_function("visualViewport.scale > 1.2")
+                    page.wait_for_function("() => visualViewport.scale > 1.2")
                     pinch = page.evaluate("({scale:visualViewport.scale,canceled:window.canceledTouches})")
                     assert pinch["canceled"] == 0, pinch
                     page.screenshot(path=str(artifacts / f"pinch-{width}-{theme}.png"))
                     page.screenshot(path=str(artifacts / f"pinch-{width}-{theme}.jpg"), quality=80)
                     session.send("Emulation.setPageScaleFactor", {"pageScaleFactor": 1})
                 page.keyboard.press("Escape")
+                expect(dialog).not_to_be_visible()
                 # Gallery is rebuilt for each article; single-image controls disappear.
                 if width == 1440:
                     page.keyboard.press("j")
                 else:
-                    page.locator("#next-article").click()
+                    page.go_back()
+                    expect(page.locator("#reader-layer")).not_to_be_visible()
+                    page.locator(".entry", has_text="旧文章的高清线索").click()
                 expect(page.locator("#article-title")).to_have_text("旧文章的高清线索")
+                expect(page).to_have_url(article_url(base, "legacy"))
                 image(page, "不安全候选").click()
                 expect(full).to_be_visible()
                 expect(full).to_have_attribute("src", base + "/fixtures/image,quality.jpg?crop=1,2")
                 page.keyboard.press("Escape")
-                page.locator("#next-article").click()
+                expect(dialog).not_to_be_visible()
+                if width == 1440:
+                    page.keyboard.press("j")
+                else:
+                    page.go_back()
+                    expect(page.locator("#reader-layer")).not_to_be_visible()
+                    page.locator(".entry", has_text="一张照片").click()
+                expect(page).to_have_url(article_url(base, "single"))
                 image(page, "独幅山景").click()
                 expect(position).to_have_text("1 / 1")
+                expect(position).to_be_hidden()
                 expect(page.locator("#lightbox-navigation")).to_be_hidden()
                 page.keyboard.press("ArrowRight")
                 expect(position).to_have_text("1 / 1")
-                # Route changes close the viewer and clear stale image state.
-                page.evaluate("location.hash = ''")
+                expect(position).to_be_hidden()
+                expect(full).to_be_visible()
+                expect(page.locator("#lightbox-close")).to_be_visible()
+                page.screenshot(path=str(artifacts / f"single-{width}-{theme}.png"))
+                # Back exits the viewer before changing the article/list route;
+                # neither step leaves a stale image source or modal class.
+                page.go_back()
+                expect(dialog).not_to_be_visible()
+                page.go_back()
+                if width == 1440:
+                    expect(page.locator("#article-title")).to_have_text("旧文章的高清线索")
+                    expect(page).to_have_url(article_url(base, "legacy"))
+                else:
+                    expect(page).to_have_url(base + "/reader")
+                    expect(page.locator("#reader-layer")).not_to_be_visible()
                 expect(dialog).not_to_be_visible()
                 assert page.evaluate("document.documentElement.classList.contains('image-lightbox-open')") is False
+                assert full.get_attribute("src") is None
+                page.screenshot(path=str(artifacts / f"route-return-{width}-{theme}.png"))
                 assert not errors, errors
                 assert all(url.startswith(base + "/") for url in requests), requests
                 results.append({"viewport": [width, height], "theme": theme,
                                 "console_errors": errors, "pinch": pinch,
                                 "scroll_and_read_state_preserved": before == after,
-                                "gallery_count": 8, "page_link": popup.url})
+                                "gallery_count": 8, "page_link": popup.url,
+                                "before": before, "after": after, "candidates": candidates,
+                                "expected_resource_errors": expected_errors,
+                                "single_count_hidden": True, "requests": requests})
                 context.close()
         results.append({"chromium": browser.version})
         browser.close()
