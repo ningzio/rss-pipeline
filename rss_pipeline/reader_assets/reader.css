@@ -1,6 +1,6 @@
-@import url("read-state.css?v=20261211.003");
-@import url("fonts.css?v=20261211.003");
-@import url("reader-audio.css?v=20261211.003");
+@import url("read-state.css?v=20261212.001");
+@import url("fonts.css?v=20261212.001");
+@import url("reader-audio.css?v=20261212.001");
 
 .reader-video { margin-block: 24px; }
 .video-stage { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: var(--paper); }
@@ -492,7 +492,7 @@ time,.count {
   margin:1.8em 0 2em}
 .prose figure img {
   display:block;
-  width:100%;
+  width:auto;
   height:auto}
 .prose figure>a {
   display:block}

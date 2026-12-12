@@ -29,7 +29,7 @@ from playwright.sync_api import expect, sync_playwright
 from reader_views_fixture import fixture_guid
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "20261211.003"
+VERSION = "20261212.001"
 REPRESENTATIVE = {
     "R02": {"390-light"}, "R03": {"1440-light", "390-dark"},
     "R04": {"1440-dark"}, "R05": {"390-light"}, "R06": {"1440-light"},
@@ -158,19 +158,18 @@ def walk(page, context, base, output, width, theme):
         expect(page.locator("#article-title")).to_contain_text("SQLite in production")
     close_reader(page)
     expect(page.locator("#timeline-view")).to_be_visible()
-    # R11: figure images retain their ratio and fit the reading width.
+    # R11: figure images keep their natural size, ratio and responsive bounds.
     load(page, base, "?audit=photo")
     choose_workflow(page, "photography")
     rows.filter(has_text="摄影师").click()
     image = content.locator("img")
     expect(image).to_be_visible()
     page.wait_for_function("() => document.querySelector('#article-content img').naturalWidth === 64")
-    # Small figure images currently scale to the reading width (T-449).
-    # Keep ratio and overflow coverage while intrinsic-size repair is separate.
     assert image.evaluate("e => Math.abs(e.width/e.height - e.naturalWidth/e.naturalHeight)") < .01
     assert image.bounding_box()["width"] <= content.bounding_box()["width"]
-    small_image = image.evaluate("""e => ({issue: 'T-449',
-      natural_width: e.naturalWidth, rendered_width: e.getBoundingClientRect().width})""")
+    small_image = image.evaluate("""e => ({natural: [e.naturalWidth, e.naturalHeight],
+      rendered: [e.getBoundingClientRect().width, e.getBoundingClientRect().height]})""")
+    assert small_image["rendered"] == small_image["natural"] == [64, 64], small_image
     shot(page, output, f"R11-after-{label}-small-image")
     close_reader(page)
     choose_workflow(page, "photography")
@@ -180,6 +179,10 @@ def walk(page, context, base, output, width, theme):
     page.wait_for_function("() => document.querySelector('#article-content img').naturalWidth > 100")
     ratio_error = image.evaluate("e => Math.abs(e.width/e.height - e.naturalWidth/e.naturalHeight)")
     assert ratio_error < 0.01
+    photo = image.evaluate("""e => ({natural: [e.naturalWidth, e.naturalHeight],
+      rendered: [e.getBoundingClientRect().width, e.getBoundingClientRect().height]})""")
+    assert abs(photo["rendered"][0] - min(photo["natural"][0],
+               content.bounding_box()["width"])) < 1, photo
     shot(page, output, f"R00-after-{label}-photo")
     no_overflow(page)
 
@@ -293,7 +296,7 @@ def walk(page, context, base, output, width, theme):
     return {"viewport": width, "theme": theme,
             "article_scroll_before_reload_and_after_reopen": [before, after],
             "list_scroll_preserved_on_refresh": before_list,
-            "known_issue_measurements": [small_image],
+            "image_measurements": {"small": small_image, "photo": photo},
             "no_horizontal_overflow": True, "interactions": "passed"}
 
 
