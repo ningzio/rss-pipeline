@@ -1,4 +1,4 @@
-"""Social preview line budgets in real Chromium, including fractional line heights.
+"""Social line budgets, media stability and responsive quotes in real Chromium.
 
 Run against reader_views_fixture.py; artifacts must be outside the repository.
 """
@@ -100,12 +100,18 @@ def line_budget(browser, base, output, width, height, theme):
 
 def media_stability(browser, base, output, width, height, theme):
     results = {}
-    for label, dims, fail in (("landscape", (1200, 800), False),
-                              ("portrait", (800, 1200), False),
-                              ("small", (40, 20), False),
-                              ("failure", (1200, 800), True),
-                              ("partial", (1200, None), False),
-                              ("invalid", (-1, 800), False)):
+    for label, dims, natural, fail in (
+        ("landscape", (1200, 800), (1200, 800), False),
+        ("portrait", (800, 1200), (800, 1200), False),
+        ("small", (40, 20), (40, 20), False),
+        ("failure", (1200, 800), (1200, 800), True),
+        ("partial", (1200, None), (1200, 800), False),
+        ("invalid", (-1, 800), (1200, 800), False),
+        ("unknown-landscape", (None, None), (1200, 800), False),
+        ("unknown-portrait", (None, None), (800, 1200), False),
+        ("unknown-small", (None, None), (40, 20), False),
+        ("unknown-failure", (None, None), (1200, 800), True),
+    ):
         context = browser.new_context(
             viewport={"width": width, "height": height}, color_scheme=theme,
             has_touch=width < 768, device_scale_factor=2, service_workers="block")
@@ -141,8 +147,7 @@ def media_stability(browser, base, output, width, height, theme):
             page.wait_for_timeout(20)
         assert held, "The visible preview must request its image before release"
         known = all(value is not None and value > 0 for value in dims)
-        if not known:
-            assert button.evaluate("e=>getComputedStyle(e).aspectRatio") == "auto"
+        assert ("known-size" in button.get_attribute("class")) == known
 
         def geometry():
             return page.evaluate("""()=>{const s=document.querySelector('#timeline-scroll');
@@ -152,10 +157,10 @@ def media_stability(browser, base, output, width, height, theme):
 
         before = geometry()
         stem = f"{width}-{theme}-{label}"
-        if label in {"landscape", "failure"}:
+        capture = label in {"landscape", "failure", "unknown-landscape", "unknown-failure"}
+        if capture:
             page.screenshot(path=str(output / (stem + "-loading.png")), scale="css")
-        natural_width = dims[0] if known else 1200
-        natural_height = dims[1] if known else 800
+        natural_width, natural_height = natural
         for route in held:
             route.fulfill(status=404 if fail else 200, content_type="image/svg+xml",
                           body="synthetic missing image" if fail else
@@ -168,9 +173,16 @@ def media_stability(browser, base, output, width, height, theme):
         else:
             entry.locator(".social-image img").evaluate("e=>e.decode()")
         after = geometry()
-        if known:
-            assert before == after, {"before": before, "after": after}
-        if label in {"landscape", "failure"}:
+        assert before == after, {"before": before, "after": after}
+        if not known:
+            # The canvas uses 3:2 within the existing desktop/mobile height cap.
+            expected_width = 540 if width >= 768 else 284
+            box = button.bounding_box()
+            assert abs(box["width"] - expected_width) < 0.02, box
+            assert abs(box["height"] - expected_width * 2 / 3) < 0.02, box
+        fit = button.locator("img").evaluate("e=>getComputedStyle(e).objectFit")
+        assert fit == "scale-down", fit
+        if capture:
             page.screenshot(path=str(output / (stem + "-settled.png")), scale="css")
             button.screenshot(path=str(output / (stem + "-2x.png")), scale="device")
         if label == "landscape":
@@ -183,6 +195,107 @@ def media_stability(browser, base, output, width, height, theme):
                           "pageerrors": errors, "http": http}
         context.close()
     return results
+
+
+def quote_layout(browser, base, output, width, height, theme):
+    context = browser.new_context(
+        viewport={"width": width, "height": height}, color_scheme=theme,
+        has_touch=width < 768, device_scale_factor=2, service_workers="block")
+    install_routes(context, base)
+    long = "这是一段长引用，文字应当充分利用卡片宽度，媒体在手机上放到文字下方。" * 12
+    long += "引用末尾标记"
+    data = []
+    for kind, media in (
+        ("video", f'<video poster="{base}/fixtures/mountain.jpg"></video>'),
+        ("image", f'<img src="{base}/fixtures/quote-portrait.svg" '
+                  'width="800" height="1200" alt="引用竖图">'),
+    ):
+        data.append(item(f"quote-{kind}", "[测试作者] 引用卡",
+                         '<div class="rsshub-quote"><p class="rsshub-quote-author">引用作者</p>'
+                         f'<p>{long}</p>{media}</div>'))
+    data.append(item("video", "[测试作者] 视频封面",
+                     f'<video poster="{base}/fixtures/mountain.jpg"></video>'))
+    counts(context, data)
+    for name, entries in (("x-subscriptions", data), ("community", [])):
+        context.route(f"**/feeds/{name}.xml", lambda route, _request,
+                      body=feed_xml(entries): route.fulfill(
+                          content_type="application/rss+xml", body=body))
+    context.route("**/fixtures/quote-portrait.svg", lambda route: route.fulfill(
+        content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" '
+        'width="800" height="1200"><rect width="800" height="1200" fill="#38556b"/></svg>'))
+    # Verify the real popup destination without depending on a third-party site.
+    context.route("https://x.com/fixture/status/*", lambda route: route.fulfill(
+        content_type="text/html", body="<title>Synthetic original post</title>"))
+    page = context.new_page()
+    errors, console, http = [], [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda message: console.append(message.text) if message.type == "error" else None)
+    page.on("response", lambda response: http.append(response.status) if response.status >= 400 else None)
+    page.goto(base + "/reader")
+    expect(page.locator("#refresh")).to_be_enabled()
+    choose(page)
+    expect(page.locator(".social-entry")).to_have_count(len(data))
+    page.evaluate("document.fonts.ready")
+    measured = {}
+    for kind in ("video", "image"):
+        entry = row(page, "quote-" + kind)
+        quote = entry.locator(".social-quote")
+        quote.scroll_into_view_if_needed()
+        quote.locator("img").evaluate("e=>e.decode()")
+        parts = quote.locator(
+            ".social-quote-layout,.social-quote-copy,.social-quote-body,"
+            ".social-quote-layout > .social-cover,.social-quote-layout > .social-image,"
+            ".social-quote-layout img").evaluate_all("""es=>es.map(e=>({
+              cls:e.className,tag:e.tagName,rect:e.getBoundingClientRect().toJSON(),
+              fit:getComputedStyle(e).objectFit,scroll:e.scrollHeight,
+              natural:e.tagName==='IMG'?[e.naturalWidth,e.naturalHeight]:null}))""")
+        layout, copy, body, media, image = parts
+        if width < 768:
+            assert abs(copy["rect"]["width"] - layout["rect"]["width"]) < 0.02, parts
+            assert abs(copy["rect"]["x"] - layout["rect"]["x"]) < 0.02, parts
+            assert media["rect"]["top"] >= copy["rect"]["bottom"] + 9.9, parts
+            assert 44 <= image["rect"]["height"] <= 180, parts
+            assert image["fit"] == "scale-down", parts
+            if width == 390:
+                assert copy["rect"]["width"] == 258, parts
+        else:
+            assert abs(copy["rect"]["width"] - (layout["rect"]["width"] - 102)) < 0.02, parts
+            assert media["rect"]["top"] == copy["rect"]["top"], parts
+            assert (image["rect"]["width"], image["rect"]["height"]) == (86, 108), parts
+        assert body["scroll"] > body["rect"]["height"], parts
+        more = quote.locator(".social-more-quote")
+        expect(more).to_be_visible()
+        stem = f"{width}-{theme}-quote-{kind}"
+        page.screenshot(path=str(output / (stem + ".png")), scale="css")
+        quote.screenshot(path=str(output / (stem + "-2x.png")), scale="device")
+        more.tap() if width < 768 else more.click()
+        expect(page.locator("#reader-layer")).to_be_visible()
+        expect(page.locator("#article-content .social-reader-quote")).to_contain_text("引用末尾标记")
+        page.keyboard.press("Escape")
+        expect(page.locator("#reader-layer")).to_be_hidden()
+        if kind == "image":
+            image_button = quote.locator(".social-image")
+            image_button.tap() if width < 768 else image_button.click()
+            expect(page.locator("#image-lightbox")).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(image_button).to_be_focused()
+        measured[kind] = parts
+    for identity, selector in (("quote-video", ".social-poster-link"), ("video", ".social-cover")):
+        link = row(page, identity).locator(selector)
+        expect(link.locator(".social-cover-caption")).to_have_text("前往原文")
+        expect(link).to_have_attribute("aria-label", "视频封面，前往原文（新窗口）")
+        expect(link).to_have_attribute("rel", "noopener noreferrer")
+        with page.expect_popup() as popup:
+            link.tap() if width < 768 else link.click()
+        popup.value.wait_for_load_state()
+        assert popup.value.url == "https://x.com/fixture/status/" + identity
+        popup.value.close()
+        expect(page.locator("#reader-layer")).to_be_hidden()
+    assert not errors and not console and not http, (errors, console, http)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    context.close()
+    return {"geometry": measured, "expand": True, "original_popups": True,
+            "image_lightbox": True, "pageerrors": errors, "consoleerrors": console, "http": http}
 
 
 def main():
@@ -204,7 +317,12 @@ def main():
                     browser, args.base_url, output, width, height, theme)
                 results[f"{width}-{theme}"]["media_stability"] = media_stability(
                     browser, args.base_url, output, width, height, theme)
+                results[f"{width}-{theme}"]["quote_layout"] = quote_layout(
+                    browser, args.base_url, output, width, height, theme)
                 print(f"Passed {width}-{theme}", flush=True)
+        for width, theme in ((320, "light"), (767, "dark"), (768, "light")):
+            results[f"{width}-{theme}-quote"] = quote_layout(
+                browser, args.base_url, output, width, 900, theme)
         browser.close()
     (output / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2))
     return 0
