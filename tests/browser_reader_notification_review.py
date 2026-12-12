@@ -155,7 +155,10 @@ def presentation(page, output, label, width):
 
 
 def read_projection(page, output, label):
+    assert page.locator("#toggle-workflows").get_attribute("aria-haspopup") is None
     page.locator("#toggle-workflows").click()
+    expect(page.locator("#continuity-source-index")).to_be_visible()
+    expect(page.locator("#continuity-source-back")).to_be_focused()
     expect(page.locator("#continuity-source-summary")).to_have_text("3 个来源，23 条未读")
     expect(page.locator(".source-index-detail").first).to_have_text("24 条通知")
     capture(page, output, label + "-sources")
