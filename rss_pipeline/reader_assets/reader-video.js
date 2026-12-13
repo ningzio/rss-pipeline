@@ -83,7 +83,7 @@ export function prepareVideoContent(container, descriptor, original, base) {
   }
 }
 
-export function createVideoPlayer(descriptor, { title, original }) {
+export function createVideoPlayer(descriptor, { title, original, hasOriginal = !!original }) {
   const validated = descriptor.kind === "embed" ? embedDescriptor(descriptor.src, descriptor.poster)
     : fileDescriptor(descriptor.src, descriptor.poster);
   if (!validated || validated.provider !== descriptor.provider) return null;
@@ -130,6 +130,7 @@ export function createVideoPlayer(descriptor, { title, original }) {
   let media = null;
   let timeout;
   let disposed = false;
+  const retryHint = hasOriginal ? "可以重试或前往原文观看。" : "可以重试。";
 
   function stop() {
     clearTimeout(timeout);
@@ -166,10 +167,11 @@ export function createVideoPlayer(descriptor, { title, original }) {
       if (disposed || media !== current) return;
       clearTimeout(timeout);
       cover.hidden = true;
-      status.textContent = "无法播放时可显示封面，或前往原文观看。";
+      status.textContent = hasOriginal ? "无法播放时可显示封面，或前往原文观看。"
+        : "无法播放时可显示封面并重新加载播放器。";
     };
     const failed = () => {
-      if (media === current) fallback("视频加载失败。可以重试或前往原文观看。");
+      if (media === current) fallback("视频加载失败。" + retryHint);
     };
     if (descriptor.kind === "embed") {
       media.title = title + " · 视频播放器";
@@ -189,7 +191,7 @@ export function createVideoPlayer(descriptor, { title, original }) {
       media.onerror = failed;
     }
     media.src = descriptor.src;
-    timeout = setTimeout(() => fallback("视频加载超时。可以重试或前往原文观看。"), 15000);
+    timeout = setTimeout(() => fallback("视频加载超时。" + retryHint), 15000);
     stage.append(media);
   }
 
