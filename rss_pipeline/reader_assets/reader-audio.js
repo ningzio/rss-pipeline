@@ -69,14 +69,19 @@ export function createAudioController(hooks) {
   const parents = new Map();
   let view = null, returnFocus = null, saving = false, refreshBusy = false, noticeTimer;
   let naturalSeconds = 0, lastPosition = 0, lastSave = 0, reconnects = 0, playError = "";
+  let playAttempt = 0;
   const mediaFailures = new Set();
   let restorePosition = null, serverProgress = {}, remoteProgressBusy = new Set(), remoteProgressPending = new Map();
   let queueSave = Promise.resolve();
   let catalogSignature = "", catalogReady = false, catalogError = false;
   let channel;
+  function pausePlayback() {
+    playAttempt++;
+    media.pause();
+  }
   try { channel = new BroadcastChannel("rss-reader:audio-playback"); }
   catch { /* Single-tab playback continues without BroadcastChannel. */ }
-  channel?.addEventListener("message", (event) => { if (event.data === "play") media.pause(); });
+  channel?.addEventListener("message", (event) => { if (event.data === "play") pausePlayback(); });
   const filters = node("div", "podcast-filters");
   filters.id = "podcast-filters";
   filters.hidden = true;
@@ -289,7 +294,7 @@ export function createAudioController(hooks) {
   async function setLibrary(asset, present) {
     if (!present && current?.id === asset.id && !media.paused
         && !window.confirm("移出听单会暂停正在播放的这条音频。继续移出？")) return false;
-    if (!present && current?.id === asset.id) media.pause();
+    if (!present && current?.id === asset.id) pausePlayback();
     let saved;
     if (authenticated) {
       await queueSave;
@@ -359,6 +364,7 @@ export function createAudioController(hooks) {
   }
   async function play(asset) {
     if (!playable(asset)) { inform(audioState(asset) + "，就绪后可播放。"); return; }
+    const attempt = ++playAttempt;
     playError = "";
     mediaFailures.delete(asset.id);
     reconnects = 0;
@@ -384,7 +390,13 @@ export function createAudioController(hooks) {
       media.load();
     }
     try { await media.play(); }
-    catch { playError = "播放未开始，请再点一次播放。"; inform(playError); }
+    catch {
+      if (attempt === playAttempt && current?.id === asset.id && media.paused) {
+        playError = "播放未开始，请再点一次播放。";
+        inform(playError);
+      }
+    }
+    if (attempt !== playAttempt) return;
     updateControls();
     if (view === "player" || view === "queue") renderPanel();
     notifyChange();
@@ -394,12 +406,12 @@ export function createAudioController(hooks) {
     if (media.paused) {
       if (media.error) { restorePosition = media.currentTime || progressValue(current.id).position || 0; media.load(); }
       play(current);
-    } else media.pause();
+    } else pausePlayback();
   }
   function closePlayback() {
     if (!current) return;
     savePosition();
-    media.pause();
+    pausePlayback();
     current = null;
     restorePosition = null;
     media.removeAttribute("src");
@@ -454,7 +466,7 @@ export function createAudioController(hooks) {
       saved = true;
     } catch (error) {
       if (error.status === 409) {
-        if (current?.id === id) media.pause();
+        if (current?.id === id) pausePlayback();
         ownerLoaded = false;
         inform("另一会话已更新播放记录；已暂停，刷新后继续。");
       } else if (error.status === 401) authenticated = false;
@@ -666,7 +678,9 @@ export function createAudioController(hooks) {
     quick.setAttribute("aria-label", "收听状态");
     for (const [value, label] of [["all", "全部节目"], ["unfinished", "未听完"]]) {
       const choice = button(label, () => {
-        status = value; select.value = value; remember("status-filter", status);
+        status = value;
+        select.value = value === "unfinished" ? "all" : status;
+        remember("status-filter", status);
         quick.querySelectorAll("button").forEach(control => control.setAttribute("aria-pressed", String(control === choice)));
         hooks.changed();
       });
@@ -682,10 +696,10 @@ export function createAudioController(hooks) {
       choice.setAttribute("aria-pressed", String(type === value)); kinds.append(choice);
     }
     const select = node("select", "audio-status-filter"); select.setAttribute("aria-label", "音频状态");
-    for (const [value, label] of [["all", "全部状态"], ["unfinished", "未听完"], ["generating", "生成中"], ["failed", "需处理"]]) {
+    for (const [value, label] of [["all", "全部状态"], ["generating", "生成中"], ["failed", "需处理"]]) {
       const option = node("option", "", label); option.value = value; select.append(option);
     }
-    select.value = status;
+    select.value = status === "unfinished" ? "all" : status;
     select.addEventListener("change", () => {
       status = select.value; remember("status-filter", status);
       quick.querySelectorAll("button").forEach((control, index) => control.setAttribute("aria-pressed", String(status === (index ? "unfinished" : "all"))));
@@ -746,7 +760,7 @@ export function createAudioController(hooks) {
     }
     const actions = node("div", "podcast-actions");
     if (playable(asset)) {
-      const control = button(current?.id === asset.id && !media.paused ? "暂停" : "播放", () => current?.id === asset.id && !media.paused ? media.pause() : play(asset), current?.id === asset.id && !media.paused ? "pause" : "play");
+      const control = button(current?.id === asset.id && !media.paused ? "暂停" : "播放", () => current?.id === asset.id && !media.paused ? pausePlayback() : play(asset), current?.id === asset.id && !media.paused ? "pause" : "play");
       control.dataset.audioRowToggle = asset.id;
       actions.append(control);
     } else if (!ACTIVE.has(asset.state)) actions.append(button("重试", () => requestListen(entry)));
@@ -820,7 +834,7 @@ export function createAudioController(hooks) {
     }
   });
   if ("mediaSession" in navigator) {
-    for (const [action, handler] of Object.entries({ play: () => current && play(current), pause: () => media.pause(), nexttrack: next,
+    for (const [action, handler] of Object.entries({ play: () => current && play(current), pause: pausePlayback, nexttrack: next,
       seekbackward: () => seek(media.currentTime - 15), seekforward: () => seek(media.currentTime + 30),
       seekto: (event) => seek(event.seekTime) })) {
       try { navigator.mediaSession.setActionHandler(action, handler); } catch { /* Capability varies by browser. */ }
