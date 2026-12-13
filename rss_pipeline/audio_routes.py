@@ -18,6 +18,7 @@ from .auth import require_admin
 from .config import Identifier, StrictModel
 from .entry_visibility import active_source_keys, entry_is_visible
 from .items import xml_text
+from .store import Store
 
 ITUNES_NS = "http://www.itunes.com/dtds/podcast-1.0.dtd"
 ET.register_namespace("itunes", ITUNES_NS)
@@ -80,7 +81,10 @@ def _can_publish(request, asset):
     from types import SimpleNamespace
 
     entry = SimpleNamespace(source_key=source_key, item=SimpleNamespace(link=asset["link"]))
-    return entry_is_visible(workflow, entry, active_source_keys(workflow, state.subscriptions))
+    return entry_is_visible(
+        workflow, entry, active_source_keys(workflow, state.subscriptions),
+        Store(service(request).store.database, workflow.id).historical_source_keys(),
+    )
 
 
 def readable_asset(request: Request, asset_id: str) -> dict:

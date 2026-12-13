@@ -112,7 +112,7 @@ def test_source_removal_disable_and_restore_hot_apply_to_every_reader_feed(tmp_p
     assert snapshot(database) == before
 
 
-def test_removed_x_accounts_hide_73_entries_and_keep_all_116_null_rows(tmp_path):
+def test_removed_x_accounts_hide_73_entries_and_keep_116_unidentified_null_rows(tmp_path):
     removed = {"lookonchain": 33, "wublockchain": 16, "op7418": 8,
                "dotey": 6, "zachxbt": 5, "mingchikuo": 5}
     settings = Config.model_validate({"workflows": [{
@@ -128,7 +128,7 @@ def test_removed_x_accounts_hide_73_entries_and_keep_all_116_null_rows(tmp_path)
             "Arthur Hayes $ENA" if account == "lookonchain" and i == 0 else f"{account}-{i}",
             link=f"https://x.com/{account}/status/{1000 + i}",
         ) for i in range(count)], {}, [])
-    store.ingest("legacy", [item(f"legacy-{i}", link=f"https://x.com/lookonchain/status/{2000+i}")
+    store.ingest("legacy", [item(f"legacy-{i}", link=f"https://x.com/unknown/status/{2000+i}")
                             for i in range(116)], {}, [])
     with closing(database.connect()) as db, db:
         db.execute("UPDATE entries SET source_key=NULL WHERE source_key='legacy'")

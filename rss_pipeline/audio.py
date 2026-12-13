@@ -21,6 +21,7 @@ from .audio_store import AudioStore
 from .config import AIReference
 from .entry_visibility import active_source_keys, entry_is_visible
 from .items import Item, plain_text
+from .store import Store
 
 NORMALIZER_VERSION = "read-v1"
 PCM_RATE = 24000
@@ -272,14 +273,18 @@ class AudioService:
         def register():
             subscribed = {sub.workflow_id for sub in subscriptions}
             active_keys = {wf.id: active_source_keys(wf, subscriptions) for wf, _ in snapshots}
+            workflows = {wf.id: wf for wf, _ in snapshots}
+            history = {wf.id: Store(self.store.database, wf.id).historical_source_keys()
+                       for wf, _ in snapshots}
             for workflow, poller in snapshots:
                 if poller is None or workflow.id not in subscribed:
                     continue
                 for entry in poller.store.latest_entries(
                     workflow.keep_latest, active_keys[workflow.id],
+                    include=lambda entry: entry_is_visible(
+                        workflow, entry, active_keys[workflow.id], history[workflow.id],
+                    ),
                 ):
-                    if not entry_is_visible(workflow, entry, active_keys[workflow.id]):
-                        continue
                     item = entry.item
                     if not item.audio:
                         continue
@@ -303,13 +308,13 @@ class AudioService:
             source_keys = self.store.source_keys()
             return [self.public_asset(asset) for asset in self.store.assets()
                     if asset["workflow_id"] in allowed and entry_is_visible(
-                        next(workflow for workflow, _ in snapshots
-                             if workflow.id == asset["workflow_id"]),
+                        workflows[asset["workflow_id"]],
                         SimpleNamespace(
                             source_key=source_keys.get((asset["workflow_id"], asset["guid"])),
                             item=SimpleNamespace(link=asset["link"]),
                         ),
                         active_keys[asset["workflow_id"]],
+                        history[asset["workflow_id"]],
                     )]
         return await asyncio.to_thread(register)
 
