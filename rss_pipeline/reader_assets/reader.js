@@ -1109,11 +1109,12 @@ function renderSourceIndex() {
   const panel = $("continuity-source-index");
   panel.hidden = !state.sourceIndex;
   if (!state.sourceIndex) return;
+  const viewSources = sourcesForView();
   const value = menuCount(state.activeView);
   const unit = unreadUnit(state.activeView);
   const failed = countErrorContext === countContext();
   const summary = $("continuity-source-summary");
-  summary.textContent = sourcesForView().length + " 个来源，"
+  summary.textContent = viewSources.length + " 个来源，"
     + (value ? value.unread + unit : unavailableCount());
   if (failed) {
     const retry = document.createElement("button");
@@ -1121,7 +1122,13 @@ function renderSourceIndex() {
     retry.addEventListener("click", () => void refreshViewCounts(true));
     summary.append(" ", retry);
   }
-  const sources = [{ id: "*", title: "全部来源" }, ...sourcesForView()];
+  const searchField = $("continuity-source-search-field");
+  searchField.hidden = state.activeView === "notification" && viewSources.length <= 1;
+  if (searchField.hidden) {
+    state.sourceQuery = "";
+    $("continuity-source-search").value = "";
+  }
+  const sources = [{ id: "*", title: "全部来源" }, ...viewSources];
   const query = state.sourceQuery.toLocaleLowerCase();
   const rows = sources.filter(source => source.title.toLocaleLowerCase().includes(query));
   $("continuity-source-list").replaceChildren(...rows.map(source => {
@@ -1266,6 +1273,7 @@ function renderFilters() {
   const value = menuCount(state.activeView, state.activeSource);
   $("source-picker-name").textContent = document.body.classList.contains("continuity") && selected.id === "*" ? "全部来源" : selected.title;
   $("source-picker-count").textContent = document.body.classList.contains("continuity") ? selected.id === "*" ? sources.length - 1 : "" : value ? value.unread : "";
+  $("source-picker-count").hidden = state.activeView === "notification" && sources.length <= 2;
   $("toggle-workflows").title = selected.title;
   $("toggle-workflows").setAttribute("aria-label", "选择来源：" + selected.title + "，"
     + (value ? value.unread + unreadUnit(state.activeView) : unavailableCount()));
