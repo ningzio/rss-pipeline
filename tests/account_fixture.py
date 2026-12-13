@@ -65,10 +65,12 @@ def build_account_fixture(state, port):
                         "林间",
                         "reader@example.test",
                         True,
+                        picture=f"https://127.0.0.1:{port}/fixtures/mountain.jpg",
                     )
                 if code == "admin":
                     return Identity(
-                        flow.provider, "fixture-admin", "站点管理员", "admin@example.test", True
+                        flow.provider, "fixture-admin", "站点管理员", "admin@example.test", True,
+                        picture=f"https://127.0.0.1:{port}/fixtures/mountain.jpg",
                     )
                 if code == "other":
                     return Identity(flow.provider, "fixture-other", "另一位读者")

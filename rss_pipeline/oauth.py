@@ -5,7 +5,7 @@ import hashlib
 import secrets
 import time
 from dataclasses import dataclass
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 import jwt
@@ -18,6 +18,7 @@ PROVIDERS = {
         "authorize": "https://accounts.google.com/o/oauth2/v2/auth",
         "token": "https://oauth2.googleapis.com/token",
         "jwks": "https://www.googleapis.com/oauth2/v3/certs",
+        "userinfo": "https://openidconnect.googleapis.com/v1/userinfo",
         "issuers": ["https://accounts.google.com", "accounts.google.com"],
         "scope": "openid email profile",
     },
@@ -212,7 +213,19 @@ class OAuthService:
                 flow.provider, token.get("id_token", ""), client_id, flow.nonce
             )
             subject = data["sub"]
-            if flow.provider == "linuxdo":
+            if flow.provider == "google":
+                access = token.get("access_token")
+                if not isinstance(access, str) or not access:
+                    raise ValueError("token_exchange_failed")
+                profile = await self._json(
+                    "GET",
+                    spec["userinfo"],
+                    headers={"Authorization": "Bearer " + access},
+                )
+                if profile.get("sub") != subject:
+                    raise ValueError("subject_mismatch")
+                data["picture"] = profile.get("picture")
+            elif flow.provider == "linuxdo":
                 access = token.get("access_token")
                 if not isinstance(access, str) or not access:
                     raise ValueError("token_exchange_failed")
@@ -229,6 +242,18 @@ class OAuthService:
             value = data.get(name)
             return value[:limit] if isinstance(value, str) and value.strip() else None
 
+        def picture_field():
+            value = text_field("picture", 2048)
+            if value is None:
+                return None
+            try:
+                url = urlsplit(value)
+                if url.scheme == "https" and url.hostname and not url.username and not url.password:
+                    return value
+            except ValueError:
+                pass
+            return None
+
         return Identity(
             flow.provider,
             subject,
@@ -236,4 +261,5 @@ class OAuthService:
             text_field("email", 320),
             data.get("email_verified") is True,
             text_field("login", 200) or text_field("username", 200),
+            picture_field(),
         )

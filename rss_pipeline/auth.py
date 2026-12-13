@@ -310,6 +310,8 @@ async def read_session(request: Request) -> JSONResponse:
             "user": {
                 "id": user["user_id"],
                 "display_name": user["display_name"],
+                "email": user["email"],
+                "picture": user["picture_url"],
                 "role": user["role"],
             },
         }

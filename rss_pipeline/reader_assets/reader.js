@@ -1,11 +1,11 @@
-import { configureAccount, initAccount, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261208.162";
-import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261208.162";
-import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261208.162";
-import { createSocialRenderer } from "./reader-social.js?v=20261208.162";
-import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261208.162";
-import { createAudioController } from "./reader-audio.js?v=20261208.162";
-import { createMediaRenderer } from "./reader-media.js?v=20261208.162";
-import { createImageChrome } from "./reader-continuity.js?v=20261208.162";
+import { configureAccount, initAccount, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261209.165";
+import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261209.165";
+import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261209.165";
+import { createSocialRenderer } from "./reader-social.js?v=20261209.165";
+import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261209.165";
+import { createAudioController } from "./reader-audio.js?v=20261209.165";
+import { createMediaRenderer } from "./reader-media.js?v=20261209.165";
+import { createImageChrome } from "./reader-continuity.js?v=20261209.165";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const READ_UNDO_MS = 6000;
@@ -134,9 +134,9 @@ async function openSettings(path = "/reader/settings", fromHistory = false) {
     if (!settingsUI) {
       const style = document.createElement("link");
       style.rel = "stylesheet";
-      style.href = "/reader/assets/settings.css?v=20261208.162";
+      style.href = "/reader/assets/settings.css?v=20261209.165";
       document.head.append(style);
-      const { mountSettings } = await import("./settings.js?v=20261208.162");
+      const { mountSettings } = await import("./settings.js?v=20261209.165");
       settingsUI = await mountSettings($("settings-root"), {
         onReturn: (view) => {
           if (view && settingsBookmark) {
@@ -1250,7 +1250,6 @@ function renderEntry(entry) {
     wrapper.dataset.entry = entry.key;
     wrapper.tabIndex = -1;
     wrapper.append(button);
-    if (entry.view === "article") wrapper.append(audio.listButton(entry));
     return wrapper;
   }
   return button;
@@ -2106,7 +2105,7 @@ new ResizeObserver(() => {
 }).observe($("read-undo-toast"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261208.162", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261209.165", { scope: "/reader" }).catch(() => {}));
 }
 
 initializeShell();

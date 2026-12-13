@@ -64,6 +64,9 @@ def wait_media(page, predicate):
 def walk(page, base, output, prefix):
     page.goto(base + "/reader")
     expect(page.locator(".entry").first).to_be_visible()
+    assert page.locator(".entry-listen").count() == 0
+    assert page.locator("#listen-article").count() == 1
+    page.screenshot(path=str(output / f"{prefix}-article-row.png"))
     nav(page, "podcast")
     expect(page.locator(".podcast-entry")).to_have_count(7)
     page.evaluate("document.fonts.ready")
@@ -92,6 +95,29 @@ def walk(page, base, output, prefix):
     wait_media(page, "a=>a.currentTime>0.3")
     geometry(page)
     page.screenshot(path=str(output / f"{prefix}-podcast-playing.png"))
+    page.locator("#audio-bar [data-audio-toggle]").click()
+    expect(page.locator("audio")).to_have_js_property("paused", True)
+    expect(page.locator('#audio-bar [data-audio-dismiss]')).to_have_attribute("aria-label", "关闭播放器")
+    page.screenshot(path=str(output / f"{prefix}-podcast-paused.png"))
+    dismiss = page.locator('#audio-bar [data-audio-dismiss]')
+    bounds = dismiss.bounding_box()
+    assert min(bounds["width"], bounds["height"]) >= 44
+    assert bounds["x"] + bounds["width"] <= page.viewport_size["width"]
+    page.locator('#audio-bar [data-audio-dismiss]').click()
+    expect(page.locator("#audio-bar")).to_be_hidden()
+    assert page.locator("audio").evaluate("a=>a.paused&&!a.getAttribute('src')")
+    page.reload()
+    expect(page.locator(".podcast-entry").first).to_be_visible()
+    expect(page.locator("#audio-bar")).to_be_hidden()
+    native = row(page, "从奉贤到市区：城市是如何连接起来的")
+    native.get_by_role("button", name="播放", exact=True).click()
+    expect(page.locator("#audio-bar")).to_be_visible()
+    wait_media(page, "a=>!a.paused")
+    page.locator('#audio-bar [data-audio-dismiss]').click()
+    expect(page.locator("#audio-bar")).to_be_hidden()
+    expect(page.locator("audio")).to_have_js_property("paused", True)
+    native.get_by_role("button", name="播放", exact=True).click()
+    wait_media(page, "a=>!a.paused")
     page.evaluate("window.fixtureAudioElement=document.querySelector('audio')")
     assert page.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('rss-reader:read:')).length") == 0
     tts = row(page, "慢一点理解复杂系统：从日常细节开始")
@@ -153,10 +179,14 @@ def walk(page, base, output, prefix):
     page.locator(".entry").filter(has_text="把一段通勤时间").click()
     if page.viewport_size["width"] < 768:
         page.locator("#reader-tools-toggle").click()
+    expect(page.locator("#listen-article")).to_be_visible()
+    page.screenshot(path=str(output / f"{prefix}-reader-listen-retained.png"))
     page.locator("#listen-article").click()
     expect(page.locator("#article-audio-state")).to_contain_text("生成朗读需要登录")
     geometry(page)
     return {"six_views": True, "type_status_filters": True, "mixed_queue_dedup_reorder": True,
+            "article_rows_without_listen_reader_keeps_listen": True,
+            "close_paused_or_playing_stays_closed_after_reload_and_reopens": True,
             "one_audio_across_views_and_reader": True, "mobile_modal_controls": True,
             "playback_does_not_mark_read": True, "seek_end_not_completed": True,
             "position_restored_without_autoplay": True, "anonymous_generation_denied": True}
@@ -277,8 +307,12 @@ def owner_edge_flow(browser, base):
     page.on("request", lambda request: jobs.append(request.url) if request.url.endswith("/audio/jobs") else None)
     nav(page, "article")
     article = page.locator(".entry-with-audio").filter(has_text="慢一点理解复杂系统")
-    article.hover()
-    article.locator(".entry-listen").click()
+    expect(article.locator(".entry-listen")).to_have_count(0)
+    article.locator(".entry").click()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    read_state = page.evaluate("JSON.stringify(Object.entries(localStorage).filter(([k])=>k.startsWith('rss-reader:read:')))")
+    page.locator("#listen-article").click()
+    page.locator("#back-to-list").click()
     nav(page, "podcast")
     expect(row(page, "慢一点理解复杂系统：从日常细节开始")).to_be_visible()
     assert not jobs, "Rejoining a ready narration must reuse the cached asset"
@@ -296,7 +330,7 @@ def owner_edge_flow(browser, base):
             break
     assert page.locator("audio").get_attribute("src") != current_url
     expect(row(page, "从奉贤到市区：城市是如何连接起来的")).to_contain_text("已听完")
-    assert page.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('rss-reader:read:')).length") == 0
+    assert page.evaluate("JSON.stringify(Object.entries(localStorage).filter(([k])=>k.startsWith('rss-reader:read:')))") == read_state
     page.locator("#audio-bar [data-audio-toggle]").click()
     row(page, "节目公告：本条只有说明，没有音频").get_by_role("button").click()
     expect(page.locator("#listen-article")).to_be_hidden()

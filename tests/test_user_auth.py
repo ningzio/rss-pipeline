@@ -5,6 +5,7 @@ import stat
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from dataclasses import replace
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -14,11 +15,15 @@ from fastapi.testclient import TestClient
 from rss_pipeline import auth
 from rss_pipeline.app import create_app
 from rss_pipeline.config import Config
+from rss_pipeline.store import Database
 from rss_pipeline.users import AccountError, Identity, UserStore, token_hash
 
 ORIGIN = {"Origin": "https://testserver"}
 ROOT = {"Authorization": "Bearer fixture-admin"}
-ALICE = Identity("google", "alice-sub", "Alice", "alice@example.com", True)
+ALICE = Identity(
+    "google", "alice-sub", "Alice", "alice@example.com", True,
+    picture="https://images.example.test/alice.png",
+)
 BOB = Identity("github", "200", "Bob", username="bob")
 
 
@@ -175,6 +180,8 @@ def test_session_cookie_revocation_owner_and_bad_bearer(client, monkeypatch):
         "RSS_PIPELINE_ADMIN_TOKEN"
     )  # User identity is independent of root credentials.
     user = log_in(client)
+    assert user["picture"] == ALICE.picture
+    assert user["email"] == ALICE.email
     value = client.cookies.get(auth.COOKIE_NAME)
     assert value.startswith("s2.") and len(value) >= 46
     with closing(client.app.state.user_store.database.connect()) as db:
@@ -453,3 +460,45 @@ def test_user_store_backup_uniqueness_and_concurrent_last_identity(client):
     with pytest.raises(AccountError, match="identity_in_use"):
         store.link(BOB, token_hash(fresh), session["user_id"])
     assert bob["user_id"] != session["user_id"]
+
+
+def test_user_store_adds_picture_to_existing_user_database_with_private_backup(tmp_path):
+    database = Database(tmp_path / "legacy.sqlite3")
+    with closing(database.connect()) as db, db:
+        db.execute("""CREATE TABLE users (
+            id TEXT PRIMARY KEY, role TEXT NOT NULL, status TEXT NOT NULL,
+            display_name TEXT NOT NULL, created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL, last_login_at INTEGER,
+            version INTEGER NOT NULL DEFAULT 1
+        )""")
+        db.execute("""INSERT INTO users (id,role,status,display_name,created_at,updated_at)
+                      VALUES ('legacy','reader','active','Existing reader',1,1)""")
+    UserStore(database)
+    with closing(database.connect()) as db:
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(users)")}
+        legacy = db.execute("SELECT * FROM users WHERE id='legacy'").fetchone()
+    assert "picture_url" in columns
+    assert legacy["display_name"] == "Existing reader"
+    assert legacy["picture_url"] is None
+    backup = database.path.with_name(database.path.name + ".pre-user-pictures.bak")
+    assert stat.S_IMODE(backup.stat().st_mode) == 0o600
+    original = backup.read_bytes()
+    UserStore(database)
+    assert backup.read_bytes() == original
+
+
+def test_profile_picture_refreshes_existing_sessions_and_survives_other_provider_login(client):
+    store = client.app.state.user_store
+    token, session = store.login(replace(ALICE, picture=None), ["google:alice-sub"], [], "fixture")
+    assert store.session(token)["picture_url"] is None
+    store.login(ALICE, [], [], "fixture")
+    assert store.session(token)["picture_url"] == ALICE.picture
+    assert store.session(token)["email"] == ALICE.email
+    updated = replace(ALICE, picture="https://images.example.test/alice-new.png")
+    store.reauthenticate(updated, token_hash(token), session["user_id"])
+    store.link(BOB, token_hash(token), session["user_id"])
+    _, linked = store.login(BOB, [], [], "fixture")
+    assert linked["picture_url"] == updated.picture
+    assert linked["email"] == ALICE.email
+    store.login(replace(ALICE, picture=None), [], [], "fixture")
+    assert store.session(token)["picture_url"] == updated.picture

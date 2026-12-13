@@ -27,6 +27,7 @@ class Identity:
     email: str | None = None
     email_verified: bool = False
     username: str | None = None
+    picture: str | None = None
 
     def matches(self, entries) -> bool:
         return f"{self.provider}:{self.subject}" in entries or (
@@ -48,6 +49,7 @@ CREATE TABLE IF NOT EXISTS users (
     role TEXT NOT NULL DEFAULT 'reader' CHECK(role IN ('reader','admin')),
     status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','disabled')),
     display_name TEXT NOT NULL,
+    picture_url TEXT,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     last_login_at INTEGER,
@@ -88,16 +90,26 @@ class UserStore:
     def __init__(self, database: Database):
         self.database = database
         with closing(database.connect()) as db:
-            if not db.execute(
+            users_exist = db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'"
-            ).fetchone():
+            ).fetchone()
+            if not users_exist:
                 Database._backup(db, database.path, ".pre-users.bak")
                 db.executescript(_SCHEMA)
+            else:
+                columns = {row["name"] for row in db.execute("PRAGMA table_info(users)")}
+                if "picture_url" not in columns:
+                    Database._backup(db, database.path, ".pre-user-pictures.bak")
+                    db.execute("ALTER TABLE users ADD COLUMN picture_url TEXT")
 
     @staticmethod
     def _session(db, digest, now):
         row = db.execute(
-            """SELECT s.*, u.role, u.status, u.display_name FROM user_sessions s
+            """SELECT s.*, u.role, u.status, u.display_name, u.picture_url,
+            (SELECT provider_email FROM user_identities i WHERE i.user_id=u.id
+             AND provider_email IS NOT NULL
+             ORDER BY (provider='google') DESC, id LIMIT 1) AS email
+            FROM user_sessions s
             JOIN users u ON u.id=s.user_id WHERE s.token_hash=?""",
             (digest,),
         ).fetchone()
@@ -171,16 +183,26 @@ class UserStore:
                 user_id = "usr_" + secrets.token_hex(16)
                 db.execute(
                     """INSERT INTO users
-                    (id,role,display_name,created_at,updated_at,last_login_at) VALUES(?,?,?,?,?,?)""",
-                    (user_id, "admin" if admin else "reader", identity.name, now, now, now),
+                    (id,role,display_name,picture_url,created_at,updated_at,last_login_at)
+                    VALUES(?,?,?,?,?,?,?)""",
+                    (
+                        user_id,
+                        "admin" if admin else "reader",
+                        identity.name,
+                        identity.picture,
+                        now,
+                        now,
+                        now,
+                    ),
                 )
                 self._add_identity(db, user_id, identity, now)
             else:
                 user_id = user["id"]
                 db.execute(
                     """UPDATE users SET last_login_at=?, updated_at=?,
-                    role=CASE WHEN ? THEN 'admin' ELSE role END WHERE id=?""",
-                    (now, now, admin, user_id),
+                    role=CASE WHEN ? THEN 'admin' ELSE role END,
+                    picture_url=COALESCE(?,picture_url) WHERE id=?""",
+                    (now, now, admin, identity.picture, user_id),
                 )
                 db.execute(
                     """UPDATE user_identities SET last_login_at=?,provider_username=?,
@@ -225,6 +247,11 @@ class UserStore:
             if session["authenticated_at"] < now - RECENT_SECONDS:
                 raise AccountError("reauth_required")
             self._add_identity(db, user_id, identity, now)
+            if identity.picture:
+                db.execute(
+                    "UPDATE users SET picture_url=?, updated_at=? WHERE id=?",
+                    (identity.picture, now, user_id),
+                )
 
     def reauthenticate(self, identity: Identity, digest: str, user_id: str) -> None:
         now = int(time.time())
@@ -234,6 +261,11 @@ class UserStore:
             user = self._identity_user(db, identity)
             if session["user_id"] != user_id or user is None or user["id"] != user_id:
                 raise AccountError("identity_context_changed")
+            if identity.picture:
+                db.execute(
+                    "UPDATE users SET picture_url=?, updated_at=? WHERE id=?",
+                    (identity.picture, now, user_id),
+                )
             db.execute(
                 "UPDATE user_sessions SET authenticated_at=? WHERE token_hash=?", (now, digest)
             )

@@ -7,9 +7,6 @@
 .audio-status-filter { max-width: 100%; min-height: 44px; padding: 0 8px; border: 1px solid var(--strong); border-radius: 0; background: var(--paper); color: var(--ink); font: 12px var(--ui); }
 .podcast-list { padding-top: 0; }
 .entry-with-audio { position: relative; }
-.entry-with-audio .entry-title, .entry-with-audio .entry-excerpt { margin-right: 52px; }
-.entry-listen { position: absolute; right: 0; top: 48px; border-color: transparent; }
-.entry-listen:focus-visible { outline-offset: -3px; }
 .podcast-entry { display: grid; grid-template-columns: 64px minmax(0,1fr) auto; gap: 18px; padding: 26px 0; border-bottom: 1px solid var(--line); }
 .podcast-entry .text-button { min-height: 44px; }
 .audio-cover { display: flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 64px; height: 64px; overflow: hidden; border: 1px solid var(--line); color: var(--muted); background: var(--side); font: 20px var(--song); }
