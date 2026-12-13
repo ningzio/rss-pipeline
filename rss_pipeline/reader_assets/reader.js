@@ -1114,8 +1114,10 @@ function renderSourceIndex() {
   const unit = unreadUnit(state.activeView);
   const failed = countErrorContext === countContext();
   const summary = $("continuity-source-summary");
-  summary.textContent = viewSources.length + " 个来源，"
-    + (value ? value.unread + unit : unavailableCount());
+  summary.textContent = viewSources.length + " 个来源"
+    + (state.activeView === "notification" && viewSources.length <= 1
+      ? ""
+      : "，" + (value ? value.unread + unit : unavailableCount()));
   if (failed) {
     const retry = document.createElement("button");
     retry.type = "button"; retry.className = "text-button"; retry.textContent = "重试计数";

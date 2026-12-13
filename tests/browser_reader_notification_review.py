@@ -259,7 +259,7 @@ def case(browser, base, output, width, theme, mode="normal"):
         else:
             page.locator("#toggle-workflows").click()
             expect(page.locator("#continuity-source-index")).to_be_visible()
-            expect(page.locator("#continuity-source-summary")).to_have_text("1 个来源，16 条未读")
+            expect(page.locator("#continuity-source-summary")).to_have_text("1 个来源")
             expect(page.locator("#continuity-source-search-field")).to_be_hidden()
             expect(page.locator(".continuity-source-row")).to_have_count(2)
             page.keyboard.press("Tab")
@@ -283,7 +283,7 @@ def case(browser, base, output, width, theme, mode="normal"):
                 expect(page.locator("#source-picker-count")).to_be_hidden()
             page.locator("#toggle-workflows").click()
             expect(page.locator("#continuity-source-index")).to_be_visible()
-            expect(page.locator("#continuity-source-summary")).to_have_text("0 个来源，0 条未读")
+            expect(page.locator("#continuity-source-summary")).to_have_text("0 个来源")
             expect(page.locator("#continuity-source-search-field")).to_be_hidden()
             expect(page.locator(".continuity-source-row")).to_have_count(1)
             capture(page, output, label + "-sources")
