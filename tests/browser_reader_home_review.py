@@ -87,6 +87,34 @@ def capture(page, output, label, clip=None):
     page.screenshot(path=str(output / f"{label}.png"), clip=clip)
 
 
+def verify_no_article_subscriptions(browser, base, output, width, theme):
+    context = browser.new_context(viewport={"width": width, "height": 844},
+                                  color_scheme=theme, service_workers="block")
+    # A valid empty directory differs from an empty feed or a failed request.
+    # With no article subscription, "查看文章" would select this same view.
+    context.route("**/reader/api/subscriptions", lambda r: r.fulfill(
+        json={"subscriptions": []}))
+    context.route("**/reader/api/view-counts", lambda r: r.fulfill(json={
+        "subject": None, "views": {},
+    }))
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(base + "/reader")
+    expect(page.locator("#continuity-refresh")).to_be_enabled()
+    expect(page.locator("#empty-title")).to_have_text("这里还没有订阅源")
+    expect(page.locator("#empty-copy")).to_contain_text("文章视图尚未分配订阅源")
+    expect(page.locator(".entry")).to_have_count(0)
+    capture(page, output, f"{width}-{theme}-no-article-subscriptions")
+    expect(page.locator("#empty-action")).to_be_hidden()
+    expect(page.locator("#continuity-refresh")).to_be_visible()
+    expect(page.locator("#reader-account")).to_be_visible()
+    assert not errors, errors
+    context.close()
+    return {"same_view_action_hidden": True, "refresh_and_account_available": True,
+            "pageerrors": errors}
+
+
 def verify(browser, base, output, width, theme, before_css=None):
     context = browser.new_context(viewport={"width": width, "height": 844},
                                   color_scheme=theme, has_touch=width < 768,
@@ -193,6 +221,8 @@ def main():
             for theme in ("light", "dark"):
                 results[f"{width}-{theme}"] = verify(
                     browser, args.base_url, output, width, theme, args.before_css)
+                results[f"{width}-{theme}"]["no_article_subscriptions"] = (
+                    verify_no_article_subscriptions(browser, args.base_url, output, width, theme))
         browser.close()
     (output / "home-review.json").write_text(json.dumps(results, ensure_ascii=False, indent=2))
     problems = {key: value["problems"] for key, value in results.items()
