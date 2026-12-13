@@ -1373,7 +1373,8 @@ function renderTimeline() {
       : state.activeView === "notification" ? "所有通知仍在这里，可以切回全部继续查看。"
         : "所有" + unreadNoun + "仍在这里，可以切回全部继续阅读。";
   }
-  $("empty-action").hidden = !unreadEmpty && (failed || (!noSources && !source));
+  $("empty-action").hidden = !unreadEmpty && (failed || (!noSources && !source)
+    || (noSources && state.activeView === "article"));
   $("empty-action").textContent = unreadEmpty ? "查看全部" + unreadNoun : noSources ? "查看文章" : "查看全部" + view.title;
   $("empty-action").dataset.action = unreadEmpty ? "all-entries" : noSources ? "articles" : "all-sources";
   restoreListPosition();
