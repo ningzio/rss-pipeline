@@ -100,6 +100,7 @@ def run_case(browser, base, output, server, width, height, theme):
     )
     # Let the delayed, superseded requests settle before checking player copy.
     page.wait_for_timeout(1_200)
+    expect(row.locator("[data-audio-row-toggle]")).to_have_attribute("aria-label", "暂停")
     media = page.locator("audio").evaluate("audio => ({paused:audio.paused, currentTime:audio.currentTime, error:audio.error?.code ?? null})")
     mini_title = page.locator("#audio-bar .audio-bar-name").inner_text()
     page.locator("#audio-bar .audio-bar-title").click()
@@ -151,6 +152,8 @@ def run_pause_case(browser, base, output, server):
     page.locator("#audio-bar [data-audio-toggle]").click()
     expect(page.locator("audio")).to_have_js_property("paused", True)
     page.wait_for_timeout(1_200)
+    expect(page.locator("audio")).to_have_js_property("paused", True)
+    expect(row.locator("[data-audio-row-toggle]")).to_have_attribute("aria-label", "播放")
     page.locator("#audio-bar .audio-bar-title").click()
     player_errors = page.locator(".audio-panel .audio-error").all_text_contents()
     assert not player_errors, player_errors
@@ -158,6 +161,7 @@ def run_pause_case(browser, base, output, server):
     page.screenshot(path=str(output / "390-light-pause-pending.png"), scale="css")
     context.close()
     return {"viewport": {"width": 390, "height": 844}, "paused_before_response": True,
+            "paused_after_response": True,
             "player_errors": player_errors, "screenshot": "390-light-pause-pending.png"}
 
 
