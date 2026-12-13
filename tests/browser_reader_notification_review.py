@@ -31,6 +31,8 @@ def install(context, base, mode="normal"):
         ("updates-b", "非常长的更新来源名称用于核查省略号与头像对齐", 8),
         ("updates-empty", "尚无更新", 0),
     ]:
+        if mode == "single-source" and key != "updates-a":
+            continue
         subscriptions.append({"id": key, "workflow_id": key, "title": source_title,
                               "view": "notification", "kind": "aggregation", "status": "ready",
                               "url": base + "/fixtures/" + key + ".xml",
@@ -44,7 +46,8 @@ def install(context, base, mode="normal"):
             body = "" if index == 1 else "<p>更新内容与变更说明，保留通知的完整正文。</p>" * 90
             if index == 0:
                 body += f'<img src="{base}/fixtures/notification-body.jpg?feed={key}" alt="通知正文插图">'
-            date = (now - timedelta(minutes=index * 30 + 10)).strftime(
+            source_offset = 60 if key == "updates-b" else 0
+            date = (now - timedelta(minutes=index * 30 + 10 + source_offset)).strftime(
                 "%a, %d %b %Y %H:%M:%S GMT")
             items.append(f"<item><guid>{guid}</guid><title>{escape(title)}</title>"
                          f"<link>https://fixtures.example.org/{key}/{index}</link>"
@@ -160,6 +163,12 @@ def read_projection(page, output, label):
     expect(page.locator("#continuity-source-index")).to_be_visible()
     expect(page.locator("#continuity-source-back")).to_be_focused()
     expect(page.locator("#continuity-source-summary")).to_have_text("3 个来源，23 条未读")
+    expect(page.locator("#continuity-source-search-field")).to_be_visible()
+    page.locator("#continuity-source-search").fill("更新通知")
+    expect(page.locator(".continuity-source-row")).to_have_count(1)
+    expect(page.locator(".continuity-source-row").first).to_contain_text("更新通知")
+    page.locator("#continuity-source-search").fill("")
+    expect(page.locator(".continuity-source-row")).to_have_count(4)
     expect(page.locator(".source-index-detail").first).to_have_text("24 条通知")
     capture(page, output, label + "-sources")
     page.locator(".continuity-source-row").filter(has_text="更新通知").click()
@@ -233,13 +242,35 @@ def case(browser, base, output, width, theme, mode="normal"):
             route.fulfill(content_type="application/rss+xml", body=xml)
         expect(page.locator(".entry")).to_have_count(TOTAL)
         expect(page.locator("#loading-state")).to_be_hidden()
-    elif mode == "normal":
-        expect(page.locator(".entry")).to_have_count(TOTAL)
+    elif mode in {"normal", "single-source"}:
+        expected_total = 16 if mode == "single-source" else TOTAL
+        expect(page.locator(".entry")).to_have_count(expected_total)
         expect(page.locator("#refresh")).to_be_enabled()
         expect(page.locator(".notification-list .entry-thumbnail")).to_have_count(0)
         assert not any("/fixtures/notification-body.jpg" in item["url"] for item in requests)
-        result["geometry"] = presentation(page, output, label, width)
-        result["read_states"] = read_projection(page, output, label)
+        if width >= 768:
+            if mode == "single-source":
+                expect(page.locator("#source-picker-count")).to_be_hidden()
+            else:
+                expect(page.locator("#source-picker-count")).to_be_visible()
+        if mode == "normal":
+            result["geometry"] = presentation(page, output, label, width)
+            result["read_states"] = read_projection(page, output, label)
+        else:
+            page.locator("#toggle-workflows").click()
+            expect(page.locator("#continuity-source-index")).to_be_visible()
+            expect(page.locator("#continuity-source-summary")).to_have_text("1 个来源")
+            expect(page.locator("#continuity-source-search-field")).to_be_hidden()
+            expect(page.locator(".continuity-source-row")).to_have_count(2)
+            page.keyboard.press("Tab")
+            expect(page.locator(".continuity-source-row").nth(0)).to_be_focused()
+            page.keyboard.press("Tab")
+            expect(page.locator(".continuity-source-row").nth(1)).to_be_focused()
+            capture(page, output, label + "-sources")
+            page.keyboard.press("Enter")
+            expect(page.locator(".entry")).to_have_count(16)
+            expect(page.locator("#unread-summary")).to_have_text("16 条未读")
+            result["single_source_search_removed_without_affecting_selection"] = True
     else:
         expect(page.locator("#empty-state")).to_be_visible()
         expect(page.locator(".entry")).to_have_count(0)
@@ -248,6 +279,16 @@ def case(browser, base, output, width, theme, mode="normal"):
         expect(page.locator("#empty-title")).to_have_text(expected)
         capture(page, output, label)
         if mode == "no-sources":
+            if width >= 768:
+                expect(page.locator("#source-picker-count")).to_be_hidden()
+            page.locator("#toggle-workflows").click()
+            expect(page.locator("#continuity-source-index")).to_be_visible()
+            expect(page.locator("#continuity-source-summary")).to_have_text("0 个来源")
+            expect(page.locator("#continuity-source-search-field")).to_be_hidden()
+            expect(page.locator(".continuity-source-row")).to_have_count(1)
+            capture(page, output, label + "-sources")
+            page.locator("#continuity-source-back").click()
+            expect(page.locator("#continuity-source-index")).to_be_hidden()
             page.locator('[data-read-filter="unread"]').click()
             expect(page.locator("#empty-action")).to_have_text("查看文章")
             page.locator("#empty-action").click()
@@ -281,6 +322,9 @@ def main():
         for width, theme in ((1440, "light"), (1440, "dark"), (390, "light"), (390, "dark")):
             print(f"Checking {width}-{theme}", flush=True)
             result[f"{width}-{theme}"] = case(browser, args.base_url, output, width, theme)
+        for width, theme in ((390, "light"), (1440, "light"), (390, "dark"), (1440, "dark")):
+            result[f"{width}-{theme}-single-source"] = case(
+                browser, args.base_url, output, width, theme, "single-source")
         for mode in ("loading", "empty", "no-sources", "failure"):
             for width, theme in ((390, "light"), (1440, "dark")):
                 result[f"{width}-{theme}-{mode}"] = case(
