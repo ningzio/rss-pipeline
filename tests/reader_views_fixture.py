@@ -87,6 +87,8 @@ def build_fixture(state, port):
                     title = "Small tools, long lives" if index == 0 else "LongUnbrokenTitleForResponsiveReading" * 4
                     content = "<h2>A small beginning</h2><p>First paragraph.</p><p>Second paragraph.</p>" + content
                 if view == "social":
+                    # No author metadata or [author] prefix: X routes must exercise
+                    # T-70's unknown-author fallback, not use this RSS title.
                     title = "引用与媒体顺序验证"
                     content = ('<p>外层条目</p><div class="rsshub-quote"><p class="rsshub-quote-author">引用作者</p>'
                                '<p>引用正文 <a href="https://fixtures.example.org/quote">原帖</a></p>'

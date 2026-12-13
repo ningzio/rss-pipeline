@@ -51,6 +51,12 @@ def test_browser_fixture_uses_subscription_views_and_stable_entry_routes(tmp_pat
             if identifier == "articles-zh":
                 assert items[0].findtext("guid") == fixture_guid("appinn-0")
                 assert items[-1].findtext("guid") == fixture_guid("appinn-17")
+            if identifier == "x-subscriptions":
+                # Preserve the authorless X case used by the resource route test.
+                assert items[0].findtext("guid") == fixture_guid("account-0")
+                assert items[0].findtext("title") == "引用与媒体顺序验证"
+                assert items[0].find("author") is None
+                assert items[0].find("{http://purl.org/dc/elements/1.1/}creator") is None
             if view != "article":
                 # Old XML metadata cannot be used to classify this fixture.
                 assert all(item.find("source").get("view") == "article" for item in items)
