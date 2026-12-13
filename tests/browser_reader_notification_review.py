@@ -262,8 +262,12 @@ def case(browser, base, output, width, theme, mode="normal"):
             expect(page.locator("#continuity-source-summary")).to_have_text("1 个来源，16 条未读")
             expect(page.locator("#continuity-source-search-field")).to_be_hidden()
             expect(page.locator(".continuity-source-row")).to_have_count(2)
+            page.keyboard.press("Tab")
+            expect(page.locator(".continuity-source-row").nth(0)).to_be_focused()
+            page.keyboard.press("Tab")
+            expect(page.locator(".continuity-source-row").nth(1)).to_be_focused()
             capture(page, output, label + "-sources")
-            page.locator(".continuity-source-row").filter(has_text="更新通知").click()
+            page.keyboard.press("Enter")
             expect(page.locator(".entry")).to_have_count(16)
             expect(page.locator("#unread-summary")).to_have_text("16 条未读")
             result["single_source_search_removed_without_affecting_selection"] = True
@@ -275,6 +279,16 @@ def case(browser, base, output, width, theme, mode="normal"):
         expect(page.locator("#empty-title")).to_have_text(expected)
         capture(page, output, label)
         if mode == "no-sources":
+            if width >= 768:
+                expect(page.locator("#source-picker-count")).to_be_hidden()
+            page.locator("#toggle-workflows").click()
+            expect(page.locator("#continuity-source-index")).to_be_visible()
+            expect(page.locator("#continuity-source-summary")).to_have_text("0 个来源，0 条未读")
+            expect(page.locator("#continuity-source-search-field")).to_be_hidden()
+            expect(page.locator(".continuity-source-row")).to_have_count(1)
+            capture(page, output, label + "-sources")
+            page.locator("#continuity-source-back").click()
+            expect(page.locator("#continuity-source-index")).to_be_hidden()
             page.locator('[data-read-filter="unread"]').click()
             expect(page.locator("#empty-action")).to_have_text("查看文章")
             page.locator("#empty-action").click()
@@ -308,10 +322,9 @@ def main():
         for width, theme in ((1440, "light"), (1440, "dark"), (390, "light"), (390, "dark")):
             print(f"Checking {width}-{theme}", flush=True)
             result[f"{width}-{theme}"] = case(browser, args.base_url, output, width, theme)
-        result["390-light-single-source"] = case(
-            browser, args.base_url, output, 390, "light", "single-source")
-        result["1440-light-single-source"] = case(
-            browser, args.base_url, output, 1440, "light", "single-source")
+        for width, theme in ((390, "light"), (1440, "light"), (390, "dark"), (1440, "dark")):
+            result[f"{width}-{theme}-single-source"] = case(
+                browser, args.base_url, output, width, theme, "single-source")
         for mode in ("loading", "empty", "no-sources", "failure"):
             for width, theme in ((390, "light"), (1440, "dark")):
                 result[f"{width}-{theme}-{mode}"] = case(
