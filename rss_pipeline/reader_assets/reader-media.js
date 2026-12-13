@@ -184,7 +184,9 @@ export function createMediaRenderer({ safeFragment, imageRoot, title, source, re
       event.stopPropagation();
       stop();
       // The card's original link stays visible alongside the inline player.
-      const player = createVideoPlayer(descriptor, { title: title(entry), original: "" });
+      const player = createVideoPlayer(descriptor, {
+        title: title(entry), original: "", hasOriginal: !!entry.link,
+      });
       if (!player) return;
       const host = node("div", "video-inline");
       const collapse = node("button", "text-button", "收起播放器");
