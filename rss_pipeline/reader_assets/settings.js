@@ -371,12 +371,6 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     stage.querySelectorAll(":scope > :not(.settings-editor-shell)").forEach((entry) => entry.remove());
     editorShell.hidden = true;
     notice.hidden = true;
-    if (!initialized) {
-      stage.append(intro("暂时无法读取设置", "配置尚未载入，请重新读取后再编辑。"), button("重新读取设置", () => void attempt(unlock), { style: "primary" }));
-      if (initializationFailure) showNotice(initializationFailure.message || "无法读取设置。", "error", initializationFailure.details);
-      savebar.hidden = true;
-      return;
-    }
     if (path.startsWith("preferences")) {
       renderPreferences(stage, { details: path.endsWith("/records"), navigate: route, login: () => openLogin({ returnTo: "/reader/settings/preferences" }) });
       savebar.hidden = true; return;
@@ -387,6 +381,12 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
         if (state.section === "reading-info" && host.isConnected) host.querySelector("#reading-info")?.scrollIntoView({ block: "start" });
       });
       savebar.hidden = true; return;
+    }
+    if (!initialized) {
+      stage.append(intro("暂时无法读取设置", "配置尚未载入，请重新读取后再编辑。"), button("重新读取设置", () => void attempt(unlock), { style: "primary" }));
+      if (initializationFailure) showNotice(initializationFailure.message || "无法读取设置。", "error", initializationFailure.details);
+      savebar.hidden = true;
+      return;
     }
     if (!path) {
       path = "subscriptions"; renderRoute(); return;

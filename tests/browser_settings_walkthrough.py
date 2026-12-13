@@ -51,7 +51,9 @@ def run(base, output, baseline_assets=None):
                 # The initiating tab and nested selection survive a real OAuth round trip.
                 for tab, extra in (("workflows", "&workflow=articles-zh"),
                                    ("ai", "&provider=fixture-openai"), ("access", ""),
-                                   ("subscriptions", ""), ("account", "&section=sessions")):
+                                   ("subscriptions", ""), ("account", "&section=sessions"),
+                                   ("workflows", "&workflow=articles-zh&panel=runs"),
+                                   ("ai", "&panel=advanced")):
                     context.clear_cookies()
                     destination = f"/reader/settings?tab={tab}{extra}"
                     page.goto(base + destination)
@@ -63,7 +65,8 @@ def run(base, output, baseline_assets=None):
                     expect(page.locator('#settings-root[data-auth="unlocked"]')).to_be_visible()
                     # Wait for account rendering as well as the async config reads.
                     expect(page.locator("#settings-root")).not_to_contain_text("正在读取账户…")
-                    shot(f"oauth-{tab}")
+                    shot(f"oauth-{tab}" + ("-" + extra.split("panel=")[-1]
+                                          if "panel=" in extra else ""))
                     record(f"oauth_preserves_{tab}", page.url == base + destination,
                            {"expected": destination, "actual": page.url})
                     # Fixture-only limit reset keeps repeated synthetic OAuth flows independent.

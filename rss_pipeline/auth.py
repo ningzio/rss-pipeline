@@ -497,10 +497,46 @@ def safe_return(value):
     if not isinstance(value, str) or len(value) > 512:
         return "/reader"
     decoded = unquote(value)
-    if decoded in {
-        "/reader/settings?tab=account",
-        "/reader/settings?tab=account&section=sessions",
-    }:
+    if decoded.startswith("/reader/settings?"):
+        # Settings IDs are ASCII, so encoded delimiters and extra URL data have no role here.
+        query = decoded.removeprefix("/reader/settings?")
+        if not re.fullmatch(r"[A-Za-z0-9_=&-]+", query):
+            return "/reader"
+        pairs = [pair.split("=") for pair in query.split("&")]
+        if any(len(pair) != 2 for pair in pairs):
+            return "/reader"
+        params = dict(pairs)
+        if len(params) != len(pairs) or not params.keys() <= {
+            "tab", "workflow", "provider", "panel", "section",
+        }:
+            return "/reader"
+        tab = params.get("tab")
+        allowed = {
+            "account": {"tab", "section", "panel"},
+            "access": {"tab"}, "subscriptions": {"tab"},
+            "workflows": {"tab", "workflow", "panel"},
+            "ai": {"tab", "provider", "panel"},
+        }
+        if tab not in allowed or not params.keys() <= allowed[tab]:
+            return "/reader"
+        if "workflow" in params and not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", params["workflow"]
+        ):
+            return "/reader"
+        if "provider" in params and not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", params["provider"]):
+            return "/reader"
+        if "section" in params and params["section"] not in {"sessions", "reading-info"}:
+            return "/reader"
+        if "panel" in params:
+            panel = params["panel"]
+            valid = (
+                panel == "advanced" and tab in {"workflows", "ai"}
+                and not ({"workflow", "provider"} & params.keys())
+                or panel == "runs" and tab == "workflows" and "workflow" in params
+                or panel == "records" and tab == "account" and params.get("section") == "reading-info"
+            )
+            if not valid:
+                return "/reader"
         return decoded
     if any(ord(ch) < 32 for ch in decoded) or "\\" in decoded or "?" in decoded or "#" in decoded:
         return "/reader"
