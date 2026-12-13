@@ -16,17 +16,66 @@ ORIGIN = {"Origin": "https://testserver"}
 @pytest.mark.parametrize("target", [
     "/reader/settings?tab=account",
     "/reader/settings?tab=account&section=sessions",
+    "/reader/settings?tab=account&section=reading-info",
+    "/reader/settings?tab=account&section=reading-info&panel=records",
+    "/reader/settings?tab=access",
+    "/reader/settings?tab=subscriptions",
+    "/reader/settings?tab=workflows",
+    "/reader/settings?tab=workflows&workflow=Article_01",
+    "/reader/settings?tab=workflows&workflow=articles-zh&panel=runs",
+    "/reader/settings?tab=workflows&panel=advanced",
+    "/reader/settings?tab=ai",
+    "/reader/settings?tab=ai&provider=fixture-openai",
+    "/reader/settings?tab=ai&panel=advanced",
+    "/reader/settings?workflow=articles-zh&tab=workflows",
+    "/reader/settings?tab=workflows&workflow=" + "A" * 64,
+    "/reader/settings?tab=ai&provider=" + "a" * 64,
 ])
-def test_safe_return_allows_only_account_tab_deep_links(target):
+def test_safe_return_allows_settings_tab_deep_links(target):
     assert auth.safe_return(target) == target
 
 
 @pytest.mark.parametrize("target", [
-    "/reader/settings?tab=ai",
     "/reader/settings?tab=account&next=https://attacker.example",
     "/reader/settings?tab=account#sessions",
+    "https://attacker.example/reader/settings?tab=account",
+    "//attacker.example/reader/settings?tab=account",
+    "/reader/settings?tab=account&token=credential",
+    "/reader/settings?tab=account&emergency=1",
+    "/reader/settings?tab=account&tab=ai",
+    "/reader/settings?tab=account&section=sessions&section=reading-info",
+    "/reader/settings?tab=account&section=sessions%26next=https://attacker.example",
+    "/reader/settings?tab=account%23sessions",
+    "/reader/settings?tab=account%0d%0aLocation:https://attacker.example",
+    "/reader/settings?tab=account%5cattacker",
+    "/reader/settings?tab=account%2523sessions",
+    "/reader/settings?tab=account&",
+    "/reader/settings?tab=account&section",
+    "/reader/settings?tab=account&section=sessions=extra",
+    "/reader/settings?tab=account&section=",
+    "/reader/settings?tab=unknown",
+    "/reader/settings?tab=access&panel=advanced",
+    "/reader/settings?tab=subscriptions&workflow=articles-zh",
+    "/reader/settings?tab=workflows&provider=fixture-openai",
+    "/reader/settings?tab=ai&workflow=articles-zh",
+    "/reader/settings?tab=ai&provider=Uppercase",
+    "/reader/settings?tab=ai&provider=" + "a" * 65,
+    "/reader/settings?tab=workflows&workflow=" + "A" * 65,
+    "/reader/settings?tab=workflows&workflow=-invalid",
+    "/reader/settings?tab=workflows&workflow=../other",
+    "/reader/settings?tab=workflows&workflow=https://attacker.example",
+    "/reader/settings?tab=workflows&workflow=credentials@example.test",
+    "/reader/settings?tab=workflows&workflow=%2561rticles-zh",
+    "/reader/settings?tab=workflows&panel=runs",
+    "/reader/settings?tab=workflows&panel=records",
+    "/reader/settings?tab=ai&provider=fixture-openai&panel=advanced",
+    "/reader/settings?tab=ai&provider=fixture-openai&panel=runs",
+    "/reader/settings?tab=account&panel=records",
+    "/reader/settings?tab=account&section=sessions&panel=records",
+    "/reader/settings?tab=account&section=unknown",
+    "/reader/settings?tab=account&section=" + "x" * 512,
 ])
-def test_safe_return_rejects_other_settings_queries(target):
+def test_safe_return_rejects_unsafe_or_invalid_settings_queries(target):
     assert auth.safe_return(target) == "/reader"
 
 

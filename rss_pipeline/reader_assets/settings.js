@@ -39,6 +39,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
   let editor;
   let lastSaved = null;
   let initialized = false;
+  let initializationFailure = null;
   let authTimer;
   let preparationTimer;
   const frames = new Map();
@@ -80,7 +81,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
 
   function configureAccountHooks() { configureSettingsAccount({
     navigate: url => route(url), changed: () => { updateControls(); root.dataset.accountDirty = String(accountHasChanges()); },
-    get returnTo() { return settingsURL({ tab: "account", ...(state.section === "sessions" ? { section: "sessions" } : {}) }); },
+    get returnTo() { return settingsURL({ ...state, emergency: undefined }); },
     beforeExternal: () => {
       if (!(dirty || yamlDirty || accountHasChanges())) return true;
       if (!window.confirm("此操作将离开设置。放弃未保存的配置和白名单草稿后继续？")) return false;
@@ -148,6 +149,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
   function changed() { dirty = true; if (notice) notice.hidden = true; updateControls(); }
   function updateControls() {
     if (!controls || !editor) return;
+    if (!initialized) { savebar.hidden = true; return; }
     if (["account", "account/sessions", "access"].includes(path)) {
       savebar.hidden = true;
       controls.status.textContent = accountHasChanges() ? "白名单有未保存的更改" : "所有更改已保存";
@@ -380,6 +382,12 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
       });
       savebar.hidden = true; return;
     }
+    if (!initialized) {
+      stage.append(intro("暂时无法读取设置", "配置尚未载入，请重新读取后再编辑。"), button("重新读取设置", () => void attempt(unlock), { style: "primary" }));
+      if (initializationFailure) showNotice(initializationFailure.message || "无法读取设置。", "error", initializationFailure.details);
+      savebar.hidden = true;
+      return;
+    }
     if (!path) {
       path = "subscriptions"; renderRoute(); return;
     } else if (path === "subscriptions") {
@@ -403,12 +411,12 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
       if (mode === "runs") {
         const runs = element("div", "settings-runs-page"); editor.renderRuns(id, runs); stage.prepend(runs);
       } else {
-        const parent = element("div", "settings-crumb");
         if (id) {
+          const parent = element("div", "settings-crumb");
           const link = element("a"); link.href = `${BASE}/${category}`; link.dataset.route = category; link.textContent = isAI ? "密钥" : "聚合";
           parent.append(link, element("span", "", " / "), element("span", "", isAI ? editor.draft.ai.providers.find((entry) => entry.id === id)?.name || id : editor.draft.workflows.find((entry) => entry.id === id)?.title || id));
+          stage.prepend(parent);
         }
-        stage.prepend(parent);
         if (!id) stage.prepend(intro(isAI ? "密钥" : "聚合", isAI ? "提供商、模型和连接密钥。已有密钥只显示配置状态。" : "组合多个来源与处理动作，生成公开 RSS 订阅。"));
         editorShell.hidden = false;
         editorShell.classList.toggle("is-detail", Boolean(id));
@@ -649,9 +657,16 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
     authenticated = true; expired = false; root.dataset.auth = "unlocked";
     root.querySelector(".settings-auth-wall")?.remove();
     if (!initialized) {
-      initialized = true;
-      try { await loadConfiguration(); await refreshSubscriptions(); }
-      catch (failure) { if (!authenticated) return; showNotice(failure.message || "无法读取设置。", "error", failure.details); }
+      try {
+        await loadConfiguration();
+        await refreshSubscriptions();
+        initialized = true; initializationFailure = null;
+      } catch (failure) {
+        if (!authenticated) return;
+        initializationFailure = failure;
+        renderRoute();
+        return;
+      }
     }
     if (!path) path = "subscriptions";
     panel.hidden = false; renderRoute();
