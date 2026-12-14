@@ -22,7 +22,7 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def authenticated_context(browser, width, height, theme):
+def authenticated_context(browser, width, height, theme, *, signed_in=True):
     context = browser.new_context(
         viewport={"width": width, "height": height},
         color_scheme=theme,
@@ -84,15 +84,16 @@ def authenticated_context(browser, width, height, theme):
           };
         })();"""
     )
-    context.route(
-        "**/reader/api/auth/session",
-        lambda route: route.fulfill(
-            status=200,
-            content_type="application/json",
-            body=json.dumps({"kind": "user", "authenticated": True,
-                             "user": {"id": "fixture-user", "display_name": "测试读者"}}),
-        ),
-    )
+    if signed_in:
+        context.route(
+            "**/reader/api/auth/session",
+            lambda route: route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps({"kind": "user", "authenticated": True,
+                                 "user": {"id": "fixture-user", "display_name": "测试读者"}}),
+            ),
+        )
     def read_state(route):
         request = route.request
         data = ({"results": [{"op_id": op["op_id"], "status": "inserted"}
@@ -108,7 +109,7 @@ def authenticated_context(browser, width, height, theme):
             status=200,
             content_type="application/json",
             body=json.dumps({
-                "subject": "fixture-user",
+                "subject": "fixture-user" if signed_in else None,
                 "views": {view: {"total": 0, "unread": 0, "entries": []} for view in (
                     "article", "social", "notification", "picture", "video", "podcast",
                 )},
@@ -183,7 +184,7 @@ def article(page, base, signed_in=True):
 
 def no_overflow(page):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    for selector in ("#reader-layer", "#reader-ai-menu", "#reader-ai-panel", "#reader-ai-translation", "#reader-ai-login-guide"):
+    for selector in ("#reader-layer", "#reader-ai-menu", "#reader-ai-panel", "#reader-ai-translation"):
         node = page.locator(selector)
         if node.is_visible():
             assert node.evaluate("e => e.scrollWidth <= e.clientWidth + 1"), selector
@@ -403,8 +404,9 @@ def signed_in_flow(browser, base, output, width, theme):
 
 
 def guest_flow(browser, base, output, width, theme):
-    context = browser.new_context(viewport={"width": width, "height": 844 if width < 768 else 900},
-                                  color_scheme=theme, has_touch=width < 768, service_workers="block")
+    context = authenticated_context(
+        browser, width, 844 if width < 768 else 900, theme, signed_in=False,
+    )
     page = context.new_page()
     errors = []
     ai_requests = []
@@ -417,63 +419,41 @@ def guest_flow(browser, base, output, width, theme):
     original_top = page.locator("#article-view").evaluate("e => e.scrollTop")
     open_menu(page)
     ai_keeps_article(page, '#reader-ai-menu')
+    set_mock(page, cached_summary())
     page.locator("#reader-ai-summary").click()
-    expect(page.locator("#reader-ai-login-guide")).to_be_visible()
-    expect(page.locator("#reader-ai-login-message")).to_contain_text("快速总结")
-    assert not ai_requests
+    expect(page.locator("#reader-ai-summary-status")).to_contain_text("已完成")
+    expect(page.locator("#reader-ai-summary-copy")).to_contain_text("正文保持原样")
+    summary_request = page.evaluate("window.__readerAIRequests[0]")
+    assert "x-reader-subject" not in summary_request["headers"]
+    capture(page, output, f"{width}-{theme}-guest-summary.png")
+    expect(page.locator("#reader-ai-login-guide")).to_have_count(0)
     no_overflow(page)
-    capture(page, output, f"{width}-{theme}-guest-login-guide.png")
-    ai_keeps_article(page, '#reader-ai-login-guide')
-    guide = page.locator("#reader-ai-login-guide")
-    box = guide.bounding_box()
-    # Empty padding belongs to the dialog, just as its text and controls do.
-    # Native backdrop clicks also target the dialog, so test both hit regions.
-    point = {"x": box["x"] + 8, "y": box["y"] + 10}
-    assert page.evaluate("""point => document.elementFromPoint(point.x, point.y).id""",
-                         point) == "reader-ai-login-guide"
-    if width < 768:
-        page.touchscreen.tap(**point)
-    else:
-        page.mouse.click(**point)
-    expect(guide).to_be_visible()
-    capture(page, output, f"{width}-{theme}-guest-interior-preserved.png")
-    backdrop = {"x": width / 2, "y": box["y"] - 16}
-    if width < 768:
-        page.touchscreen.tap(**backdrop)
-    else:
-        page.mouse.click(**backdrop)
-    expect(guide).to_be_hidden()
-    expect(page.locator("#reader-ai")).to_be_focused()
-    assert page.locator("#article-view").evaluate("e => e.scrollTop") == original_top
-    assert not ai_requests
-    open_menu(page)
-    page.locator("#reader-ai-summary").click()
-    expect(guide).to_be_visible()
-    page.keyboard.press("Escape")
-    expect(guide).to_be_hidden()
-    expect(page.locator("#reader-ai")).to_be_focused()
-    open_menu(page)
-    page.locator("#reader-ai-summary").click()
-    expect(guide).to_be_visible()
-    page.locator("#reader-ai-login-continue").click()
-    expect(page.locator("#reader-ai-login-guide")).to_be_hidden()
-    expect(page.locator("#reader-layer")).to_be_visible()
-    assert page.locator("#article-view").evaluate("e => e.scrollTop") == original_top
+
+    original = page.locator("#article-content").inner_html()
+    translated = original.replace("隔离环境的阅读测试正文", "译文测试正文")
+    set_mock(page, streaming_response("translation", [
+        event("delta", {"text": translated}),
+        event("done", {"artifact_id": "guest-translation", "kind": "translation",
+                        "language": "zh", "origin": "realtime",
+                        "usage": {"estimated": False}}),
+    ]))
+    page.locator("#reader-ai-panel-close").click()
     open_menu(page)
     page.locator("#reader-ai-translation-action").click()
-    expect(page.locator("#reader-ai-login-guide")).to_be_visible()
-    expect(page.locator("#reader-ai-login-message")).to_contain_text("全文翻译")
-    page.locator("#reader-ai-login-start").click()
-    expect(page.locator("dialog.account-dialog[open]")).to_be_visible()
-    expect(page.locator("dialog.account-dialog[open]")).to_contain_text("登录漫读")
-    ai_keeps_article(page, 'dialog.account-dialog[open]')
-    assert not ai_requests
+    expect(page.locator("#reader-ai-translation-state")).to_contain_text("翻译完成")
+    expect(page.locator("#reader-ai-result-content")).to_contain_text("译文测试正文")
+    translation_request = page.evaluate("window.__readerAIRequests[1]")
+    assert "x-reader-subject" not in translation_request["headers"]
+    capture(page, output, f"{width}-{theme}-guest-translation.png")
+    expect(page.locator("#reader-ai-login-guide")).to_have_count(0)
+    assert page.evaluate("window.__readerAIRequests.length") == 2
+    page.locator("#reader-ai-translation-close").click()
+    assert page.locator("#article-view").evaluate("e => e.scrollTop") == original_top
     assert not errors, errors
     context.close()
-    return {"viewport": page.viewport_size, "theme": theme, "guest_ai_requests": 0,
-            "continue_reading": True, "unified_login_dialog": True,
-            "interior_padding_preserved": True, "backdrop_dismissal": True,
-            "escape_focus_restored": True, "javascript_errors": errors}
+    return {"viewport": page.viewport_size, "theme": theme, "anonymous_streamed_summary": True,
+            "anonymous_streamed_translation": True, "requests_without_reader_subject": 2,
+            "login_guide_absent": True, "javascript_errors": errors}
 
 
 def parser_contract(page):
@@ -652,14 +632,12 @@ def recovery_and_keyboard_flow(browser, base, output):
     expect(page.locator('#reader-ai')).to_be_focused()
     page.set_viewport_size({"width": 768, "height": 900})
 
-    # HTTP 401 uses the same login guide, never retries while the guide is open.
-    set_mock(page, {"status": 401, "body": {"code": "authentication_required"}})
+    # A server-side access failure is shown inline and never opens a login prompt.
+    set_mock(page, {"status": 503, "body": {"code": "ai_provider_unavailable"}})
     open_menu(page)
     page.locator("#reader-ai-summary").click()
-    expect(page.locator("#reader-ai-login-guide")).to_be_visible()
-    requests_at_login = page.evaluate("window.__readerAIRequests.length")
-    page.locator("#reader-ai-login-continue").click()
-    assert page.evaluate("window.__readerAIRequests.length") == requests_at_login
+    expect(page.locator("#reader-ai-summary-error")).to_be_visible()
+    expect(page.locator("#reader-ai-login-guide")).to_have_count(0)
 
     # Leaving the article aborts its generation and clears the AI surface.
     set_mock(page, streaming_response("summary", [event("delta", {"text": "旧文章结果"}, 1600)]))
@@ -677,7 +655,7 @@ def recovery_and_keyboard_flow(browser, base, output):
     context.close()
     return {"viewport": [768, 900], "keyboard_menu": True, "copy": True, "reduced_motion": True,
             "close_and_navigation_abort": True, "sse_error_and_early_eof_retry": True,
-            "translation_retry": True, "http_401_login_guide": True, "parser": parser_results,
+            "translation_retry": True, "http_503_inline_error": True, "parser": parser_results,
             "mobile_dom_and_tab_priority": True, "desktop_order_restored_on_resize": True,
             'translation_checks': translation_checks, "javascript_errors": errors}
 

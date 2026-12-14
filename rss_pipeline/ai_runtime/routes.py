@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import Field, ValidationError, model_validator
 
-from ..auth import NO_STORE, fail, require_reader_subject
+from ..auth import NO_STORE, fail, principal, require_same_origin
 from ..config import Identifier, StrictModel
 from ..test_access import TEST_USER_ID
 from .artifacts import CachedArtifact
@@ -23,20 +23,33 @@ from .usage import usage_scope
 MAX_BODY = 8192
 
 
-def require_ai_subject(request: Request):
-    # Emergency bearer tokens cannot substitute for an ordinary reader login,
-    # including on installations with emergency administration disabled.
-    if request.headers.get("authorization") is not None:
-        fail("authentication_required", 401, "请使用阅读账户登录")
-    try:
-        return require_reader_subject(request)
-    except HTTPException as exc:
-        if exc.status_code == 401:
-            fail("authentication_required", 401, "请使用阅读账户登录")
-        raise
+def optional_ai_user(request: Request):
+    """Accept anonymous same-origin calls, retaining subject binding if logged in."""
+    require_same_origin(request)
+    user = None
+    # Admin bearer/emergency credentials are not Reader identities. Ignore them
+    # on this public endpoint instead of turning them into an authentication gate.
+    if request.headers.get("authorization") is None:
+        try:
+            user = principal(request, optional=True)
+        except HTTPException as exc:
+            if exc.status_code not in {401, 403}:
+                raise
+    user = user if user and user["kind"] == "user" else None
+    supplied_subject = request.headers.get("x-reader-subject")
+    if user is not None:
+        if supplied_subject is None:
+            # Identity hydration may still be in flight in the browser. Treat a
+            # cookie without its explicit reader binding as an anonymous call.
+            user = None
+        elif supplied_subject != user["user_id"]:
+            fail("identity_context_changed", 409, "账号已改变，请重新载入")
+    elif supplied_subject is not None:
+        fail("identity_context_changed", 409, "账号已改变，请重新载入")
+    return user
 
 
-router = APIRouter(prefix="/reader/api/ai", dependencies=[Depends(require_ai_subject)])
+router = APIRouter(prefix="/reader/api/ai")
 
 
 class GenerateRequest(StrictModel):
@@ -54,9 +67,8 @@ class GenerateRequest(StrictModel):
 
 
 async def authorize_generation(
-    request: Request, user: dict = Depends(require_ai_subject),
+    request: Request, user: dict | None = Depends(optional_ai_user),
 ) -> AsyncIterator[AIRequestContext]:
-    # Parse after authentication, so malformed anonymous requests also return 401.
     body = bytearray()
     async for chunk in request.stream():
         if len(body) + len(chunk) > MAX_BODY:
@@ -71,17 +83,19 @@ async def authorize_generation(
         )
         fail(code, 422, "AI 请求格式有误")
     context = AIRequestContext(
-        user_id=user["user_id"], feed_id=parameters.feed_id, guid=parameters.guid,
+        user_id=user["user_id"] if user else None,
+        feed_id=parameters.feed_id, guid=parameters.guid,
         kind=parameters.kind, language=parameters.language,
     )
     await request.app.state.reader_ai_policy.check(context)
     store = request.app.state.ai_usage_store
     if store is None:
         fail("ai_provider_unavailable", 503, "AI 计量服务暂不可用")
-    # Producer tasks inherit the authenticated initiator. Cache hits and flight
-    # subscribers create no ModelCall, and therefore no extra usage rows.
+    # Producer tasks inherit the initiator. Anonymous calls use the system actor;
+    # cache hits and flight subscribers create no extra usage rows.
     with usage_scope(
-        store, actor_kind="user", user_id=context.user_id, feed_id=context.feed_id,
+        store, actor_kind="user" if context.user_id else "system",
+        user_id=context.user_id, feed_id=context.feed_id,
         guid=context.guid, kind=context.kind,
     ):
         yield context
@@ -90,7 +104,7 @@ async def authorize_generation(
 @router.post("/generate")
 async def generate(
     request: Request, context: AIRequestContext = Depends(authorize_generation),
-    user: dict = Depends(require_ai_subject),
+    user: dict | None = Depends(optional_ai_user),
 ):
     prepared = await prepare_generation(request, context)
     if isinstance(prepared, CachedArtifact):
@@ -114,13 +128,18 @@ async def generate(
     registry = request.app.state.ai_flights
     key = (context.feed_id, context.guid, context.kind, context.language)
     guard = None
-    if context.user_id == TEST_USER_ID:
+    if user is not None and context.user_id == TEST_USER_ID:
         access = request.app.state.reader_test_access
         await asyncio.to_thread(access.check_generation, user)
         guard = access.call_guard(user)
 
     async def producer(flight):
-        await produce(prepared, request.app.state.ai_usage_store, flight, call_guard=guard)
+        await produce(
+            prepared, request.app.state.ai_usage_store, flight,
+            limiter=request.app.state.reader_ai_limiter,
+            client_ip=request.client.host if request.client else "",
+            call_guard=guard,
+        )
 
     return StreamingResponse(
         registry.stream(key, producer), media_type="text/event-stream",

@@ -54,12 +54,15 @@ class Database:
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self.connect()) as db, db:
-            if ai_schema.migration_pending(db) and db.execute(
+            has_existing_tables = db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' LIMIT 1"
-            ).fetchone():
+            ).fetchone()
+            if ai_schema.migration_pending(db) and has_existing_tables:
                 # Take the original snapshot before even the older schema/data
                 # upgrades run. SQLite's backup API includes committed WAL pages.
                 self._backup(db, path, ai_schema.BACKUP_SUFFIX)
+            if ai_schema.limits_migration_pending(db) and has_existing_tables:
+                self._backup(db, path, ai_schema.LIMITS_BACKUP_SUFFIX)
             columns = {row["name"] for row in db.execute("PRAGMA table_info(action_runs)")}
             migrate = bool(columns) and "run_id" not in columns
             add_artifacts = bool(columns) and "artifacts" not in columns
@@ -203,6 +206,7 @@ class Database:
         self._migrate_github_images()
         with closing(self.connect()) as db:
             ai_schema.migrate(db)
+            ai_schema.migrate_limits(db)
 
     def _migrate_github_images(self) -> None:
         with closing(self.connect()) as db, db:

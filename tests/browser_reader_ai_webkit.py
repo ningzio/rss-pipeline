@@ -39,10 +39,14 @@ def verify(base, output, credential, engine, ai_source, service_workers):
                 context.route("**/reader/assets/reader-ai.js*", lambda route: route.fulfill(
                     path=ai_source, content_type="text/javascript"))
             page = context.new_page()
-            errors, console_errors, requests, checks, http_errors, hit_tests = [], [], [], [], [], []
+            errors, console_errors, requests, request_subjects, checks, http_errors, hit_tests = (
+                [], [], [], [], [], [], [],
+            )
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
             page.on("request", lambda r: requests.append(r.post_data_json)
+                    if r.url.endswith("/reader/api/ai/generate") else None)
+            page.on("request", lambda r: request_subjects.append(r.headers.get("x-reader-subject"))
                     if r.url.endswith("/reader/api/ai/generate") else None)
             page.on("response", lambda r: http_errors.append({
                 "path": r.url.removeprefix(base), "status": r.status,
@@ -61,8 +65,7 @@ def verify(base, output, credential, engine, ai_source, service_workers):
             assert not requests
 
             def close_ai():
-                for selector in ("#reader-ai-panel-close", "#reader-ai-translation-close",
-                                 "#reader-ai-login-continue"):
+                for selector in ("#reader-ai-panel-close", "#reader-ai-translation-close"):
                     if page.locator(selector).is_visible():
                         activate(page.locator(selector))
                 if page.locator("#reader-ai-menu").is_visible():
@@ -175,25 +178,35 @@ def verify(base, output, credential, engine, ai_source, service_workers):
                   delete window.__restoreAISignals;
                 }""")
 
-            # A separate storage context has no authenticated cookie. Clicking
-            # either action must guide login and must not send an AI request.
+            # A separate storage context has no authenticated cookie. Both
+            # actions remain available and run on a distinct uncached article.
             guest = browser.new_context(**profile)
             gp = guest.new_page()
             guest_requests = []
             gp.on("pageerror", lambda e: errors.append(str(e)))
             gp.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
-            gp.on("request", lambda r: guest_requests.append(r.url)
+            gp.on("request", lambda r: guest_requests.append({
+                "url": r.url, "body": r.post_data_json,
+                "reader_subject": r.headers.get("x-reader-subject"),
+            })
                   if r.url.endswith("/reader/api/ai/generate") else None)
             gp.goto(base + "/reader")
-            activate(gp.locator(".entry", has_text="Small tools · " + name))
+            guest_name = "guest-" + name
+            activate(gp.locator(".entry", has_text="Small tools · " + guest_name))
             for kind, selector in (("summary", "#reader-ai-summary"),
                                    ("translation", "#reader-ai-translation-action")):
                 activate(gp.locator("#reader-ai"))
                 activate(gp.locator(selector))
-                expect(gp.locator("#reader-ai-login-guide")).to_be_visible()
+                state = "#reader-ai-summary-status" if kind == "summary" else "#reader-ai-translation-state"
+                expect(gp.locator(state)).to_contain_text(
+                    "已完成" if kind == "summary" else "翻译完成",
+                )
+                expect(gp.locator("#reader-ai-login-guide")).to_have_count(0)
                 gp.screenshot(path=str(output / (name + "-guest-" + kind + ".png")))
-                activate(gp.locator("#reader-ai-login-continue"))
-            assert not guest_requests
+                if kind == "summary":
+                    activate(gp.locator("#reader-ai-panel-close"))
+            assert [r["body"]["kind"] for r in guest_requests] == ["summary", "translation"]
+            assert all(r["reader_subject"] is None for r in guest_requests)
             guest.close()
 
             # Return to a published article whose directory carries an obsolete
@@ -231,18 +244,21 @@ def verify(base, output, credential, engine, ai_source, service_workers):
 
                 check(kind + "-stale-context", stale)
 
-            # PWA/Safari may lose their own session independently. Refreshing
-            # identity during an active result must replace it with login help.
+            # Losing the reader session leaves AI available as an anonymous visitor.
             page.evaluate("sessionStorage.removeItem('fixture-stale-directory')")
             page.goto(base + "/reader")
             activate(page.locator(".entry", has_text="Small tools · " + name))
             open_ai("summary")
             completed("summary")
             context.request.post(base + "/reader/api/auth/logout", headers={"Origin": base})
-            # A window focus event uses the product's ordinary identity refresh.
             page.evaluate("window.dispatchEvent(new Event('focus'))")
-            check("session-expired-feedback", lambda: expect(
-                page.locator("#reader-ai-login-guide")).to_be_visible(timeout=1500))
+            check("session-expired-anonymous", lambda: expect(
+                page.locator("#reader-account")).to_have_attribute("aria-label", "登录"))
+            before_guest_retry = len(requests)
+            open_ai("summary")
+            completed("summary")
+            assert len(requests) == before_guest_retry + 1
+            assert request_subjects[-1] is None
 
             # Record existing WebKit layout/CSP diagnostics rather than dropping
             # them. They also occur on the unchanged baseline, before AI input.
@@ -257,13 +273,13 @@ def verify(base, output, credential, engine, ai_source, service_workers):
             unexpected = [e for e in errors if e not in expected_errors]
             unexpected += [e for e in console_errors if e not in expected_console + expected_http_console]
             assert all(row["path"].startswith("/reader/api/read-state") and row["status"] in (400, 401)
-                       or row["path"] == "/reader/api/ai/generate" and row["status"] == 401
                        for row in http_errors), http_errors
             if unexpected:
                 failures.append(name + "/unexpected-javascript-error")
             rows.append({"scenario": name, "input": "touch tap" if mobile else "mouse click",
                          "viewport": page.viewport_size, "user_agent": page.evaluate("navigator.userAgent"),
-                         "checks": checks, "requests": requests, "guest_ai_requests": len(guest_requests),
+                         "checks": checks, "requests": requests,
+                         "request_subjects": request_subjects, "guest_ai_requests": guest_requests,
                          "hit_tests": hit_tests,
                          "page_errors": errors, "console_errors": console_errors,
                          "expected_http_failures": http_errors,

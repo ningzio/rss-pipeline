@@ -74,7 +74,9 @@ def test_default_off_and_invalid_configuration_fail_closed(client, credential, m
             change.setenv(key, value)
             assert client.get("/reader/test-login").status_code == 404
             assert client.post(LOGIN, data={"token": credential}, headers=ORIGIN).status_code == 404
-            assert client.post(URL, json=payload()).status_code == 401
+            response = client.post(URL, json=payload(), headers=ORIGIN)
+            assert response.status_code == 503
+            assert response.json()["code"] == "ai_model_unconfigured"
     assert client.get("/reader/test-login").status_code == 200
 
 
@@ -147,7 +149,9 @@ def test_live_sessions_are_revoked(client, credential, monkeypatch, change):
         assert client.post("/reader/api/auth/logout", headers=headers).status_code == 200
     else:
         client.app.state.user_store.disable(TEST_USER_ID, "maintainer", 1)
-    assert client.post(URL, json=payload(), headers=headers).status_code in {401, 403}
+    response = client.post(URL, json=payload(), headers=headers)
+    assert response.status_code == 409
+    assert response.json()["code"] == "identity_context_changed"
 
 
 def test_one_short_session_and_login_does_not_replace_real_account(client, credential):

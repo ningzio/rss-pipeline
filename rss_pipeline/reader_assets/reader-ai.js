@@ -1,7 +1,7 @@
 const AI_ENDPOINT = "/reader/api/ai/generate";
 
 function describeError(code, status) {
-  if (status === 401 || code === "authentication_required") return "登录状态已失效，请重新登录后重试。";
+  if (status === 401 || code === "authentication_required") return "请求未获允许，请稍后重试。";
   if (status === 404 || code === "article_not_found") return "这篇文章已不可用，请返回列表后重试。";
   if (status === 409 || code === "identity_context_changed") return "登录账号已改变，请重新打开 AI 助手后重试。";
   if (status === 403 || code === "ai_access_denied") return "当前账号暂时无法使用 AI。你仍可继续阅读原文。";
@@ -58,18 +58,14 @@ export function createSSEParser(onEvent) {
   };
 }
 
-function loginReturnPath() {
-  return location.pathname.startsWith("/reader/feeds/") ? location.pathname + location.search : "/reader";
-}
-
 export function mountReaderAI(options) {
   const {
     trigger, menu, summaryAction, translationAction, panel, panelClose, summaryStatus,
     summaryWaiting, summaryCopy, summaryError, summaryRetry, copyButton, translation,
     translationHeading, translationClose, translationState, translationError, translationRetry,
-    translationPanes, sourceContent, resultContent, focusButtons, loginGuide, loginMessage,
-    loginStart, loginContinue, originalScroller, getIdentity, getEntry, makeOriginalContent,
-    renderTranslatedHTML, getTitle, openLogin,
+    translationPanes, sourceContent, resultContent, focusButtons,
+    originalScroller, getIdentity, getEntry, makeOriginalContent,
+    renderTranslatedHTML, getTitle,
   } = options;
   let activeEntry = null;
   let activeController = null;
@@ -77,7 +73,6 @@ export function mountReaderAI(options) {
   let summaryResult = "";
   let restoreFocus = null;
   let previousScrollerTop = 0;
-  let pendingLogin = false;
   const mobile = matchMedia("(max-width:767px)");
   const sourcePane = sourceContent.closest(".reader-ai-translation-pane");
   const resultPane = resultContent.closest(".reader-ai-translation-pane");
@@ -126,28 +121,7 @@ export function mountReaderAI(options) {
     }
     if (focus) restoreReaderFocus();
   }
-  function closeLoginGuide(focus = true) {
-    if (loginGuide.open) loginGuide.close();
-    if (focus) restoreReaderFocus();
-  }
-  function showLogin(kind) {
-    abortRequest();
-    closePanel(false);
-    closeTranslation(false);
-    restoreFocus = trigger;
-    loginMessage.textContent = kind === "summary"
-      ? "你刚刚点击了“快速总结”。"
-      : "你刚刚点击了“全文翻译”。";
-    setMenu(false);
-    if (!loginGuide.open) loginGuide.showModal();
-    loginStart.focus({ preventScroll: true });
-  }
   function begin(kind) {
-    const identity = getIdentity();
-    if (identity.status !== "authenticated" || !identity.subject) {
-      showLogin(kind);
-      return;
-    }
     restoreFocus = trigger;
     setMenu(false);
     abortRequest();
@@ -281,7 +255,6 @@ export function mountReaderAI(options) {
         finish(kind);
       } else if (event.event === "error") {
         sawError = true;
-        if (event.data?.code === "authentication_required") { showLogin(kind); return; }
         fail(kind, new Error(describeError(event.data?.code)));
       }
     });
@@ -293,17 +266,14 @@ export function mountReaderAI(options) {
         headers: {
           "Content-Type": "application/json",
           Accept: "text/event-stream",
-          "X-Reader-Subject": identity.subject,
+          ...(identity.status === "authenticated" && identity.subject
+            ? { "X-Reader-Subject": identity.subject } : {}),
         },
         body: JSON.stringify({ feed_id: entry.workflowId, guid: entry.guid, kind, language }),
         signal: controller.signal,
       });
       if (requestId !== requestSequence) return;
       if (controller.signal.aborted) throw new Error("生成超时，请重试。");
-      if (response.status === 401) {
-        showLogin(kind);
-        return;
-      }
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
         throw Object.assign(new Error(describeError(body.code, response.status)), { status: response.status });
@@ -344,8 +314,6 @@ export function mountReaderAI(options) {
     closePanel(false);
     closeTranslation(false);
     restoreFocus = null;
-    pendingLogin = false;
-    if (loginGuide.open) loginGuide.close();
   }
   function sync(entry) {
     const changed = activeEntry?.key !== entry?.key;
@@ -354,7 +322,6 @@ export function mountReaderAI(options) {
     trigger.hidden = !entry || !entry.guid || !["article", "notification"].includes(entry.view) || !originalScroller.isConnected;
   }
   function closeTopLayer() {
-    if (loginGuide.open) { closeLoginGuide(); return true; }
     if (!translation.hidden) { closeTranslation(); return true; }
     if (!panel.hidden) { abortRequest(); closePanel(); return true; }
     if (!menu.hidden) { setMenu(false); trigger.focus({ preventScroll: true }); return true; }
@@ -430,27 +397,6 @@ export function mountReaderAI(options) {
   translationRetry.addEventListener("click", () => retry("translation"));
   for (const button of focusButtons) button.addEventListener("click", () => setTranslationFocus(button.dataset.translationFocus));
   translationClose.addEventListener("click", () => closeTranslation());
-  loginStart.addEventListener("click", () => {
-    pendingLogin = true;
-    if (loginGuide.open) loginGuide.close();
-  });
-  loginContinue.addEventListener("click", () => closeLoginGuide());
-  loginGuide.addEventListener("close", () => {
-    if (pendingLogin) {
-      pendingLogin = false;
-      requestAnimationFrame(() => {
-        trigger.focus({ preventScroll: true });
-        openLogin({ returnTo: loginReturnPath() });
-      });
-    } else if (restoreFocus) restoreReaderFocus();
-  });
-  loginGuide.addEventListener("click", event => {
-    if (event.target !== loginGuide) return;
-    const bounds = loginGuide.getBoundingClientRect();
-    if (event.clientX < bounds.left || event.clientX >= bounds.right
-        || event.clientY < bounds.top || event.clientY >= bounds.bottom) closeLoginGuide();
-  });
-  loginGuide.addEventListener("cancel", () => { restoreFocus = trigger; });
   copyButton.addEventListener("click", async () => {
     if (!summaryResult) return;
     try {
@@ -462,14 +408,12 @@ export function mountReaderAI(options) {
   window.addEventListener("pagehide", suspend);
   mobile.addEventListener("change", () => { syncTranslationOrder(); syncPanelMode(); });
   window.addEventListener("reader:identitychange", () => {
-    const kind = !panel.hidden ? "summary" : !translation.hidden ? "translation" : null;
     suspend();
-    if (kind && getIdentity().status !== "authenticated") showLogin(kind);
   });
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape" || event.defaultPrevented
-        || document.querySelector('dialog[open]:not(#reader-layer):not(#reader-ai-panel):not(#reader-ai-login-guide)')) return;
-    const open = loginGuide.open || !translation.hidden || !panel.hidden || !menu.hidden;
+        || document.querySelector('dialog[open]:not(#reader-layer):not(#reader-ai-panel)')) return;
+    const open = !translation.hidden || !panel.hidden || !menu.hidden;
     if (!open) return;
     event.preventDefault();
     event.stopImmediatePropagation();

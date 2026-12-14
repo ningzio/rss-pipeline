@@ -7,7 +7,7 @@ from .models import ReaderAIKind
 
 @dataclass(frozen=True)
 class AIRequestContext:
-    user_id: str
+    user_id: str | None
     feed_id: str
     guid: str
     kind: ReaderAIKind
@@ -16,8 +16,8 @@ class AIRequestContext:
 
 class ReaderAIPolicy:
     async def check(self, context: AIRequestContext) -> None:
-        """Allow by default; future quota/access checks raise stable API errors here.
+        """Extension point for request policy; cache-miss quotas are enforced separately.
 
-        The user is authenticated independently of this hook. Article visibility
-        must still be checked by the generation service before accessing content.
+        Article visibility is checked by the generation service before any
+        cached artifact or original article body is accessed.
         """
