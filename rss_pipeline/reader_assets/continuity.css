@@ -335,6 +335,7 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
 .continuity .social-media.count-1 > .social-image .social-image-error { position:absolute; inset:0; display:grid; place-items:center; }
 .continuity .social-media.count-2 .social-image { aspect-ratio:3/2; }
 .continuity .social-cover { max-width:620px; }
+.continuity .social-cover img { border-radius:6px; }
 
 .continuity .picture-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:24px; padding:28px var(--list-gutter) 0; }
 .continuity .picture-entry { display:block; min-width:0; border:0; margin:0; padding:0; background:none; cursor:default; }
