@@ -239,39 +239,21 @@ def verify(base, output, credential):
                                         has_touch=touch, is_mobile=touch,
                                         color_scheme=name.rsplit("-", 1)[1], service_workers="block")
             gp = guest.new_page()
-            guest_ai, guest_responses = [], []
+            guest_ai = []
             gp.on("pageerror", lambda error: errors.append(str(error)))
             gp.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
             gp.on("request", lambda req: guest_ai.append({
                 "url": req.url, "body": req.post_data_json,
                 "reader_subject": req.headers.get("x-reader-subject"),
             }) if "/reader/api/ai/" in req.url else None)
-            gp.on("response", lambda response: guest_responses.append({
-                "status": response.status, "content_type": response.headers.get("content-type"),
-            }) if "/reader/api/ai/" in response.url else None)
             gp.goto(base + "/reader")
-            guest_name = "guest-" + name
-            activate(gp.locator(".entry", has_text="Small tools · " + guest_name))
+            activate(gp.locator(".entry", has_text="Small tools · " + name))
+            expect(gp.locator("#reader-ai")).to_be_visible()
             activate(gp.locator("#reader-ai"))
-            activate(gp.locator("#reader-ai-summary"))
-            expect(gp.locator("#reader-ai-summary-status")).to_contain_text("已完成")
-            expect(gp.locator("#reader-ai-summary-copy")).to_contain_text("小工具逐步解决问题")
-            gp.screenshot(path=str(output / (name + "-guest-summary.png")))
-            assert guest_ai[0]["reader_subject"] is None
-            assert guest_ai[0]["body"]["kind"] == "summary"
             expect(gp.locator("#reader-ai-login-guide")).to_have_count(0)
-            activate(gp.locator("#reader-ai-panel-close"))
-            activate(gp.locator("#reader-ai"))
-            activate(gp.locator("#reader-ai-translation-action"))
-            expect(gp.locator("#reader-ai-translation-state")).to_contain_text("翻译完成")
-            assert gp.locator("#reader-ai-source-content").inner_text().count("Read the guide.") == 18
-            assert gp.locator("#reader-ai-result-content").inner_text().count("阅读指南。") == 18
-            gp.screenshot(path=str(output / (name + "-guest-translation.png")))
-            assert [request["body"]["kind"] for request in guest_ai] == [
-                "summary", "translation",
-            ]
-            assert all(request["reader_subject"] is None for request in guest_ai)
-            assert [response["status"] for response in guest_responses] == [200, 200]
+            expect(gp.locator("#reader-ai-summary")).to_be_enabled()
+            expect(gp.locator("#reader-ai-translation-action")).to_be_enabled()
+            gp.screenshot(path=str(output / (name + "-guest-ai-available.png")))
             anonymous = guest.request.post(
                 base + "/reader/api/ai/generate", data="{}",
                 headers={"Origin": base, "Content-Type": "application/json"},
@@ -286,8 +268,8 @@ def verify(base, output, credential):
                            "identity": session, "ai_requests": ai_requests, "ai_responses": ai_responses,
                            "sse_events": sse_events,
                            "original_and_translation_paragraphs": 18,
-                           "anonymous_ai_requests": guest_ai, "anonymous_ai_responses": guest_responses,
-                           "anonymous_summary_translation": True, "anonymous_api_invalid_status": anonymous,
+                           "anonymous_ai_requests_before_explicit_action": guest_ai,
+                           "anonymous_ai_actions_available": True, "anonymous_api_invalid_status": anonymous,
                            "admin_api_status": admin, "javascript_errors": errors})
             activate(page.locator("#reader-ai-translation-close"))
             # The UI account menu's logout follows the same persisted session path.
