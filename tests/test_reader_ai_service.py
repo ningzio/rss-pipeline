@@ -179,11 +179,16 @@ def test_unknown_null_source_keeps_existing_reader_visibility(client, monkeypatc
     assert events(client.post(URL, json=payload(), headers=headers))[2]["artifact_id"] == "cached"
 
 
-def test_cache_cannot_bypass_login_subject_or_origin_validation(client, monkeypatch):
+def test_public_cache_keeps_subject_and_origin_validation_for_authenticated_readers(
+    client, monkeypatch,
+):
     artifact(client)
     forbid_models(monkeypatch)
-    assert_error(client.post(URL, json=payload()), 401, "authentication_required")
-    assert_error(client.post(URL, content="invalid", headers=ADMIN), 401, "authentication_required")
+    anonymous = {"Origin": "https://testserver"}
+    assert events(client.post(URL, json=payload(), headers=anonymous))[2]["artifact_id"] == "cached"
+    assert_error(client.post(URL, content="invalid", headers=anonymous), 422, "invalid_request")
+    assert events(client.post(URL, json=payload(), headers={**anonymous, **ADMIN}))[2][
+        "artifact_id"] == "cached"
     headers = login(client)
     assert_error(client.post(URL, json=payload(), headers={**headers, "X-Reader-Subject": "other"}),
                  409, "identity_context_changed")

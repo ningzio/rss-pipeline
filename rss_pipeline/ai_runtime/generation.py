@@ -8,6 +8,7 @@ from contextlib import closing
 
 from ..test_access import TestAccessError
 from .artifacts import find_preferred, save_realtime_artifact
+from .limits import GenerationLimiter, GenerationLimitExceeded
 from .usage import UsageStore, error_code, insert_usage, usage_scope
 
 GENERATION_TIMEOUT_SECONDS = 175
@@ -74,7 +75,8 @@ def done_data(artifact, estimated):
             "usage": {"estimated": estimated}}
 
 
-async def produce(prepared, store, flight, *, call_guard=None):
+async def produce(prepared, store, flight, *, limiter: GenerationLimiter | None,
+                  client_ip: str, call_guard=None):
     # Imports stay local: AIClients imports the streaming/metering primitives,
     # while the existing action helpers themselves depend on AIClients.
     from ..actions import ActionContext
@@ -85,19 +87,42 @@ async def produce(prepared, store, flight, *, call_guard=None):
     pending = GenerationUsage(store)
     committed = False
     failure = None
+    reserved = False
     try:
         cached = await asyncio.to_thread(_cached, store.database, context)
-        flight.emit("meta", {"request_id": flight.request_id, "kind": context.kind,
-                             "cache": ("preprocess" if cached.origin == "preprocess" else "runtime")
-                             if cached else "miss"})
         if cached is not None:
+            flight.emit("meta", {
+                "request_id": flight.request_id, "kind": context.kind,
+                "cache": "preprocess" if cached.origin == "preprocess" else "runtime",
+            })
             await flight.delta(cached.body)
             flight.emit("done", done_data(cached, False))
             return
+        if limiter is None:
+            raise RuntimeError("reader AI limiter unavailable")
+        reserve_task = asyncio.create_task(asyncio.to_thread(
+            limiter.reserve, flight.request_id, client_ip,
+        ))
+        try:
+            await asyncio.shield(reserve_task)
+            reserved = True
+        except asyncio.CancelledError:
+            # A cancelled await does not stop its worker thread. Wait for the
+            # transaction, then release any slot it successfully acquired.
+            try:
+                await asyncio.shield(reserve_task)
+            except GenerationLimitExceeded:
+                pass
+            else:
+                await asyncio.to_thread(limiter.finish, flight.request_id)
+            raise
+        flight.emit("meta", {"request_id": flight.request_id, "kind": context.kind,
+                             "cache": "miss"})
 
         deadline = asyncio.get_running_loop().time() + GENERATION_TIMEOUT_SECONDS
         with usage_scope(
-            pending, actor_kind="user", user_id=context.user_id, feed_id=context.feed_id,
+            pending, actor_kind="user" if context.user_id else "system",
+            user_id=context.user_id, feed_id=context.feed_id,
             guid=context.guid, kind=context.kind, request_id=flight.request_id, deadline=deadline,
             call_guard=call_guard,
         ):
@@ -136,6 +161,8 @@ async def produce(prepared, store, flight, *, call_guard=None):
         raise
     except TestAccessError as exc:
         failure = {"code": exc.code, "retryable": False}
+    except GenerationLimitExceeded:
+        failure = {"code": "quota_exceeded", "retryable": True}
     except TranslationValidationError as exc:
         # Provider completion is billable even if its HTML cannot be published.
         # Record only our fixed reason, never article/model text or attributes.
@@ -148,7 +175,11 @@ async def produce(prepared, store, flight, *, call_guard=None):
         code = "ai_timeout" if error_code(exc) == "provider_timeout" else "ai_provider_unavailable"
         failure = {"code": code, "retryable": True}
     finally:
-        if not committed and pending.records:
-            await pending.commit()
+        try:
+            if not committed and pending.records:
+                await pending.commit()
+        finally:
+            if reserved:
+                await asyncio.to_thread(limiter.finish, flight.request_id)
     if failure is not None:
         flight.emit("error", failure)

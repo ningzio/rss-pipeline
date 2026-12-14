@@ -7,6 +7,7 @@ lookup merely because today's action happens to default to Chinese.
 
 import hashlib
 import json
+import secrets
 import sqlite3
 import time
 
@@ -14,6 +15,8 @@ from .artifacts import normalize_language
 
 MIGRATION = "reader-ai-v1"
 BACKUP_SUFFIX = ".pre-ai-schema.bak"
+LIMITS_MIGRATION = "reader-ai-generation-limits-v1"
+LIMITS_BACKUP_SUFFIX = ".pre-reader-ai-limits.bak"
 
 # Keep each DDL statement in the caller's explicit transaction. executescript()
 # implicitly commits pending work and would leave a half-migrated database.
@@ -120,6 +123,16 @@ def migration_pending(db: sqlite3.Connection) -> bool:
     ).fetchone():
         return True
     return db.execute("SELECT 1 FROM schema_migrations WHERE name=?", (MIGRATION,)).fetchone() is None
+
+
+def limits_migration_pending(db: sqlite3.Connection) -> bool:
+    if not db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'"
+    ).fetchone():
+        return True
+    return db.execute(
+        "SELECT 1 FROM schema_migrations WHERE name=?", (LIMITS_MIGRATION,),
+    ).fetchone() is None
 
 
 def _digest(value: object) -> str:
@@ -229,3 +242,39 @@ def migrate(db: sqlite3.Connection) -> None:
         details = _backfill(db, applied_at)
         db.execute("INSERT INTO schema_migrations(name,applied_at,details) VALUES(?,?,?)",
                    (MIGRATION, applied_at, json.dumps(details, sort_keys=True)))
+
+
+def migrate_limits(db: sqlite3.Connection) -> None:
+    """Create durable anonymous-generation quotas, backed up by Database first."""
+    if not limits_migration_pending(db):
+        return
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if not limits_migration_pending(db):
+            return
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS reader_ai_limit_state ("
+            "name TEXT PRIMARY KEY, value TEXT NOT NULL)"
+        )
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS reader_ai_generations ("
+            "generation_id TEXT PRIMARY KEY, ip_hash TEXT NOT NULL, day TEXT NOT NULL, "
+            "status TEXT NOT NULL CHECK(status IN ('active','finished')), "
+            "started_at INTEGER NOT NULL, finished_at INTEGER)"
+        )
+        db.execute(
+            "CREATE INDEX IF NOT EXISTS reader_ai_generations_daily "
+            "ON reader_ai_generations(day,ip_hash)"
+        )
+        db.execute(
+            "CREATE INDEX IF NOT EXISTS reader_ai_generations_active "
+            "ON reader_ai_generations(status,started_at,ip_hash)"
+        )
+        db.execute(
+            "INSERT INTO reader_ai_limit_state(name,value) VALUES('ip_hash_key',?) "
+            "ON CONFLICT(name) DO NOTHING", (secrets.token_hex(32),),
+        )
+        db.execute(
+            "INSERT INTO schema_migrations(name,applied_at,details) VALUES(?,?,?)",
+            (LIMITS_MIGRATION, int(time.time()), "{}"),
+        )

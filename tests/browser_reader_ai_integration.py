@@ -10,6 +10,7 @@ import json
 import os
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from contextlib import asynccontextmanager, closing
@@ -74,7 +75,9 @@ def serve(state, port):
                 title='Fixture ' + name, source='Fixture', link='https://fixture.invalid/' + name,
                 published=None, summary='', content='<section>' + '<p>Read the guide.</p>' * 500
                 + '<pre><code>x &lt; y</code></pre></section>',
-            ) for name in ('desktop-light', 'desktop-dark', 'mobile-light', 'mobile-dark')], {}, [])
+            ) for name in ('desktop-light', 'desktop-dark', 'mobile-light', 'mobile-dark',
+                           'guest-desktop-light', 'guest-desktop-dark',
+                           'guest-mobile-light', 'guest-mobile-dark')], {}, [])
             yield
 
     app.router.lifespan_context = lifespan
@@ -94,7 +97,7 @@ def serve(state, port):
             return {'calls': len(calls), 'stream_calls': sum(c['stream'] for c in calls),
                     'artifacts': db.execute('SELECT COUNT(*) FROM entry_ai_artifacts').fetchone()[0],
                     'usage': [dict(r) for r in db.execute(
-                        'SELECT user_id,kind,status,usage_quality FROM ai_usage')],
+                        'SELECT actor_kind,user_id,kind,status,usage_quality FROM ai_usage')],
                     'active_flights': len(app.state.ai_flights.flights)}
 
     uvicorn.run(app, host='127.0.0.1', port=port, log_level='warning', proxy_headers=True)
@@ -133,9 +136,9 @@ def check_browser(base, output):
                 pages.append(page)
                 identities.append(identity)
             before = contexts[0].request.get(base + '/fixture/status').json()
-            assert before['stream_calls'] == len(results)  # Page load never generates AI.
+            assert before['stream_calls'] == 2 * len(results)  # Two prior sessions used one summary each.
             assert before['calls'] == len(before['usage'])
-            assert before['artifacts'] == 2 * len(results)
+            assert before['artifacts'] == 4 * len(results)
             assert not requests, requests
             a, b = pages
             a.locator('#reader-ai').click()
@@ -197,31 +200,66 @@ def check_browser(base, output):
                        and response['cache_control'] == 'no-store' for response in responses)
             for page in pages:
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-            # Anonymous users follow the actual login guide without issuing AI HTTP.
+            # Anonymous users generate a separate uncached article through the real UI and SSE.
             guest = browser.new_context(viewport={'width': width, 'height': height},
                                         color_scheme=theme, service_workers='block')
             page = guest.new_page()
-            ai_requests = []
-            page.on('request', lambda request: ai_requests.append(request.url)
+            ai_requests, ai_responses = [], []
+            page.on('request', lambda request: ai_requests.append({
+                'url': request.url, 'body': request.post_data_json,
+                'reader_subject': request.headers.get('x-reader-subject'),
+            })
                     if '/reader/api/ai/' in request.url else None)
+            page.on('response', lambda response: ai_responses.append({
+                'status': response.status, 'content_type': response.headers.get('content-type'),
+                'cache_control': response.headers.get('cache-control'),
+            }) if '/reader/api/ai/' in response.url else None)
             page.on('pageerror', lambda error: errors.append(str(error)))
             page.on('console', lambda msg: errors.append(msg.text) if msg.type == 'error' else None)
             page.goto(base + '/reader')
             expect(page.locator('#reader-account')).to_have_attribute('aria-label', '登录')
-            page.locator('.entry', has_text='Fixture ' + name).click()
+            guest_name = 'guest-' + name
+            page.locator('.entry', has_text='Fixture ' + guest_name).click()
             expect(page.locator('#reader-ai')).to_be_visible()
             page.locator('#reader-ai').click()
             page.locator('#reader-ai-summary').click()
-            expect(page.locator('#reader-ai-login-guide')).to_be_visible()
-            page.screenshot(path=str(output / (name + '-guest-guide.png')))
-            page.locator('#reader-ai-login-continue').click()
-            expect(page.locator('#reader-ai-login-guide')).to_be_hidden()
-            expect(page.locator('#reader-layer')).to_be_visible()
-            assert not ai_requests and not errors, (ai_requests, errors)
-            assert guest.request.get(base + '/fixture/status').json() == after
+            expect(page.locator('#reader-ai-summary-status')).to_contain_text('已完成')
+            expect(page.locator('#reader-ai-summary-copy')).to_contain_text('实时中文')
+            page.screenshot(path=str(output / (name + '-guest-summary.png')))
+            assert ai_requests[0]['reader_subject'] is None
+            assert ai_requests[0]['body']['kind'] == 'summary'
+            assert ai_requests[0]['body']['guid'] == 'urn:rss-pipeline:' + hashlib.sha256(
+                guest_name.encode()).hexdigest()
+            guest_state = guest.request.get(base + '/fixture/status').json()
+            assert guest_state['calls'] == after['calls'] + 1
+            assert guest_state['usage'][-1]['actor_kind'] == 'system'
+            assert guest_state['usage'][-1]['user_id'] is None
+            page.locator('#reader-ai-panel-close').click()
+            page.locator('#reader-ai').click()
+            page.locator('#reader-ai-translation-action').click()
+            expect(page.locator('#reader-ai-result-content')).to_contain_text('读指南')
+            expect(page.locator('#reader-ai-translation-state')).to_contain_text('翻译完成')
+            assert page.locator('#reader-ai-source-content').inner_text().count('Read the guide.') == 500
+            assert page.locator('#reader-ai-result-content').inner_text().count('读指南。') == 500
+            page.screenshot(path=str(output / (name + '-guest-translation.png')))
+            assert ai_requests[1]['body']['kind'] == 'translation'
+            assert ai_requests[1]['reader_subject'] is None
+            assert [row['status'] for row in ai_responses] == [200, 200]
+            assert all(row['content_type'].startswith('text/event-stream')
+                       and row['cache_control'] == 'no-store' for row in ai_responses)
+            final_guest_state = guest.request.get(base + '/fixture/status').json()
+            assert final_guest_state['calls'] > guest_state['calls']
+            new_usage = final_guest_state['usage'][len(guest_state['usage']):]
+            assert len(new_usage) == final_guest_state['calls'] - guest_state['calls']
+            assert all(row['actor_kind'] == 'system' and row['user_id'] is None
+                       for row in new_usage)
+            assert final_guest_state['usage'][-1]['actor_kind'] == 'system'
+            assert final_guest_state['usage'][-1]['user_id'] is None
+            assert not errors, errors
             guest.close()
             results.append({'viewport': [width, height], 'theme': theme,
-                            'anonymous_login_guide': True, 'anonymous_ai_requests': ai_requests,
+                            'anonymous_ai_requests': ai_requests, 'anonymous_ai_responses': ai_responses,
+                            'anonymous_summary_and_translation': True,
                             'real_user_clicks': True,
                             'real_http_sse': True, 'shared_stream_calls': 1,
                             'late_subscriber_prefix': True, 'runtime_cache_no_call': True,
@@ -259,7 +297,7 @@ def main():
     base = f'http://127.0.0.1:{port}'
     with tempfile.TemporaryDirectory(prefix='reader-ai-integration-') as state:
         with (output / 'browser-fixture.log').open('w') as log:
-            process = subprocess.Popen([str(ROOT / '.venv/bin/python'), __file__, '--serve',
+            process = subprocess.Popen([sys.executable, __file__, '--serve',
                                         '--state', state, '--port', str(port)],
                                        cwd=ROOT, env={**os.environ, 'PYTHONPATH': str(ROOT)},
                                        stdout=log, stderr=log)

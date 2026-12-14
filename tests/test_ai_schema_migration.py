@@ -90,7 +90,7 @@ def test_empty_database_creates_complete_schema_without_backup(tmp_path, preexis
         assert AI_INDEXES <= indexes
         assert "reader_defaults" not in tables(db)
         assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-        assert db.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 1
+        assert db.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 2
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
         version = db.execute("PRAGMA data_version").fetchone()[0]
         Database(path)

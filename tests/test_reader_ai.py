@@ -153,28 +153,34 @@ def test_unconfigured_model_does_not_fall_back_to_registry_or_other_kind(client,
                  503, "ai_model_unconfigured")
 
 
-def test_ai_login_is_required_before_body_model_or_policy_checks(client):
-    assert_error(client.post(URL, json=payload()), 401, "authentication_required")
-    assert_error(client.post(URL, content="not json"), 401, "authentication_required")
-    # An emergency administrator credential is never a reader identity.
-    assert_error(client.post(URL, json=payload(), headers=ADMIN), 401, "authentication_required")
+def test_ai_is_public_but_requires_same_origin_and_valid_request_shape(client):
+    origin = {"Origin": "https://testserver"}
+    assert_error(client.post(URL, json=payload(), headers=origin), 503, "ai_model_unconfigured")
+    assert_error(client.post(URL, content="not json", headers=origin), 422, "invalid_request")
+    # Emergency administrator credentials do not become the anonymous actor.
+    assert_error(client.post(URL, json=payload(), headers={**origin, **ADMIN}),
+                 503, "ai_model_unconfigured")
+    assert client.post(URL, json=payload(), headers={"Origin": "https://other"}).status_code == 403
 
 
-def test_ai_bearer_never_substitutes_for_login_even_without_admin_token(client, monkeypatch):
+def test_ai_ignores_bearer_credentials_even_without_admin_token(client, monkeypatch):
     monkeypatch.delenv("RSS_PIPELINE_ADMIN_TOKEN")
-    assert_error(client.post(URL, json=payload(), headers=ADMIN), 401, "authentication_required")
+    assert_error(client.post(URL, json=payload(), headers={
+        "Origin": "https://testserver", **ADMIN,
+    }), 503, "ai_model_unconfigured")
 
 
 def test_expired_reader_session_is_rejected_before_model_resolution(client):
     headers = login(client)
     client.app.state.user_store.revoke(headers["X-Reader-Subject"])
-    assert_error(client.post(URL, json=payload(), headers=headers), 401, "authentication_required")
+    assert_error(client.post(URL, json=payload(), headers=headers),
+                 409, "identity_context_changed")
 
 
 def test_ai_request_preserves_reader_subject_and_same_origin_guards(client):
     headers = login(client)
     assert_error(client.post(URL, json=payload(), headers={"Origin": "https://testserver"}),
-                 409, "identity_context_changed")
+                 503, "ai_model_unconfigured")
     assert_error(client.post(URL, json=payload(), headers={**headers, "X-Reader-Subject": "other"}),
                  409, "identity_context_changed")
     response = client.post(URL, json=payload(), headers={**headers, "Origin": "https://other"})
@@ -320,15 +326,14 @@ def test_policy_hook_is_reached_only_for_authenticated_valid_requests(client):
     context = AIRequestContext("user", "feed", "guid", "summary", "zh")
     assert asyncio.run(ReaderAIPolicy().check(context)) is None
     client.app.state.reader_ai_policy = QuotaPolicy()
-    assert_error(client.post(URL, json=payload()), 401, "authentication_required")
+    origin = {"Origin": "https://testserver"}
+    assert client.post(URL, json=payload()).status_code == 403
     assert checks == []
-    headers = login(client)
-    assert_error(client.post(URL, json=payload(model="override"), headers=headers),
+    assert_error(client.post(URL, json=payload(model="override"), headers=origin),
                  422, "invalid_request")
     assert checks == []
-    assert_error(client.post(URL, json=payload(), headers=headers), 429, "quota_exceeded")
-    assert checks == [AIRequestContext(headers["X-Reader-Subject"], "fixture-feed",
-                                      "fixture-guid", "summary", "zh")]
+    assert_error(client.post(URL, json=payload(), headers=origin), 429, "quota_exceeded")
+    assert checks == [AIRequestContext(None, "fixture-feed", "fixture-guid", "summary", "zh")]
 
 
 @pytest.mark.parametrize("changes", [

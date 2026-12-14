@@ -78,7 +78,7 @@ def serve(state, port, *, ssl_certfile=None, ssl_keyfile=None):
                 title="Small tools · " + name, source="Staging fixture",
                 link="https://fixture.invalid/" + name, published=None, summary="",
                 content='<p class="">Read the guide. Small tools solve everyday problems.</p>' * 18,
-            ) for name in NAMES], {}, [])
+            ) for name in (*NAMES, *("guest-" + name for name in NAMES))], {}, [])
             yield
 
     app.router.lifespan_context = lifespan
@@ -242,23 +242,23 @@ def verify(base, output, credential):
             guest_ai = []
             gp.on("pageerror", lambda error: errors.append(str(error)))
             gp.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
-            gp.on("request", lambda req: guest_ai.append(req.url) if "/reader/api/ai/" in req.url else None)
+            gp.on("request", lambda req: guest_ai.append({
+                "url": req.url, "body": req.post_data_json,
+                "reader_subject": req.headers.get("x-reader-subject"),
+            }) if "/reader/api/ai/" in req.url else None)
             gp.goto(base + "/reader")
             activate(gp.locator(".entry", has_text="Small tools · " + name))
+            expect(gp.locator("#reader-ai")).to_be_visible()
             activate(gp.locator("#reader-ai"))
-            activate(gp.locator("#reader-ai-summary"))
-            expect(gp.locator("#reader-ai-login-guide")).to_be_visible()
-            expect(gp.locator("#reader-ai-login-message")).to_contain_text("快速总结")
-            gp.screenshot(path=str(output / (name + "-guest-wall.png")))
-            activate(gp.locator("#reader-ai-login-continue"))
-            activate(gp.locator("#reader-ai"))
-            activate(gp.locator("#reader-ai-translation-action"))
-            expect(gp.locator("#reader-ai-login-guide")).to_be_visible()
-            expect(gp.locator("#reader-ai-login-message")).to_contain_text("全文翻译")
-            gp.screenshot(path=str(output / (name + "-guest-translation-wall.png")))
-            assert not guest_ai
-            anonymous = guest.request.post(base + "/reader/api/ai/generate", data={}).status
-            assert anonymous == 401
+            expect(gp.locator("#reader-ai-login-guide")).to_have_count(0)
+            expect(gp.locator("#reader-ai-summary")).to_be_enabled()
+            expect(gp.locator("#reader-ai-translation-action")).to_be_enabled()
+            gp.screenshot(path=str(output / (name + "-guest-ai-available.png")))
+            anonymous = guest.request.post(
+                base + "/reader/api/ai/generate", data="{}",
+                headers={"Origin": base, "Content-Type": "application/json"},
+            ).status
+            assert anonymous == 422
             assert not errors, errors
             matrix.append({"scenario": name, "viewport": [width, height],
                            "input_method": "touch tap" if touch else "mouse click",
@@ -268,8 +268,8 @@ def verify(base, output, credential):
                            "identity": session, "ai_requests": ai_requests, "ai_responses": ai_responses,
                            "sse_events": sse_events,
                            "original_and_translation_paragraphs": 18,
-                           "anonymous_ai_requests_before_click": 0,
-                           "anonymous_login_wall": True, "anonymous_api_status": anonymous,
+                           "anonymous_ai_requests_before_explicit_action": guest_ai,
+                           "anonymous_ai_actions_available": True, "anonymous_api_invalid_status": anonymous,
                            "admin_api_status": admin, "javascript_errors": errors})
             activate(page.locator("#reader-ai-translation-close"))
             # The UI account menu's logout follows the same persisted session path.

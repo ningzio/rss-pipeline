@@ -23,11 +23,13 @@ from rss_pipeline.users import Identity
 class Connection:
     """ASGI HTTP client which can observe frames before EOF and really disconnect."""
 
-    def __init__(self, client, headers, parameters=None):
+    def __init__(self, client, headers, parameters=None, *, include_cookie=True,
+                 remote_addr="127.0.0.1"):
         self.client = client
         self.parameters = parameters or payload()
         self.headers = headers
-        self.cookie = client.cookies.get(auth.COOKIE_NAME)
+        self.cookie = client.cookies.get(auth.COOKIE_NAME) if include_cookie else None
+        self.remote_addr = remote_addr
         self.messages = []
         self.changed = asyncio.Event()
         self.incoming = asyncio.Queue()
@@ -57,11 +59,13 @@ class Connection:
             "type": "http", "asgi": {"version": "3.0", "spec_version": "2.0"},
             "http_version": "1.1", "method": "POST", "scheme": "https",
             "path": URL, "raw_path": URL.encode(), "query_string": b"", "root_path": "",
-            "server": ("testserver", 443), "client": ("127.0.0.1", 1234),
-            "headers": [(b"host", b"testserver"), (b"origin", b"https://testserver"),
-                        (b"cookie", f"{auth.COOKIE_NAME}={self.cookie}".encode()),
-                        (b"x-reader-subject", self.headers["X-Reader-Subject"].encode())],
+            "server": ("testserver", 443), "client": (self.remote_addr, 1234),
+            "headers": [(b"host", b"testserver"), (b"origin", b"https://testserver")],
         }
+        if self.cookie:
+            scope["headers"].append((b"cookie", f"{auth.COOKIE_NAME}={self.cookie}".encode()))
+        if subject := self.headers.get("X-Reader-Subject"):
+            scope["headers"].append((b"x-reader-subject", subject.encode()))
         self.task = asyncio.create_task(self.client.app(scope, self.receive, self.send))
         return self
 
@@ -105,6 +109,36 @@ def configure(client):
     assert save_defaults(client, {"summary": reference(),
                                   "translation": reference("translation-v1")}).json()["applied"]
     return headers
+
+
+def configure_anonymous(client):
+    assert save_defaults(client, {"summary": reference(),
+                                  "translation": reference("translation-v1")}).json()["applied"]
+    return {"Origin": "https://testserver"}
+
+
+def test_anonymous_cache_miss_is_counted_once_then_shared_from_cache(client, sdk):
+    headers = configure_anonymous(client)
+    sdk.acompletion.side_effect = lambda **kwargs: chat_stream()
+    result = client.portal.call(lambda: Connection(
+        client, headers, include_cookie=False,
+    ).start().finish())
+    assert [name for name, _ in result] == ["meta", "delta", "delta", "done"]
+    record, = rows(database(client))
+    assert (record["actor_kind"], record["user_id"], record["status"]) == (
+        "system", None, "completed",
+    )
+    with closing(database(client).connect()) as db:
+        generation, = db.execute("SELECT status,ip_hash FROM reader_ai_generations").fetchall()
+        assert generation["status"] == "finished" and "127.0.0.1" not in generation["ip_hash"]
+        saved = db.execute("SELECT body FROM entry_ai_artifacts").fetchone()["body"]
+        assert saved == "".join(data["text"] for event, data in result if event == "delta")
+
+    cached = client.post(URL, json=payload(), headers=headers)
+    assert cached.status_code == 200 and '"cache": "runtime"' in cached.text
+    assert sdk.acompletion.await_count == 1 and len(rows(database(client))) == 1
+    with closing(database(client).connect()) as db:
+        assert db.execute("SELECT COUNT(*) FROM reader_ai_generations").fetchone()[0] == 1
 
 
 @pytest.mark.parametrize("protocol", ["openai-chat", "openai-responses"])
@@ -239,8 +273,12 @@ def test_concurrent_kind_and_language_keys_are_isolated(client, sdk):
             return {"choices": [{"message": {"content": "<p>译文</p>"}, "finish_reason": "stop"}]}
 
         sdk.acompletion.side_effect = complete
-        connections = [Connection(client, headers, payload(kind, language=language)).start()
-                       for kind in ("summary", "translation") for language in ("zh", "en")]
+        combinations = [(kind, language) for kind in ("summary", "translation")
+                        for language in ("zh", "en")]
+        connections = [Connection(
+            client, headers, payload(kind, language=language),
+            remote_addr=f"127.0.0.{index + 1}",
+        ).start() for index, (kind, language) in enumerate(combinations)]
         try:
             await asyncio.wait_for(all_started.wait(), 5)
         finally:
@@ -642,8 +680,9 @@ def test_busy_result_commit_retries_without_repeating_provider_or_usage(client, 
 
     async def run():
         with closing(database(client).connect()) as writer:
-            writer.execute("BEGIN IMMEDIATE")
             connection = Connection(client, headers).start()
+            await connection.wait_event("meta")  # Limit reservation committed before provider I/O.
+            writer.execute("BEGIN IMMEDIATE")
             await connection.wait_event("delta")
             await asyncio.sleep(0.25)  # Outlast the first bounded SQLite busy wait.
             assert not rows(database(client)) and not snapshot(client)["entry_ai_artifacts"]

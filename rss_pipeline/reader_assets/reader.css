@@ -1,6 +1,6 @@
-@import url("read-state.css?v=20261212.003");
-@import url("fonts.css?v=20261212.003");
-@import url("reader-audio.css?v=20261212.003");
+@import url("read-state.css?v=20261214.001");
+@import url("fonts.css?v=20261214.001");
+@import url("reader-audio.css?v=20261214.001");
 
 .reader-video { margin-block: 24px; }
 .video-stage { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: var(--paper); }
@@ -527,7 +527,7 @@ time,.count {
   align-items:center;
   gap:10px;
   transition:opacity 160ms}
-.reader-ai-menu,.reader-ai-panel,.reader-ai-translation,.reader-ai-login-guide {
+.reader-ai-menu,.reader-ai-panel,.reader-ai-translation {
   --ai-page:#f5f5f4;
   --ai-paper:#fcfcfb;
   --ai-surface:#eaeae7;
@@ -542,7 +542,7 @@ time,.count {
   color:var(--ai-ink);
   font-family:var(--ui)}
 @media(prefers-color-scheme:dark) {
-  .reader-ai-menu,.reader-ai-panel,.reader-ai-translation,.reader-ai-login-guide {
+  .reader-ai-menu,.reader-ai-panel,.reader-ai-translation {
     --ai-page:#1c1e1f;
     --ai-paper:#232627;
     --ai-surface:#282b2c;
@@ -555,7 +555,7 @@ time,.count {
     --ai-error:#e6abab;
     --ai-error-soft:#3e2929}
 }
-.reader-ai-menu[hidden],.reader-ai-panel[hidden],.reader-ai-translation[hidden],.reader-ai-login-guide:not([open]) {display:none}
+.reader-ai-menu[hidden],.reader-ai-panel[hidden],.reader-ai-translation[hidden] {display:none}
 .reader-ai-translation-open .continuity-reader .reader-tools {display:none}
 .reader-ai-menu {
   position:absolute;
@@ -584,7 +584,7 @@ time,.count {
 .reader-ai-menu button:hover:not(:disabled) {background:var(--ai-accent-soft);color:var(--ai-accent)}
 .reader-ai-menu button:disabled {color:var(--ai-muted);cursor:default}
 .reader-tool#reader-ai {color:var(--accent);font:600 11px/1.4 var(--ui);white-space:nowrap}
-.reader-ai-menu :focus-visible,.reader-ai-panel :focus-visible,.reader-ai-translation :focus-visible,.reader-ai-login-guide :focus-visible {outline:2px solid var(--ai-accent);outline-offset:-3px}
+.reader-ai-menu :focus-visible,.reader-ai-panel :focus-visible,.reader-ai-translation :focus-visible {outline:2px solid var(--ai-accent);outline-offset:-3px}
 .reader-ai-menu-note {color:var(--ai-muted);font-size:11px;white-space:nowrap}
 .reader-ai-panel {
   position:absolute;
@@ -667,22 +667,6 @@ time,.count {
 .reader-ai-translation-copy .prose :where(img,video,table,pre) {max-width:100%}
 .reader-ai-translation-copy .prose img {height:auto}
 .reader-ai-translation-copy .prose pre {overflow-x:auto}
-.reader-ai-login-guide {
-  width:min(448px,calc(100vw - 32px));
-  max-width:none;
-  max-height:min(88svh,720px);
-  margin:auto;
-  padding:22px;
-  border:1px solid var(--ai-line-strong);
-  border-radius:6px;
-  background:var(--ai-paper);
-  color:var(--ai-ink)}
-.reader-ai-login-guide::backdrop {background:rgb(16 21 22 / .48)}
-.reader-ai-login-guide > h2 {margin:0;font-size:19px;font-weight:600}
-.reader-ai-login-guide > p {color:var(--ai-muted);font-size:13px;line-height:1.7}
-.reader-ai-login-message {margin-top:16px;padding:10px 12px;border:1px solid var(--ai-line);border-radius:6px;color:var(--ai-ink)!important}
-.reader-ai-login-note {font-size:11px!important}
-.reader-ai-login-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
 @media(min-width:768px) {
   .reader-ai-panel {right:32px;width:min(360px,40vw)}
   .reader-ai-panel-open .continuity-reader .reader-scroller {left:32px;right:calc(min(360px,40vw) + 56px);width:auto}
@@ -1291,7 +1275,6 @@ body:not(.sources-collapsed) #expand-sources { display: none; }
   .reader-ai-translation-pane > header {position:static;margin-block:-14px 12px;padding-block:10px}
   .reader-ai-translation-pane + .reader-ai-translation-pane {border-top:1px solid var(--ai-line);border-left:0}
   .continuity-reader .reader-ai-translation .reader-ai-translation-copy {font-size:15px;line-height:1.85}
-  .reader-ai-login-guide {width:100%;max-height:85svh;margin:auto 0 0;padding:20px 18px calc(18px + var(--safe-bottom));border-right:0;border-bottom:0;border-left:0;border-radius:6px 6px 0 0}
   .shell, .sources-collapsed .shell { display: block; padding-bottom: calc(64px + var(--safe-bottom)); }
   .list-pane { height: 100%; }
   .list-header { display: block; padding: max(8px, calc(var(--safe-top) + 4px)) 26px 6px; min-height: 0; }

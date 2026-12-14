@@ -24,6 +24,7 @@ from .access import router as access_router
 from .admin import ASSETS
 from .admin import router as admin_router
 from .ai import AIClients
+from .ai_runtime.limits import GenerationLimiter
 from .ai_runtime.models import ReaderAIModels
 from .ai_runtime.policy import ReaderAIPolicy
 from .ai_runtime.pricing import ModelsDevAdapter, PriceStore, PriceSync
@@ -288,6 +289,9 @@ def create_app(
             public_fetcher = LimitedFetcher(fetcher or PublicFetcher(public_http))
             application.state.public_fetcher = public_fetcher
             application.state.ai_usage_store = UsageStore(database) if database is not None else None
+            application.state.reader_ai_limiter = (
+                GenerationLimiter(database) if database is not None else None
+            )
             models = ai or AIClients(credentials, usage_store=application.state.ai_usage_store)
             application.state.reader_ai_models = ReaderAIModels.capture(
                 settings.ai, models, credentials,
