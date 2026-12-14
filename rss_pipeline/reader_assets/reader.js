@@ -2442,7 +2442,8 @@ document.addEventListener("keydown", (event) => {
   }
   if (settingsActive || $("image-lightbox").open || $("audio-panel").open || state.filtersOpen || !desktop.matches || !state.activeArticle || event.defaultPrevented
       || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
-      || event.target.closest("input, textarea, select, [contenteditable], [role='textbox']")) return;
+      || event.target.closest("input, textarea, select, [contenteditable], [role='textbox']")
+      || event.target.closest("#reader-ai-menu, #reader-ai-translation, dialog:not(#reader-layer)")) return;
   const offset = event.key === "j" ? 1 : event.key === "k" ? -1 : 0;
   if (offset) {
     event.preventDefault();

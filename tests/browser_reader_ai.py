@@ -151,6 +151,24 @@ def open_menu(page):
     expect(page.locator("#reader-ai-menu")).to_be_visible()
 
 
+def ai_keeps_article(page, surface):
+    # Reading shortcuts must not discard the AI surface that owns focus.
+    before = page.evaluate("""() => ({url:location.href,
+        title:document.querySelector('#article-title').textContent,
+        body:document.querySelector('#article-content').innerHTML,
+        top:document.querySelector('#article-view').scrollTop,
+        focus:document.activeElement.id})""")
+    for key in ("j", "k"):
+        page.keyboard.press(key)
+        expect(page.locator(surface)).to_be_visible()
+        after = page.evaluate("""() => ({url:location.href,
+            title:document.querySelector('#article-title').textContent,
+            body:document.querySelector('#article-content').innerHTML,
+            top:document.querySelector('#article-view').scrollTop,
+            focus:document.activeElement.id})""")
+        assert after == before, (surface, key, before, after)
+
+
 def article(page, base, signed_in=True):
     page.goto(base + "/reader")
     expect(page.locator(".entry").first).to_be_visible()
@@ -278,6 +296,7 @@ def signed_in_flow(browser, base, output, width, theme):
             assert page.locator('#reader-ai-panel').evaluate('e => e.contains(document.activeElement)')
         page.locator('#reader-ai-panel-close').focus()
     capture(page, output, f"{width}-{theme}-summary-instant.png")
+    ai_keeps_article(page, '#reader-ai-panel')
     summary_request = check_request(page, 0, "summary")
     assert len(summary_request["body"]) == 4
 
@@ -332,6 +351,7 @@ def signed_in_flow(browser, base, output, width, theme):
     open_menu(page)
     page.locator("#reader-ai-translation-action").click()
     expect(page.locator("#reader-ai-translation-state")).to_have_text("翻译完成 · 原文未被改写")
+    ai_keeps_article(page, '#reader-ai-translation')
     expect(page.locator("#reader-ai-translation-heading")).to_have_text(title)
     expect(page.locator("#article-title")).to_have_text(title)
     assert page.locator("#reader-ai-source-content").text_content() == original_content
@@ -396,12 +416,14 @@ def guest_flow(browser, base, output, width, theme):
     page.locator("#article-view").evaluate("e => e.scrollTop = 420")
     original_top = page.locator("#article-view").evaluate("e => e.scrollTop")
     open_menu(page)
+    ai_keeps_article(page, '#reader-ai-menu')
     page.locator("#reader-ai-summary").click()
     expect(page.locator("#reader-ai-login-guide")).to_be_visible()
     expect(page.locator("#reader-ai-login-message")).to_contain_text("快速总结")
     assert not ai_requests
     no_overflow(page)
     capture(page, output, f"{width}-{theme}-guest-login-guide.png")
+    ai_keeps_article(page, '#reader-ai-login-guide')
     guide = page.locator("#reader-ai-login-guide")
     box = guide.bounding_box()
     # Empty padding belongs to the dialog, just as its text and controls do.
@@ -444,6 +466,7 @@ def guest_flow(browser, base, output, width, theme):
     page.locator("#reader-ai-login-start").click()
     expect(page.locator("dialog.account-dialog[open]")).to_be_visible()
     expect(page.locator("dialog.account-dialog[open]")).to_contain_text("登录漫读")
+    ai_keeps_article(page, 'dialog.account-dialog[open]')
     assert not ai_requests
     assert not errors, errors
     context.close()
@@ -533,6 +556,15 @@ def recovery_and_keyboard_flow(browser, base, output):
     page.keyboard.press("Escape")
     expect(page.locator("#reader-ai-panel")).to_be_hidden()
     expect(page.locator("#reader-layer")).to_be_visible()
+    # Returning to prose keeps the existing next/previous shortcuts working.
+    previous_url = page.url
+    previous_title = page.locator('#article-title').inner_text()
+    page.locator('#article-view').click(position={'x': 5, 'y': 400})
+    page.keyboard.press('j')
+    expect(page).not_to_have_url(previous_url)
+    page.keyboard.press('k')
+    expect(page).to_have_url(previous_url)
+    expect(page.locator('#article-title')).to_have_text(previous_title)
 
     # Closing a waiting panel aborts the fetch; a later request starts cleanly.
     set_mock(page, streaming_response("summary", [event("delta", {"text": "不能进入下一篇的迟到结果"}, 1600)]))
