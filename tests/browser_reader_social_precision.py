@@ -283,11 +283,26 @@ def quote_layout(browser, base, output, width, height, theme):
             page.keyboard.press("Escape")
             expect(image_button).to_be_focused()
         measured[kind] = parts
+    cover_radii = {}
     for identity, selector in (("quote-video", ".social-poster-link"), ("video", ".social-cover")):
         link = row(page, identity).locator(selector)
         expect(link.locator(".social-cover-caption")).to_have_text("前往原文")
         expect(link).to_have_attribute("aria-label", "视频封面，前往原文（新窗口）")
         expect(link).to_have_attribute("rel", "noopener noreferrer")
+        cover = (row(page, identity).locator(".social-quote-layout > .social-cover")
+                 if identity == "quote-video" else link)
+        cover_image = cover.locator("img")
+        cover.scroll_into_view_if_needed()
+        cover_image.evaluate("e=>e.decode()")
+        expect(cover_image).to_have_css("border-radius", "6px")
+        cover_radii[identity] = cover_image.evaluate("""e=>({
+          radius:getComputedStyle(e).borderRadius,
+          natural:[e.naturalWidth,e.naturalHeight],
+          rect:e.getBoundingClientRect().toJSON()
+        })""")
+        stem = f"{width}-{theme}-social-cover-{identity}"
+        page.screenshot(path=str(output / f"{stem}.png"), scale="css")
+        cover.screenshot(path=str(output / f"{stem}-detail2x.png"), scale="device")
         with page.expect_popup() as popup:
             link.tap() if width < 768 else link.click()
         popup.value.wait_for_load_state()
@@ -297,7 +312,8 @@ def quote_layout(browser, base, output, width, height, theme):
     assert not errors and not console and not http, (errors, console, http)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     context.close()
-    return {"geometry": measured, "expand": True, "original_popups": True,
+    return {"geometry": measured, "cover_radii": cover_radii,
+            "expand": True, "original_popups": True,
             "image_lightbox": True, "pageerrors": errors, "consoleerrors": console, "http": http}
 
 
