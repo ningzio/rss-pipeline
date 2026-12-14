@@ -139,7 +139,6 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 .continuity-reader .reader-bar { position:absolute; inset:0 0 auto; height:var(--chrome-height); z-index:10; padding:var(--safe-top) 32px 0; border-bottom:1px solid var(--line); background:var(--page); display:flex; align-items:center; justify-content:space-between; gap:16px; }
 .continuity-reader .mobile-return { position:static; display:flex; align-items:center; gap:12px; min-width:44px; min-height:44px; max-width:55%; margin:0; padding:8px 8px 8px 0; border:0; background:none; color:var(--muted); font:14px/1.5 var(--ui); }
 .continuity-reader .mobile-return span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.continuity-reader .reader-bar-status { color:var(--muted); font:13px/1.5 var(--ui); gap:8px; }
 .continuity-reader .reader-bar-actions { display:flex; align-items:center; gap:12px; }
 .continuity-reader .reader-pin { font-size:14px; }
 .continuity-reader [data-reader-pin][aria-pressed=true] { color:var(--accent); background:var(--selected); }
@@ -249,7 +248,7 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
   .continuity-reader.reader-layer { --chrome-height:calc(60px + var(--safe-top)); }
   .continuity-reader .reader-bar { padding:var(--safe-top) 16px 0; gap:8px; }
   .continuity-reader .mobile-return { font-size:13px; max-width:calc(100% - 52px); gap:8px; }
-  .continuity-reader .reader-bar-status, .continuity-reader .reader-pin span { display:none; }
+  .continuity-reader .reader-pin span { display:none; }
   .continuity-reader .reader-pin { min-width:44px; padding:8px; }
   .continuity-reader .reader-article { width:calc(100% - 40px); padding:32px 0 136px; }
   .continuity-reader .article-origin { font-size:13px; gap:8px; margin-bottom:20px; }
@@ -294,7 +293,6 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 @media(prefers-reduced-motion:reduce) {
   .continuity #continuity-refresh[aria-busy="true"] svg { animation:none; opacity:.55; }
 }
-.continuity-reader .reader-bar-status svg { width:16px; height:16px; }
 .continuity #shell-root { font-synthesis:none; }
 .continuity-reader { font-synthesis:none; }
 /* Media still uses the original shared-header topology. */
