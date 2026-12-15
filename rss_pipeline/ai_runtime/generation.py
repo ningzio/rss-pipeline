@@ -81,6 +81,7 @@ async def produce(prepared, store, flight, *, limiter: GenerationLimiter | None,
     # while the existing action helpers themselves depend on AIClients.
     from ..actions import ActionContext
     from ..actions._translation import TranslationValidationError, iter_translate_html
+    from ..ai import SUMMARY_REQUEST_TIMEOUT_SECONDS
     from ..items import plain_text
 
     context = prepared.context
@@ -133,6 +134,7 @@ async def produce(prepared, store, flight, *, limiter: GenerationLimiter | None,
                         raise ValueError("empty summary source")
                     body = await prepared.models.clients.summarize(
                         prepared.model, article, context.language, on_delta=flight.delta,
+                        request_timeout=SUMMARY_REQUEST_TIMEOUT_SECONDS,
                     )
                 else:
                     parts = []
