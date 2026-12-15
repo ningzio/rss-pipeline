@@ -80,8 +80,8 @@ class Connection:
                     raise AssertionError(f"stream ended before condition: {self.messages}")
                 await self.changed.wait()
 
-    async def finish(self):
-        await asyncio.wait_for(self.task, 5)
+    async def finish(self, timeout=5):
+        await asyncio.wait_for(self.task, timeout)
         assert self.messages[0]["status"] == 200
         return self.events
 
@@ -139,6 +139,39 @@ def test_anonymous_cache_miss_is_counted_once_then_shared_from_cache(client, sdk
     assert sdk.acompletion.await_count == 1 and len(rows(database(client))) == 1
     with closing(database(client).connect()) as db:
         assert db.execute("SELECT COUNT(*) FROM reader_ai_generations").fetchone()[0] == 1
+
+
+def test_anonymous_summary_completes_after_old_sixty_second_provider_timeout(client, sdk):
+    headers = configure_anonymous(client)
+
+    async def slow_completion(**kwargs):
+        assert kwargs["timeout"] == 120
+
+        async def stream():
+            async with asyncio.timeout(kwargs["timeout"]):
+                await asyncio.sleep(60.1)
+                yield chat_delta("A complete summary after a slow first token.")
+                yield {"choices": [{"delta": {}, "finish_reason": "stop"}]}
+                yield {"choices": [], "usage": {"prompt_tokens": 30, "completion_tokens": 10}}
+
+        return stream()
+
+    sdk.acompletion.side_effect = slow_completion
+    result = client.portal.call(lambda: Connection(
+        client, headers, include_cookie=False,
+    ).start().finish(timeout=70))
+
+    assert [name for name, _ in result] == ["meta", "delta", "done"]
+    assert sdk.acompletion.call_args.kwargs["timeout"] == 120
+    assert result[1][1]["text"] == "A complete summary after a slow first token."
+    record, = rows(database(client))
+    assert (record["actor_kind"], record["status"], record["error_code"]) == (
+        "system", "completed", None,
+    )
+    assert (record["input_tokens"], record["output_tokens"]) == (30, 10)
+    with closing(database(client).connect()) as db:
+        saved, = db.execute("SELECT body FROM entry_ai_artifacts").fetchall()
+    assert saved[0] == result[1][1]["text"]
 
 
 @pytest.mark.parametrize("protocol", ["openai-chat", "openai-responses"])

@@ -10,6 +10,7 @@ from .config import AIProvider
 
 DEFAULT_REQUEST_TIMEOUT_SECONDS = 60
 TRANSLATION_REQUEST_TIMEOUT_SECONDS = 120
+SUMMARY_REQUEST_TIMEOUT_SECONDS = TRANSLATION_REQUEST_TIMEOUT_SECONDS
 
 
 @dataclass(frozen=True)
@@ -121,6 +122,7 @@ class AIClients:
 
     async def summarize(
         self, config: ResolvedAI, article: str, lang: str, *, on_delta: TextSink | None = None,
+        request_timeout: int = DEFAULT_REQUEST_TIMEOUT_SECONDS,
     ) -> str:
         instructions = (
             f"Summarize the supplied passage in language {lang} as plain text. "
@@ -136,6 +138,7 @@ class AIClients:
         )
         return await self._generate(
             config, article, instructions, operation="summary", on_delta=on_delta,
+            request_timeout=request_timeout,
         )
 
     async def translate(self, config: ResolvedAI, article: str, target_language: str) -> str:

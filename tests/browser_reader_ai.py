@@ -571,6 +571,8 @@ def recovery_and_keyboard_flow(browser, base, output):
     page.locator("#reader-ai-summary").click()
     expect(page.locator("#reader-ai-summary-error")).to_contain_text("生成超时")
     expect(page.locator("#reader-ai-summary-error")).not_to_contain_text("raw-upstream-detail")
+    expect(page.locator("#reader-ai-summary-retry")).to_be_enabled()
+    capture(page, output, "ai-timeout-retryable.png")
     set_mock(page, streaming_response("summary", [event("delta", {"text": "连接断开的结果"})]))
     page.locator("#reader-ai-summary-retry").click()
     expect(page.locator("#reader-ai-summary-error")).to_contain_text("连接提前结束")
