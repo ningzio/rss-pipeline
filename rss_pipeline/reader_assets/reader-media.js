@@ -59,7 +59,7 @@ export function createMediaRenderer({ safeFragment, imageRoot, title, source, re
       const caption = image.closest("figure")?.querySelector("figcaption")?.textContent.trim()
         || image.alt || title(entry);
       // Retain metadata, never a detached img/figure tree with live resources.
-      return [{ src, preview, alt: image.alt, caption,
+      return [{ src, preview, alt: image.alt || caption, caption,
         width: Number(image.getAttribute("width")), height: Number(image.getAttribute("height")) }];
     });
     if (!result.length && entry.thumbnail) {

@@ -37,7 +37,7 @@ def install(context, base):
                 f'<figcaption>{caption}</figcaption></figure>')
         if i == 0:
             body += (f'<figure><img src="{base}/picture-precision/landscape.svg" '
-                     'width="1200" height="800" alt="合成横图">'
+                     'width="1200" height="800" alt="">'
                      '<figcaption>短图注</figcaption></figure>')
         items.append(f'<item><guid>{guid(key + str(i))}</guid><title>合成图文 {i}</title>'
                      '<pubDate>Fri, 11 Dec 2026 10:00:00 GMT</pubDate>'
@@ -154,6 +154,7 @@ def matrix(browser, base, output, width, theme, baseline):
     expect(page.locator(".lightbox-footer")).to_have_css("opacity", "1")
     page.keyboard.press("ArrowRight")
     expect(page.locator("#lightbox-caption")).to_have_text("短图注")
+    expect(image).to_have_attribute("alt", "短图注")
     image.evaluate("e=>e.decode()")
     page.wait_for_timeout(100)
     short = geometry(page)
