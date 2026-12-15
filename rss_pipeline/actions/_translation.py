@@ -1,6 +1,7 @@
 """Translate bounded HTML fragments, preserving the source markup and code."""
 
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from html import unescape
 from html.parser import HTMLParser
@@ -27,11 +28,22 @@ _VOID = {
     "wbr",
 }
 _PROTECTED = {"pre", "code", "script", "style"}
+# These inline wrappers affect presentation only. Models sometimes merge or
+# split them while translating a paragraph; their text and the surrounding
+# block/link structure still have to be preserved.
+_FLEXIBLE_INLINE = {
+    "span", "b", "strong", "i", "em", "u", "small", "sub", "sup", "mark",
+}
+_FLEXIBLE_CONTENT = {
+    "p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "dt", "dd",
+    "td", "th", "figcaption", "a",
+}
 # Some OpenAI-compatible gateways append invisible format characters to a
 # completed response. They carry no prose when they occur as document padding.
 # Keep this allowlist narrow so format characters inside translated prose are
 # not silently normalized.
 _MODEL_PADDING_CHARS = frozenset("\u200b\u200c\u2063")
+_INVISIBLE_FORMAT_CHARS = frozenset("\u200b\u200c\u200d\u2060\u2062\u2063\ufeff")
 
 
 class TranslationValidationError(ValueError):
@@ -195,6 +207,74 @@ def _structure_matches(expected, actual) -> bool:
     )
 
 
+def _is_flexible_inline(node: _Element) -> bool:
+    """Whether a wrapper can be merged without changing semantic structure."""
+    return node.tag in _FLEXIBLE_INLINE and all(
+        name == "class" and not (value or "").strip()
+        for name, value in node.attrs
+    )
+
+
+def _structural_children(node: _Element) -> list[str | _Element]:
+    """Flatten presentation wrappers and text only inside prose containers."""
+    children = []
+    flexible_content = node.tag in _FLEXIBLE_CONTENT
+
+    def visit(child):
+        if isinstance(child, str):
+            if not flexible_content and unescape(child).strip():
+                children.append(child)
+            return
+        if flexible_content and _is_flexible_inline(child):
+            for nested in child.children:
+                visit(nested)
+        else:
+            children.append(child)
+
+    for child in node.children:
+        visit(child)
+    return children
+
+
+def _structure_matches_flexible(expected: _Element, actual: _Element) -> bool:
+    """Allow inline wrapper changes while keeping all structural nodes strict."""
+    if expected.tag in _PROTECTED or expected.tag == "!comment":
+        return expected.render() == actual.render()
+    if _invisible_format_counts(actual) - _invisible_format_counts(expected):
+        return False
+    if (expected.tag != actual.tag or bool(expected.end) != bool(actual.end)
+            or not _attributes_match(expected.attrs, actual.attrs, tag=expected.tag)
+            or _has_prose(expected) != _has_prose(actual)):
+        return False
+    expected_children = _structural_children(expected)
+    actual_children = _structural_children(actual)
+    return len(expected_children) == len(actual_children) and all(
+        (isinstance(expected_child, str) and isinstance(actual_child, str))
+        or (
+            isinstance(expected_child, _Element)
+            and isinstance(actual_child, _Element)
+            and _structure_matches_flexible(expected_child, actual_child)
+        )
+        for expected_child, actual_child in zip(expected_children, actual_children)
+    )
+
+
+def _invisible_format_counts(node: _Element) -> Counter:
+    def text_nodes(current):
+        for child in current.children:
+            if isinstance(child, str):
+                yield child
+            else:
+                yield from text_nodes(child)
+
+    return Counter(
+        char
+        for child in text_nodes(node)
+        for char in child
+        if char in _INVISIBLE_FORMAT_CHARS
+    )
+
+
 def _structure_description(value):
     """Return a safe, content-free description for a structure diagnostic."""
     if isinstance(value, str):
@@ -288,6 +368,29 @@ def _restore(source: _Element, translated: _Element) -> str:
     return source.start + "".join(content) + source.end
 
 
+def _restore_flexible(source: _Element, translated: _Element) -> str:
+    """Restore trusted structural tags around text with flexible inline markup."""
+    if source.tag in _PROTECTED or source.tag == "!comment":
+        return source.render()
+
+    source_children = iter(_structural_children(source))
+    flexible_content = source.tag in _FLEXIBLE_CONTENT
+
+    def render_translated(node):
+        if isinstance(node, str):
+            if not flexible_content and not unescape(node).strip():
+                return node
+            if not flexible_content:
+                next(source_children)
+            return node
+        if flexible_content and _is_flexible_inline(node):
+            return node.start + "".join(render_translated(child) for child in node.children) + node.end
+        return _restore_flexible(next(source_children), node)
+
+    content = "".join(render_translated(child) for child in translated.children)
+    return source.start + content + source.end
+
+
 def _has_prose(node: str | _Element) -> bool:
     if isinstance(node, str):
         return bool(unescape(node).strip())
@@ -308,6 +411,8 @@ async def _fragment(source: str, language: str, context: ActionContext) -> str:
     expected_structure = _structure(original)
     actual_structure = _structure(result)
     if not _structure_matches(expected_structure, actual_structure):
+        if _structure_matches_flexible(original, result):
+            return _restore_flexible(original, result)
         raise TranslationValidationError(
             "structure_changed",
             _structure_difference(expected_structure, actual_structure),

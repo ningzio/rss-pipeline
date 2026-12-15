@@ -184,6 +184,38 @@ def test_model_can_translate_image_alt_without_changing_source_markup():
     assert result.artifacts[0].body == source.replace("Read the guide.", "阅读指南。")
 
 
+def test_translation_accepts_merged_inline_children_and_preserves_links_and_blocks():
+    source = (
+        '<section><p class="story">Read <span>the</span> <strong>important</strong> '
+        '<a href="https://example.net/guide">guide</a> now.</p>'
+        '<p>Read next.</p></section>'
+    )
+    response = (
+        '<section><p class="story">阅读<a href="https://example.net/guide">指南</a>。</p>'
+        '<p>阅读下一篇。</p></section>'
+    )
+    # The first source paragraph has seven significant children; the model
+    # merges the inline wrappers into three while preserving its link.
+    result = asyncio.run(run(article(source), Params(), context(SimpleNamespace(
+        translate=AsyncMock(return_value=response),
+    ))))
+    assert result.artifacts[0].body == response
+
+
+def test_translation_still_rejects_inline_merge_that_drops_a_link():
+    source = (
+        '<p>Read <span>the</span> <strong>important</strong> '
+        '<a href="https://example.net/guide">guide</a> now.</p>'
+    )
+    response = '<p>阅读重要指南。</p>'
+    with pytest.raises(TranslationValidationError) as error:
+        asyncio.run(run(article(source), Params(), context(SimpleNamespace(
+            translate=AsyncMock(return_value=response),
+        ))))
+    assert error.value.reason == "structure_changed"
+    assert error.value.details["path"] == "root.children[0]"
+
+
 def test_real_model_padding_sample_is_accepted_and_restores_source_whitespace():
     fixture = json.loads(
         (Path(__file__).parent / "fixtures/translation-real-model-padding.json").read_text()
