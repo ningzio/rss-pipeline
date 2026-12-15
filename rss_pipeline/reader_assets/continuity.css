@@ -388,7 +388,6 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
 .continuity .notification-list .entry-content .entry-excerpt { font:13px/1.6 var(--ui); }
 .continuity .notification-list .entry-meta > .entry-end { padding-top:4px; gap:6px; font-size:12px; }
 .continuity .notification-list .entry-time { font:inherit; }
-.continuity .notification-list .entry-thumbnail { display:none; }
 .continuity[data-view="notification"] .header-bottom { justify-content:flex-start; }
 
 .continuity .podcast-entry { grid-template-columns:52px minmax(0,1fr) auto; align-items:center; gap:16px; padding:18px var(--list-gutter); }
