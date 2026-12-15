@@ -169,6 +169,21 @@ def test_model_can_omit_empty_classes_without_changing_the_original_markup():
     assert ai.translate.call_args.args[1] == fixture["source"]
 
 
+def test_model_can_translate_image_alt_without_changing_source_markup():
+    source = (
+        '<p>Read the guide.</p><img src="https://example.net/chart.png" '
+        'alt="Chart" width="1200" height="800">'
+    )
+    response = (
+        '<p>阅读指南。</p><img src="https://example.net/chart.png" '
+        'alt="图表" width="1200" height="800">'
+    )
+    result = asyncio.run(run(article(source), Params(), context(SimpleNamespace(
+        translate=AsyncMock(return_value=response),
+    ))))
+    assert result.artifacts[0].body == source.replace("Read the guide.", "阅读指南。")
+
+
 def test_real_model_padding_sample_is_accepted_and_restores_source_whitespace():
     fixture = json.loads(
         (Path(__file__).parent / "fixtures/translation-real-model-padding.json").read_text()
@@ -328,7 +343,7 @@ def test_litellm_protocols_audit_and_restart_do_not_rebill(tmp_path, sdk, mode, 
     assert kwargs["model"] == "openai/gpt-6.1-sol"
     assert kwargs["api_base"] == "https://cpa.example.net/v1"
     assert kwargs["api_key"] == "fixture-key"
-    assert kwargs["timeout"] == 60 and kwargs["num_retries"] == 0
+    assert kwargs["timeout"] == 120 and kwargs["num_retries"] == 0
     prompt = kwargs.get("instructions") or kwargs["messages"][0]["content"]
     assert "中文" in prompt and "code" in prompt and "only" in prompt
     restarted = Poller(

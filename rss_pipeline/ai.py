@@ -8,6 +8,9 @@ from .ai_runtime.streaming import TextSink, stream_text
 from .ai_runtime.usage import ModelCall, UsageStore
 from .config import AIProvider
 
+DEFAULT_REQUEST_TIMEOUT_SECONDS = 60
+TRANSLATION_REQUEST_TIMEOUT_SECONDS = 120
+
 
 @dataclass(frozen=True)
 class ResolvedAI:
@@ -33,7 +36,9 @@ class AIClients:
         self.credentials = credentials
         self.usage_store = usage_store
 
-    def _arguments(self, config: ResolvedAI) -> dict:
+    def _arguments(
+        self, config: ResolvedAI, *, timeout: int = DEFAULT_REQUEST_TIMEOUT_SECONDS,
+    ) -> dict:
         provider = config.provider
         key = next(
             (
@@ -48,7 +53,7 @@ class AIClients:
         arguments = {
             "model": provider.litellm_model(config.model),
             "api_key": key,
-            "timeout": 60,
+            "timeout": timeout,
             "num_retries": 0,
         }
         if provider.effective_api_base:
@@ -144,7 +149,8 @@ class AIClients:
             "explanations, Markdown fences, preamble, or suffix."
         )
         return await self._generate(
-            config, article, instructions, operation="translation", require_complete=True
+            config, article, instructions, operation="translation", require_complete=True,
+            request_timeout=TRANSLATION_REQUEST_TIMEOUT_SECONDS,
         )
 
     async def optimize_prompt(self, config: ResolvedAI, text: str) -> str:
@@ -166,9 +172,10 @@ class AIClients:
         self, config: ResolvedAI, article: str, instructions: str, *,
         operation: str, require_complete: bool = False,
         on_delta: TextSink | None = None,
+        request_timeout: int = DEFAULT_REQUEST_TIMEOUT_SECONDS,
     ) -> str:
         litellm = import_module("litellm")
-        arguments = self._arguments(config)
+        arguments = self._arguments(config, timeout=request_timeout)
         async with ModelCall(
             config, "prompt_assist" if operation == "prompt" else operation,
             (article, instructions), self.usage_store,

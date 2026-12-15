@@ -155,17 +155,25 @@ def _structure(node: str | _Element):
     return node.tag, attrs, bool(node.end), tuple(map(_structure, _significant(node)))
 
 
-def _attributes_match(expected: tuple, actual: tuple) -> bool:
+def _attributes_match(expected: tuple, actual: tuple, *, tag: str | None = None) -> bool:
     """Allow omission of source attributes whose value is exactly empty.
 
     The source element is restored after validation, so omission cannot change
     the published markup. Attributes added by the model still have to match an
-    existing source attribute.
+    existing source attribute. Image alt text is prose and models may translate
+    its value; the source image is restored after validation, so that value is
+    intentionally ignored while the attribute name remains required.
     """
     remaining = list(actual)
     for expected_attribute in expected:
-        if expected_attribute in remaining:
-            remaining.remove(expected_attribute)
+        matches = [
+            index for index, actual_attribute in enumerate(remaining)
+            if actual_attribute == expected_attribute
+            or (tag == "img" and expected_attribute[0] == "alt"
+                and actual_attribute[0] == "alt")
+        ]
+        if matches:
+            remaining.pop(matches[0])
         elif expected_attribute[1] != "":
             return False
     return not remaining
@@ -178,7 +186,7 @@ def _structure_matches(expected, actual) -> bool:
         return expected == actual
     if expected[0] != actual[0] or expected[2] != actual[2]:
         return False
-    if not _attributes_match(expected[1], actual[1]):
+    if not _attributes_match(expected[1], actual[1], tag=expected[0]):
         return False
     expected_children, actual_children = expected[3], actual[3]
     return len(expected_children) == len(actual_children) and all(
@@ -226,7 +234,7 @@ def _structure_difference(expected, actual, path="root"):
             "expected": _structure_description(expected),
             "actual": _structure_description(actual),
         }
-    if not _attributes_match(expected[1], actual[1]):
+    if not _attributes_match(expected[1], actual[1], tag=expected[0]):
         return {
             "path": path,
             "kind": "attributes_changed",
