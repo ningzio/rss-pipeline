@@ -42,7 +42,8 @@ def _counts(subscriptions, workflows, pollers, read_store, subject, owner):
             membership += " OR e.source_key IN (" + ",".join("?" for _ in keys) + ")"
         with closing(poller.store.database.connect()) as db:
             rows = db.execute(
-                "SELECT e.guid, e.source_key, json_extract(e.item,'$.link') AS link, "
+                "SELECT e.guid, e.source_key, json_extract(e.item,'$.published') AS published, "
+                "json_extract(e.item,'$.link') AS link, "
                 "json_extract(e.item,'$.video') AS video, "
                 "json_extract(e.item,'$.enclosures') AS enclosures, "
                 "json_array_length(e.item,'$.audio') AS audio "
@@ -60,11 +61,12 @@ def _counts(subscriptions, workflows, pollers, read_store, subject, owner):
             )):
                 view = "article"
             identity = (workflow_id, row["guid"])
-            views[view][identity] = {"podcast_item": True} if view == "podcast" else {}
+            views[view][identity] = {"published": row["published"], **({"podcast_item": True} if view == "podcast" else {})}
             # The audio catalog projects native audio into the podcast view,
             # including audio attached to articles in other subscriptions.
             if row["audio"]:
                 views["podcast"][identity] = {
+                    "published": row["published"],
                     **({"podcast_item": True} if view == "podcast" else {}),
                     "audio_id": native_id(workflow_id, row["guid"]),
                     "audio_kind": "native",

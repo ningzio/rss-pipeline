@@ -60,15 +60,17 @@ export function createSSEParser(onEvent) {
 
 export function mountReaderAI(options) {
   const {
-    trigger, menu, summaryAction, translationAction, panel, panelClose, summaryStatus,
-    summaryWaiting, summaryCopy, summaryError, summaryRetry, copyButton, translation,
-    translationHeading, translationClose, translationState, translationError, translationRetry,
+    trigger, menu, summaryAction, translationAction, resumeSummary, resumeTranslation,
+    panel, panelClose, summaryStatus, summaryWaiting, summaryCopy, summaryError,
+    summaryRetry, summaryCancel, copyButton, translation, translationHeading, translationClose,
+    translationCancel, translationState, translationError, translationRetry,
     translationPanes, sourceContent, resultContent, focusButtons,
     originalScroller, getIdentity, getEntry, makeOriginalContent,
     renderTranslatedHTML, getTitle,
   } = options;
   let activeEntry = null;
   let activeController = null;
+  let activeKind = null;
   let requestSequence = 0;
   let summaryResult = "";
   let restoreFocus = null;
@@ -111,7 +113,6 @@ export function mountReaderAI(options) {
     if (focus) restoreReaderFocus();
   }
   function closeTranslation(focus = true) {
-    abortRequest();
     document.body.classList.remove("reader-ai-translation-open");
     if (restoreFocus && translation.contains(restoreFocus)) restoreFocus = trigger;
     if (!translation.hidden) {
@@ -125,6 +126,7 @@ export function mountReaderAI(options) {
     restoreFocus = trigger;
     setMenu(false);
     abortRequest();
+    activeKind = kind;
     try {
       renderInitialState(kind);
       const entry = getEntry();
@@ -149,6 +151,7 @@ export function mountReaderAI(options) {
       summaryCopy.hidden = true;
       summaryError.hidden = true;
       summaryWaiting.hidden = false;
+      summaryCancel.hidden = false;
       copyButton.hidden = true;
       summaryStatus.textContent = "正在生成总结…";
       syncPanelMode();
@@ -159,6 +162,7 @@ export function mountReaderAI(options) {
     translationError.hidden = true;
     translationState.hidden = false;
     translationState.textContent = "正在准备全文翻译…";
+    translationCancel.hidden = false;
     if (translation.hidden) previousScrollerTop = originalScroller.scrollTop;
     translation.hidden = false;
     document.body.classList.add("reader-ai-translation-open");
@@ -186,6 +190,8 @@ export function mountReaderAI(options) {
     if (translationPanes.firstElementChild !== panes[0]) translationPanes.replaceChildren(...panes);
   }
   function finish(kind) {
+    summaryCancel.hidden = true;
+    translationCancel.hidden = true;
     if (kind === "summary") {
       summaryWaiting.hidden = true;
       summaryError.hidden = true;
@@ -198,6 +204,8 @@ export function mountReaderAI(options) {
     }
   }
   function fail(kind, error) {
+    summaryCancel.hidden = true;
+    translationCancel.hidden = true;
     if (kind === "summary") {
       summaryWaiting.hidden = true;
       summaryError.hidden = false;
@@ -308,6 +316,41 @@ export function mountReaderAI(options) {
     if (!activeEntry || activeEntry.key !== getEntry()?.key) return;
     begin(kind);
   }
+  function resume(kind) {
+    setMenu(false);
+    restoreFocus = trigger;
+    if (kind === "summary") {
+      panel.hidden = false;
+      document.body.classList.add("reader-ai-panel-open");
+      syncPanelMode();
+      panelClose.focus({ preventScroll: true });
+      return;
+    }
+    if (translation.hidden) {
+      translation.hidden = false;
+      document.body.classList.add("reader-ai-translation-open");
+      originalScroller.hidden = true;
+    }
+    translationClose.focus({ preventScroll: true });
+  }
+  function cancelActive(kind) {
+    if (activeKind !== kind || !activeController) return;
+    abortRequest();
+    if (kind === "summary") {
+      summaryWaiting.hidden = true;
+      summaryCopy.hidden = !summaryCopy.textContent;
+      summaryError.hidden = false;
+      summaryError.querySelector("p").textContent = "已取消生成。原文仍可继续阅读。";
+      summaryStatus.textContent = "生成已取消";
+      summaryCancel.hidden = true;
+    } else {
+      translationState.hidden = false;
+      translationState.textContent = "翻译已取消 · 原文仍可继续阅读";
+      translationError.hidden = false;
+      translationError.querySelector("p").textContent = "已取消翻译。原文仍可继续阅读。";
+      translationCancel.hidden = true;
+    }
+  }
   function suspend() {
     abortRequest();
     setMenu(false);
@@ -323,20 +366,25 @@ export function mountReaderAI(options) {
   }
   function closeTopLayer() {
     if (!translation.hidden) { closeTranslation(); return true; }
-    if (!panel.hidden) { abortRequest(); closePanel(); return true; }
+    if (!panel.hidden) { closePanel(); return true; }
     if (!menu.hidden) { setMenu(false); trigger.focus({ preventScroll: true }); return true; }
     return false;
   }
   trigger.addEventListener("click", () => {
+    resumeSummary.hidden = activeKind !== "summary" || !panel.hidden;
+    resumeTranslation.hidden = activeKind !== "translation" || !translation.hidden;
     if (menu.hidden) {
       setMenu(true);
-      menu.querySelector('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
+      [...menu.querySelectorAll('[role="menuitem"]:not(:disabled)')]
+        .find(item => !item.hidden)?.focus({ preventScroll: true });
     } else setMenu(false);
   });
   summaryAction.addEventListener("click", () => begin("summary"));
   translationAction.addEventListener("click", () => begin("translation"));
+  resumeSummary.addEventListener("click", () => resume("summary"));
+  resumeTranslation.addEventListener("click", () => resume("translation"));
   menu.addEventListener("keydown", event => {
-    const items = [...menu.querySelectorAll('[role="menuitem"]:not(:disabled)')];
+    const items = [...menu.querySelectorAll('[role="menuitem"]:not(:disabled)')].filter(item => !item.hidden);
     const current = items.indexOf(document.activeElement);
     if (event.key === "Escape") { event.preventDefault(); setMenu(false); trigger.focus(); }
     else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
@@ -352,11 +400,10 @@ export function mountReaderAI(options) {
   document.addEventListener("focusin", event => {
     if (!menu.hidden && !menu.contains(event.target) && event.target !== trigger) setMenu(false);
   });
-  panelClose.addEventListener("click", () => { abortRequest(); closePanel(); });
+  panelClose.addEventListener("click", () => closePanel());
   panel.addEventListener("cancel", event => {
     event.preventDefault();
     event.stopPropagation();
-    abortRequest();
     closePanel();
   });
   panel.addEventListener("keydown", event => {
@@ -386,7 +433,6 @@ export function mountReaderAI(options) {
     const dy = event.clientY - sheetGesture.y;
     sheetGesture = null;
     if (panel.matches(":modal") && dy >= 56 && dy > dx * 1.5) {
-      abortRequest();
       closePanel();
     }
   });
@@ -395,6 +441,8 @@ export function mountReaderAI(options) {
   }
   summaryRetry.addEventListener("click", () => retry("summary"));
   translationRetry.addEventListener("click", () => retry("translation"));
+  summaryCancel.addEventListener("click", () => cancelActive("summary"));
+  translationCancel.addEventListener("click", () => cancelActive("translation"));
   for (const button of focusButtons) button.addEventListener("click", () => setTranslationFocus(button.dataset.translationFocus));
   translationClose.addEventListener("click", () => closeTranslation());
   copyButton.addEventListener("click", async () => {

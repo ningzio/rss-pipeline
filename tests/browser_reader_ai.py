@@ -266,13 +266,15 @@ def signed_in_flow(browser, base, output, width, theme):
     assert page.locator("#reader-tools").evaluate("e => [...e.children].map(n => n.id)") == [
         "share-article", "reader-ai", "original-link", "back-to-top",
     ]
-    assert page.locator("#reader-ai-menu [role='menuitem']").count() == 2
+    assert page.locator("#reader-ai-menu [role='menuitem']").count() == 4
+    expect(page.locator("#reader-ai-resume-summary")).to_be_hidden()
     expect(page.locator("#reader-ai-menu button:disabled")).to_have_count(0)
     assert page.evaluate("window.__readerAIRequests.length") == 0, "AI must only run after a user action"
 
     # A warm preprocessed result arrives through the same SSE contract.
     set_mock(page, cached_summary())
     open_menu(page)
+    expect(page.locator("#reader-ai-menu [role='menuitem']:visible")).to_have_count(2)
     no_overflow(page)
     capture(page, output, f"{width}-{theme}-menu.png")
     page.locator("#reader-ai-summary").click()
@@ -388,6 +390,29 @@ def signed_in_flow(browser, base, output, width, theme):
     capture(page, output, f"{width}-{theme}-translation.png")
     check_request(page, 4, "translation")
 
+    # A translation can be collapsed and resumed without cancelling; only its
+    # explicit cancel action aborts its request and leaves a terminal status.
+    page.locator("#reader-ai-translation-close").click()
+    assert 4 not in page.evaluate("window.__readerAIAborts")
+    open_menu(page)
+    expect(page.locator("#reader-ai-resume-translation")).to_be_visible()
+    page.locator("#reader-ai-resume-translation").click()
+    expect(page.locator("#reader-ai-translation")).to_be_visible()
+    set_mock(page, streaming_response("translation", [event("delta", {"text": "不会迟到覆盖的译文"}, 1600)]))
+    page.locator("#reader-ai-translation-close").click()
+    open_menu(page)
+    page.locator("#reader-ai-translation-action").click()
+    expect(page.locator("#reader-ai-translation-cancel")).to_be_visible()
+    translation_request = page.evaluate("window.__readerAIRequests.length - 1")
+    page.locator("#reader-ai-translation-close").click()
+    assert translation_request not in page.evaluate("window.__readerAIAborts")
+    open_menu(page)
+    page.locator("#reader-ai-resume-translation").click()
+    page.locator("#reader-ai-translation-cancel").click()
+    expect(page.locator("#reader-ai-translation-state")).to_have_text("翻译已取消 · 原文仍可继续阅读")
+    assert translation_request in page.evaluate("window.__readerAIAborts")
+    expect(page.locator("#reader-ai-result-content")).not_to_contain_text("不会迟到覆盖的译文")
+
     # Escape closes only the active AI surface and returns focus to its entry.
     page.keyboard.press("Escape")
     expect(page.locator("#reader-ai-translation")).to_be_hidden()
@@ -396,7 +421,7 @@ def signed_in_flow(browser, base, output, width, theme):
     assert page.locator("#article-view").evaluate("e => e.scrollTop") == scroll_top
     assert not errors, errors
     context.close()
-    return {"viewport": [width, height], "theme": theme, "requests": 5,
+    return {"viewport": [width, height], "theme": theme, "requests": 6,
             "summary_bounds": summary_box, "article_bounds": article_box,
             "translation_layout": "columns" if width >= 768 else "stacked_with_priority_switch",
             "translation_axes": translation_axes,
@@ -546,18 +571,26 @@ def recovery_and_keyboard_flow(browser, base, output):
     expect(page).to_have_url(previous_url)
     expect(page.locator('#article-title')).to_have_text(previous_title)
 
-    # Closing a waiting panel aborts the fetch; a later request starts cleanly.
+    # Collapsing a waiting panel keeps its request alive. Explicit cancellation
+    # aborts it, and a later request starts cleanly.
     set_mock(page, streaming_response("summary", [event("delta", {"text": "不能进入下一篇的迟到结果"}, 1600)]))
     open_menu(page)
     page.locator("#reader-ai-summary").click()
     expect(page.locator("#reader-ai-summary-waiting")).to_be_visible()
+    waiting_request = page.evaluate("window.__readerAIRequests.length - 1")
     expect(page.locator(".reader-ai-shimmer span").first).to_have_css("animation-name", "none")
     expect(page.locator("#reader-ai-panel")).to_have_css("border-radius", "6px")
     page.locator("#reader-ai-panel-close").click()
-    assert 1 in page.evaluate("window.__readerAIAborts")
-    set_mock(page, cached_summary())
+    assert waiting_request not in page.evaluate("window.__readerAIAborts")
     open_menu(page)
-    page.locator("#reader-ai-summary").click()
+    expect(page.locator("#reader-ai-resume-summary")).to_be_visible()
+    page.locator("#reader-ai-resume-summary").click()
+    expect(page.locator("#reader-ai-summary-waiting")).to_be_visible()
+    page.locator("#reader-ai-summary-cancel").click()
+    expect(page.locator("#reader-ai-summary-status")).to_have_text("生成已取消")
+    assert waiting_request in page.evaluate("window.__readerAIAborts")
+    set_mock(page, cached_summary())
+    page.locator("#reader-ai-summary-retry").click()
     expect(page.locator("#reader-ai-summary-status")).to_have_text("总结已完成 · 原文未被改写")
     expect(page.locator("#reader-ai-summary-copy")).not_to_contain_text("迟到结果")
     page.locator("#reader-ai-panel-close").click()

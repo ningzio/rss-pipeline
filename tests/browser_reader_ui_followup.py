@@ -147,7 +147,7 @@ def verify(browser, base, out, width, theme):
     original = page.locator("#article-content").text_content()
     page.screenshot(path=str(out / f"{label}-reader.png"))
     activate(page, "#reader-ai")
-    expect(page.locator("#reader-ai-menu [role=menuitem]")).to_have_count(2)
+    expect(page.locator("#reader-ai-menu [role=menuitem]:visible")).to_have_count(2)
     expect(page.locator("#reader-ai-menu")).not_to_contain_text("聊本文")
     page.screenshot(path=str(out / f"{label}-ai-menu.png"))
     set_mock(page, cached_summary())
