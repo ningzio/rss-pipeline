@@ -28,7 +28,7 @@ def geometry(page):
         return {x:r.x, y:r.y, width:r.width, height:r.height, right:r.right, bottom:r.bottom};
       };
       return Object.fromEntries(['.rail', '.rail-brand', '#view-rail', '#continuity-refresh',
-        '#refresh', '#sync-status', '#reader-account'].map(s => [s, box(s)]));
+        '.rail-settings', '#refresh', '#sync-status', '#reader-account'].map(s => [s, box(s)]));
     }""")
 
 
@@ -36,9 +36,13 @@ def check_order(page):
     bounds = geometry(page)
     account = bounds["#reader-account"]
     assert account["width"] >= 44 and account["height"] >= 44, bounds
-    expect(page.locator(".rail-settings")).to_be_hidden()
+    expect(page.locator(".rail-settings")).to_be_visible()
     expect(page.locator(".mobile-settings")).to_be_hidden()
+    settings = bounds[".rail-settings"]
+    refresh = bounds["#continuity-refresh"]
     assert account["right"] <= bounds[".rail"]["right"] + 1, bounds
+    assert settings["width"] >= 44 and settings["height"] >= 44, bounds
+    assert refresh["right"] <= settings["x"] and settings["right"] <= account["x"], bounds
     assert page.locator(".rail").evaluate("""node => {
       const account = document.querySelector('#reader-account').getBoundingClientRect();
       return [...node.children].every(child => {
@@ -47,8 +51,11 @@ def check_order(page):
       });
     }"""), bounds
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), bounds
-    page.locator("#reader-account").focus()
+    page.locator(".rail-settings").focus()
+    page.keyboard.press("Tab")
     expect(page.locator("#reader-account")).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(page.locator(".rail-settings")).to_be_focused()
     return bounds
 
 
@@ -95,6 +102,16 @@ def run(base, output, before_css=None):
                         if message.type == "error" else None)
                 label = f"{width}-{theme}"
                 page.goto(base + "/reader")
+                settle(page)
+                settings_entry = page.locator(".rail-settings")
+                expect(settings_entry).to_be_visible()
+                assert settings_entry.bounding_box()["width"] >= 44
+                settings_entry.tap() if width == 390 else settings_entry.click()
+                expect(page.locator("#settings-root")).to_be_visible()
+                expect(page.locator('#settings-root[data-tab="account"]')).to_be_visible()
+                page.screenshot(path=str(output / f"{label}-settings-entry.png"))
+                results["captures"].append(f"{label}-settings-entry.png")
+                page.locator(".settings-brand").click()
                 settle(page)
                 results["checks"][label + "-anonymous"] = check_order(page)
                 page.locator("#reader-account").click()
