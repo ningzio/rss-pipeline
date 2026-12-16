@@ -113,7 +113,7 @@ const listMeta = createListMeta({
 });
 let shareBusy = false;
 let sidebarWidth = 248;
-let settingsUI, settingsBookmark, settingsActive = false, settingsDepth = 0;
+let settingsUI, settingsMount, settingsBookmark, settingsActive = false, settingsDepth = 0;
 let preparationTimer;
 let refreshAfterSettings = false, settingsReturnAuthorized = false, settingsDirtyBack = false;
 let loadingScope = "", scopeController, scopeLoadPending = false;
@@ -228,33 +228,40 @@ async function openSettings(path = "/reader/settings", fromHistory = false) {
   }
   try {
     if (!settingsUI) {
-      const style = document.createElement("link");
-      style.rel = "stylesheet";
-      style.href = "/reader/assets/settings.css?v=20261216.002";
-      document.head.append(style);
-      const { mountSettings } = await import("./settings.js?v=20261216.002");
-      settingsUI = await mountSettings($("settings-root"), {
-        onReturn: (view) => {
-          if (view && settingsBookmark) {
-            settingsBookmark.readerOpen = false;
-            settingsBookmark.list = { ...settingsBookmark.list, view, source:"*", sourceIndex:false, listTop:0, focusKey:null, anchor:null };
-            state.readerOpen = false;
-            state.activeArticle = null;
-          }
-          settingsReturnAuthorized = true;
-          history.go(-Math.max(1, history.state?.settingsDepth || settingsDepth));
-        },
-        onNavigate: (next, { replace = false } = {}) => {
-          if (!settingsActive || location.pathname + location.search + location.hash === next) return;
-          if (replace) { history.replaceState(history.state, "", next); return; }
-          settingsDepth = (history.state?.settingsDepth || settingsDepth) + 1;
-          history.pushState({ settings: true, settingsDepth }, "", next);
-        },
-      });
+      // Initial read-state readiness and history navigation can both reenter
+      // while the settings module is loading. Mount its listeners only once.
+      settingsMount ||= (async () => {
+        const style = document.createElement("link");
+        style.rel = "stylesheet";
+        style.href = "/reader/assets/settings.css?v=20261216.002";
+        document.head.append(style);
+        const { mountSettings } = await import("./settings.js?v=20261216.002");
+        if (!settingsActive) return;
+        settingsUI = mountSettings($("settings-root"), {
+          onReturn: (view) => {
+            if (view && settingsBookmark) {
+              settingsBookmark.readerOpen = false;
+              settingsBookmark.list = { ...settingsBookmark.list, view, source:"*", sourceIndex:false, listTop:0, focusKey:null, anchor:null };
+              state.readerOpen = false;
+              state.activeArticle = null;
+            }
+            settingsReturnAuthorized = true;
+            history.go(-Math.max(1, history.state?.settingsDepth || settingsDepth));
+          },
+          onNavigate: (next, { replace = false } = {}) => {
+            if (!settingsActive || location.pathname + location.search + location.hash === next) return;
+            if (replace) { history.replaceState(history.state, "", next); return; }
+            settingsDepth = (history.state?.settingsDepth || settingsDepth) + 1;
+            history.pushState({ settings: true, settingsDepth }, "", next);
+          },
+        });
+      })().finally(() => { settingsMount = null; });
+      await settingsMount;
       return;
     }
     await settingsUI.navigate(path);
   } catch {
+    if (!settingsActive) return;
     $("settings-root").replaceChildren();
     const message = document.createElement("p");
     message.textContent = "设置暂时无法载入，请返回阅读后重试。";
