@@ -14,6 +14,8 @@ import { mountReadChrome } from "./read-preferences.js?v=20261216.003";
 import { mountReaderAI } from "./reader-ai.js?v=20261216.003";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
+const NAV_PREFERENCE_KEY = "rss-reader:mobile-nav:v1";
+const DEFAULT_MOBILE_VIEWS = ["article", "social", "picture", "video", "podcast", "notification"];
 const READ_UNDO_MS = 6000;
 let pendingReadUndo = null;
 let readUndoTimer;
@@ -58,6 +60,7 @@ const state = {
   activeView: "article",
   activeSource: "*",
   unreadOnly: false,
+  todayOnly: false,
   sourceIndex: false,
   sourceQuery: "",
   navigationKeys: [],
@@ -77,7 +80,9 @@ const state = {
   pendingSelection: null,
   restorePending: true,
   filtersOpen: false,
+  mobileViews: [...DEFAULT_MOBILE_VIEWS],
 };
+let mobileNavDraft = null;
 const lightbox = { images: [], index: 0, trigger: null, fallback: false };
 const social = createSocialRenderer({ safeFragment: safeArticleFragment, displayTitle, relativeTime, exactTime });
 const media = createMediaRenderer({ safeFragment: safeArticleFragment, imageRoot: $("timeline-scroll"), title: displayTitle, source: sourceLabel, relativeTime, exactTime });
@@ -140,6 +145,27 @@ function menuCount(view, source = "*") {
     readKey: readKey({ workflowId: item.feed_id, guid: item.guid }),
   })).length;
   return { total: entries.length, unread };
+}
+
+function localDateKey(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0")
+    + "-" + String(date.getDate()).padStart(2, "0");
+}
+
+function countResult(view, source = "*", { today = false, unreadOnly = false } = {}) {
+  if (!countKnown(view)) return null;
+  const records = viewCounts.views[view].entries;
+  const feed = source === "*" ? null : state.feeds.find(item => subscriptionIdentity(item) === source);
+  const day = localDateKey(new Date());
+  const scoped = records.filter(item => (source === "*" || item.feed_id === feed?.id)
+    && (!today || view !== "article" || localDateKey(item.published) === day));
+  const unread = scoped.filter(item => !item.read && !isRead({
+    workflowId: item.feed_id, guid: item.guid,
+    readKey: readKey({ workflowId: item.feed_id, guid: item.guid }),
+  }));
+  return { total: unreadOnly ? unread.length : scoped.length, unread: unread.length };
 }
 
 function scheduleViewCounts(force = false) {
@@ -347,6 +373,7 @@ function selectList(view, source, resetSources = false) {
   }
   listRestore = null;
   state.activeView = normalizeView(view);
+  if (state.activeView !== "article") state.todayOnly = false;
   state.activeSource = source;
   state.sourceIndex = false;
   state.sourceQuery = "";
@@ -428,8 +455,15 @@ function initializeShell() {
     sidebarCollapsed = saved?.collapsed === true;
     if (Number.isFinite(saved?.width)) sidebarWidth = saved.width;
   } catch { /* Ignore unavailable or malformed preferences. */ }
+  try {
+    const saved = JSON.parse(localStorage.getItem(NAV_PREFERENCE_KEY));
+    if (Array.isArray(saved?.views) && saved.views.length === VIEWS.length
+        && new Set(saved.views).size === VIEWS.length
+        && saved.views.every(id => VIEWS.some(view => view.id === id))) state.mobileViews = saved.views;
+  } catch { /* Use the approved four-view defaults. */ }
   if (history.state?.list) {
     state.unreadOnly = Boolean(history.state.list.unreadOnly);
+    state.todayOnly = Boolean(history.state.list.todayOnly);
     state.sourceIndex = Boolean(history.state.list.sourceIndex);
     state.sourceQuery = history.state.list.sourceQuery || "";
     $("continuity-source-search").value = state.sourceQuery;
@@ -485,8 +519,10 @@ function isRead(entry) { return readState.isRead(entry); }
 function markRead(entry) { void readState.mark(entry); }
 
 function restoreReadUndoFocus() {
+  const markRead = $("mark-workflow-read");
   const target = $("image-lightbox").open ? $("lightbox-close") : state.readerOpen ? $("article-title")
-    : !$("mark-workflow-read").hidden ? $("mark-workflow-read") : $("timeline-heading");
+    : !markRead.hidden && !markRead.disabled ? markRead
+      : !$("toggle-workflows").hidden ? $("toggle-workflows") : $("timeline-heading");
   target?.focus({ preventScroll: true });
 }
 
@@ -1021,9 +1057,13 @@ function entryCountUnit(view) {
 }
 
 function renderUnreadSummary() {
-  const value = menuCount(state.activeView, state.activeSource);
-  $("unread-summary").textContent = value
-    ? value.unread + unreadUnit(state.activeView) : unavailableCount();
+  const value = countResult(state.activeView, state.activeSource, {
+    today: state.todayOnly, unreadOnly: state.unreadOnly,
+  });
+  const label = value ? state.activeView === "notification"
+    ? value.total + " " + entryCountUnit(state.activeView) + " · " + value.unread + unreadUnit(state.activeView)
+    : value.unread + unreadUnit(state.activeView) : unavailableCount();
+  $("unread-summary").textContent = label;
   $("continuity-summary").textContent = $("unread-summary").textContent;
 }
 
@@ -1094,8 +1134,81 @@ function scopedEntries() {
 }
 
 function filteredEntries() {
-  const entries = scopedEntries();
-  return state.unreadOnly && ["article", "social", "picture", "video", "notification"].includes(state.activeView) ? entries.filter(entry => !isRead(entry)) : entries;
+  let entries = scopedEntries();
+  if (state.todayOnly && state.activeView === "article") {
+    const today = localDateKey(new Date());
+    entries = entries.filter(entry => localDateKey(entry.published) === today);
+  }
+  return state.unreadOnly && ["article", "social", "picture", "video", "notification"].includes(state.activeView)
+    ? entries.filter(entry => !isRead(entry)) : entries;
+}
+
+function renderMobileMore() {
+  const pinned = new Set(state.mobileViews.slice(0, 4));
+  const panel = $("mobile-more-views");
+  panel.replaceChildren(...VIEWS.filter(view => !pinned.has(view.id)).map(view => {
+    const source = $("view-bottom").querySelector('[data-view="' + view.id + '"]');
+    const button = document.createElement("button");
+    button.type = "button"; button.className = "mobile-more-view";
+    button.dataset.view = view.id; button.setAttribute("aria-current", String(state.activeView === view.id));
+    const visual = document.createElement("span"); visual.className = "mobile-more-icon"; visual.innerHTML = view.icon;
+    const label = document.createElement("span"); label.textContent = view.title;
+    const count = document.createElement("span"); count.className = "mobile-more-count";
+    count.textContent = source?.dataset.countUnread || "0";
+    button.append(visual, label, count);
+    return button;
+  }));
+  const currentInMore = !pinned.has(state.activeView);
+  const more = $("view-bottom").querySelector("#mobile-more-trigger");
+  more?.classList.toggle("active", currentInMore);
+  more?.setAttribute("aria-label", currentInMore
+    ? "更多，当前视图为" + VIEWS.find(view => view.id === state.activeView).title
+    : "更多视图");
+}
+
+function renderMobileNavEditor() {
+  const order = mobileNavDraft || [...state.mobileViews];
+  const list = $("mobile-nav-order");
+  list.replaceChildren(...order.map((id, index) => {
+    const view = VIEWS.find(item => item.id === id);
+    const row = document.createElement("li");
+    row.className = index < 4 ? "pinned" : "overflow";
+    const name = document.createElement("span"); name.textContent = view.title;
+    const position = document.createElement("small"); position.textContent = index < 4 ? "底栏第 " + (index + 1) + " 位" : "更多视图";
+    const up = document.createElement("button"); up.type = "button"; up.textContent = "上移";
+    up.setAttribute("aria-label", "上移" + view.title); up.disabled = index === 0;
+    const down = document.createElement("button"); down.type = "button"; down.textContent = "下移";
+    down.setAttribute("aria-label", "下移" + view.title); down.disabled = index === order.length - 1;
+    up.addEventListener("click", () => {
+      [mobileNavDraft[index - 1], mobileNavDraft[index]] = [mobileNavDraft[index], mobileNavDraft[index - 1]];
+      renderMobileNavEditor(); $("mobile-nav-order").querySelectorAll("button")[Math.max(0, (index - 1) * 2 + 1)]?.focus();
+    });
+    down.addEventListener("click", () => {
+      [mobileNavDraft[index + 1], mobileNavDraft[index]] = [mobileNavDraft[index], mobileNavDraft[index + 1]];
+      renderMobileNavEditor(); $("mobile-nav-order").querySelectorAll("button")[(index + 1) * 2]?.focus();
+    });
+    row.append(name, position, up, down);
+    return row;
+  }));
+}
+
+function openMobileMore() {
+  renderMobileMore();
+  $("view-bottom").querySelector("#mobile-more-trigger")?.setAttribute("aria-expanded", "true");
+  $("mobile-more").showModal();
+  $("mobile-more").querySelector(".mobile-more-view")?.focus({ preventScroll: true });
+}
+
+function saveMobileViews() {
+  const views = mobileNavDraft?.length === VIEWS.length ? [...mobileNavDraft] : [...DEFAULT_MOBILE_VIEWS];
+  try { localStorage.setItem(NAV_PREFERENCE_KEY, JSON.stringify({ views })); }
+  catch {
+    const notice = $("reader-notice");
+    notice.textContent = "无法保存本机底栏偏好，本次会话仍保留当前顺序。";
+    notice.hidden = false;
+  }
+  state.mobileViews = views; mobileNavDraft = null;
+  renderFilters();
 }
 
 function sourceMonogram(title, imageURL = "") {
@@ -1211,7 +1324,9 @@ function reconcileSourceSelection() {
 
 function renderFilters() {
   for (const nav of [$("view-rail"), $("view-bottom")]) {
-    for (const view of VIEWS) {
+    const orderedViews = nav.id === "view-bottom"
+      ? state.mobileViews.map(id => VIEWS.find(view => view.id === id)).filter(Boolean) : VIEWS;
+    for (const [index, view] of orderedViews.entries()) {
       let button = nav.querySelector('[data-view="' + view.id + '"]');
       if (!button) {
         button = document.createElement("button");
@@ -1238,8 +1353,23 @@ function renderFilters() {
         ? value.unread + " 条未读" : countFailed
           ? "计数暂不可用" : "正在读取计数"));
       button.title = value ? "未读数" : countFailed ? "计数暂不可用，刷新后重试" : "正在读取计数";
+      button.hidden = nav.id === "view-bottom" && index >= 4;
+      if (nav.children[index] !== button) nav.insertBefore(button, nav.children[index] || null);
+    }
+    if (nav.id === "view-bottom") {
+      let more = nav.querySelector("#mobile-more-trigger");
+      if (!more) {
+        more = document.createElement("button"); more.id = "mobile-more-trigger";
+        more.type = "button"; more.className = "bottom-link bottom-more";
+        more.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4" cy="10" r="1"/><circle cx="10" cy="10" r="1"/><circle cx="16" cy="10" r="1"/></svg><span>更多</span>';
+        more.setAttribute("aria-haspopup", "dialog"); more.setAttribute("aria-controls", "mobile-more");
+        more.addEventListener("click", () => openMobileMore());
+      }
+      more.setAttribute("aria-expanded", String($("mobile-more").open));
+      nav.append(more);
     }
   }
+  renderMobileMore();
   const sources = [{ id: "*", title: "全部" }, ...sourcesForView()];
   const nav = $("feed-filters");
   const existing = new Map(Array.from(nav.children, (node) => [node.dataset.source, node]));
@@ -1312,8 +1442,12 @@ function renderTimeline() {
       ? "Enter 打开通知　J / K 切换通知" : state.activeView === "picture"
         ? "Enter 打开图文　J / K 切换图文" : "Enter 打开文章　J / K 切换文章";
   $("list-keyboard-hint").hidden = state.activeView === "podcast";
-  const unread = unreadCount(scopedEntries());
+  const unread = unreadCount(entries);
   $("mark-workflow-read").hidden = state.activeView === "podcast" || unread === 0;
+  $("mark-workflow-read").textContent = "将当前结果标为已读";
+  $("today-filter").hidden = state.sourceIndex || state.activeView !== "article";
+  $("today-filter").setAttribute("aria-pressed", String(state.todayOnly));
+  $("today-filter").classList.toggle("active", state.todayOnly);
   $("toggle-workflows").setAttribute("aria-expanded", String(state.sourceIndex || state.filtersOpen));
   $("toggle-workflows").setAttribute("aria-controls", document.body.classList.contains("continuity") ? "continuity-source-index" : "workflow-navigation");
   for (const button of document.querySelectorAll("[data-read-filter]")) {
@@ -1380,10 +1514,17 @@ function renderTimeline() {
       : state.activeView === "notification" ? "所有通知仍在这里，可以切回全部继续查看。"
         : "所有" + unreadNoun + "仍在这里，可以切回全部继续阅读。";
   }
-  $("empty-action").hidden = !unreadEmpty && (failed || (!noSources && !source)
+  const todayEmpty = !failed && !sourceMessage && state.todayOnly
+    && state.activeView === "article" && !entries.length && !state.loading;
+  if (todayEmpty) {
+    $("empty-title").textContent = "今天还没有新文章";
+    $("empty-copy").textContent = "可以查看全部历史文章，或稍后刷新。";
+  }
+  $("empty-action").hidden = !todayEmpty && !unreadEmpty && (failed || (!noSources && !source)
     || (noSources && state.activeView === "article"));
-  $("empty-action").textContent = unreadEmpty ? "查看全部" + unreadNoun : noSources ? "查看文章" : "查看全部" + view.title;
-  $("empty-action").dataset.action = unreadEmpty ? "all-entries" : noSources ? "articles" : "all-sources";
+  $("empty-action").textContent = todayEmpty ? "查看全部历史文章"
+    : unreadEmpty ? "查看全部" + unreadNoun : noSources ? "查看文章" : "查看全部" + view.title;
+  $("empty-action").dataset.action = todayEmpty || unreadEmpty ? "all-entries" : noSources ? "articles" : "all-sources";
   restoreListPosition();
 }
 
@@ -1424,7 +1565,7 @@ function updateReadState() {
     if (entry) updateEntryState(button.querySelector(".entry") || button, entry);
   }
   renderFilters();
-  const unread = unreadCount(scopedEntries());
+  const unread = unreadCount(filteredEntries());
   $("mark-workflow-read").hidden = unread === 0 || state.sourceIndex;
   $("mark-workflow-read").disabled = readUndoStarting || !!readState.pendingSubject;
   // Read typography can resize rows; preserve position instead of treating
@@ -1592,7 +1733,7 @@ function listAnchor(focusKey) {
 
 function snapshotList(focusKey = document.activeElement?.closest("[data-entry]")?.dataset.entry || null) {
   return {
-    view: state.activeView, source: state.activeSource, unreadOnly: state.unreadOnly,
+    view: state.activeView, source: state.activeSource, unreadOnly: state.unreadOnly, todayOnly: state.todayOnly,
     sourceIndex: state.sourceIndex, sourceQuery: state.sourceQuery,
     listTop: $("timeline-scroll").scrollTop, sourceTop: $("feed-filters").scrollTop,
     windowY: window.scrollY, focusKey, anchor: listAnchor(focusKey),
@@ -1604,6 +1745,7 @@ function restoreListPosition() {
   if (!snapshot) return;
   if (state.activeView !== snapshot.view || state.activeSource !== snapshot.source
       || state.unreadOnly !== Boolean(snapshot.unreadOnly) || state.sourceIndex !== Boolean(snapshot.sourceIndex)
+      || state.todayOnly !== Boolean(snapshot.todayOnly)
       || state.sourceQuery !== (snapshot.sourceQuery || "")) {
     listRestore = null;
     return;
@@ -1779,9 +1921,11 @@ function restoreList(snapshot) {
   if (!snapshot) return;
   listRestore = snapshot;
   if (state.activeView !== snapshot.view || state.activeSource !== snapshot.source || state.unreadOnly !== Boolean(snapshot.unreadOnly)
+      || state.todayOnly !== Boolean(snapshot.todayOnly)
       || state.sourceIndex !== Boolean(snapshot.sourceIndex) || state.sourceQuery !== (snapshot.sourceQuery || "")) {
     state.unreadOnly = Boolean(snapshot.unreadOnly);
     state.activeView = normalizeView(snapshot.view);
+    state.todayOnly = Boolean(snapshot.todayOnly) && normalizeView(snapshot.view) === "article";
     state.activeSource = snapshot.source || "*";
     state.sourceIndex = Boolean(snapshot.sourceIndex);
     state.sourceQuery = snapshot.sourceQuery || "";
@@ -2193,6 +2337,13 @@ function selectReadFilter(button) {
   renderTimeline(); $("timeline-scroll").scrollTop = 0;
   history.replaceState({ ...history.state, list: snapshotList() }, "");
 }
+$("today-filter").addEventListener("click", () => {
+  if (state.activeView !== "article") return;
+  state.todayOnly = !state.todayOnly;
+  renderTimeline();
+  $("timeline-scroll").scrollTop = 0;
+  history.replaceState({ ...history.state, list: snapshotList() }, "");
+});
 for (const button of document.querySelectorAll("[data-read-filter]")) {
   button.addEventListener("click", () => selectReadFilter(button));
   button.addEventListener("keydown", event => {
@@ -2246,9 +2397,40 @@ for (const nav of [$("view-rail"), $("view-bottom")]) nav.addEventListener("clic
   const button = event.target.closest("[data-view]");
   if (button) selectView(button.dataset.view);
 });
+$("mobile-more-views").addEventListener("click", event => {
+  const button = event.target.closest("[data-view]");
+  if (!button) return;
+  $("mobile-more").close();
+  selectView(button.dataset.view);
+});
+$("mobile-more-close").addEventListener("click", () => $("mobile-more").close());
+$("mobile-more").addEventListener("close", () => {
+  $("view-bottom").querySelector("#mobile-more-trigger")?.setAttribute("aria-expanded", "false");
+  $("view-bottom").querySelector("#mobile-more-trigger")?.focus({ preventScroll: true });
+});
+$("mobile-more").addEventListener("cancel", () => {
+  $("view-bottom").querySelector("#mobile-more-trigger")?.setAttribute("aria-expanded", "false");
+});
+$("edit-mobile-nav").addEventListener("click", () => {
+  mobileNavDraft = [...state.mobileViews]; renderMobileNavEditor();
+  $("mobile-nav-editor").showModal();
+  $("mobile-nav-order").querySelector("button:not(:disabled)")?.focus({ preventScroll: true });
+});
+$("mobile-nav-reset").addEventListener("click", () => {
+  mobileNavDraft = [...DEFAULT_MOBILE_VIEWS]; renderMobileNavEditor();
+  $("mobile-nav-order").querySelector("button:not(:disabled)")?.focus({ preventScroll: true });
+});
+$("mobile-nav-cancel").addEventListener("click", () => {
+  mobileNavDraft = null; $("mobile-nav-editor").close();
+});
+$("mobile-nav-editor").addEventListener("cancel", () => { mobileNavDraft = null; });
+$("mobile-nav-save").addEventListener("click", () => {
+  saveMobileViews(); $("mobile-nav-editor").close();
+  if ($("mobile-more").open) $("mobile-more").close();
+});
 $("empty-action").addEventListener("click", () => {
   if ($("empty-action").dataset.action === "all-entries") {
-    state.unreadOnly = false; selectList(state.activeView, state.activeSource); return;
+    state.unreadOnly = false; state.todayOnly = false; selectList(state.activeView, state.activeSource); return;
   }
   if ($("empty-action").dataset.action === "articles") selectView("article");
   else selectList(state.activeView, "*");
@@ -2406,6 +2588,8 @@ const readerAI = mountReaderAI({
   menu: $("reader-ai-menu"),
   summaryAction: $("reader-ai-summary"),
   translationAction: $("reader-ai-translation-action"),
+  resumeSummary: $("reader-ai-resume-summary"),
+  resumeTranslation: $("reader-ai-resume-translation"),
   panel: $("reader-ai-panel"),
   panelClose: $("reader-ai-panel-close"),
   summaryStatus: $("reader-ai-summary-status"),
@@ -2413,10 +2597,12 @@ const readerAI = mountReaderAI({
   summaryCopy: $("reader-ai-summary-copy"),
   summaryError: $("reader-ai-summary-error"),
   summaryRetry: $("reader-ai-summary-retry"),
+  summaryCancel: $("reader-ai-summary-cancel"),
   copyButton: $("reader-ai-copy"),
   translation: $("reader-ai-translation"),
   translationHeading: $("reader-ai-translation-heading"),
   translationClose: $("reader-ai-translation-close"),
+  translationCancel: $("reader-ai-translation-cancel"),
   translationState: $("reader-ai-translation-state"),
   translationError: $("reader-ai-translation-error"),
   translationRetry: $("reader-ai-translation-retry"),

@@ -45,7 +45,7 @@
             <div class="header-bottom">
               <span class="list-summary"><span id="list-title">全部文章</span> / <span id="unread-summary"></span></span>
               <button id="toggle-workflows" class="source-picker" type="button" aria-label="选择来源：全部，0 篇未读" aria-expanded="false" aria-controls="workflow-navigation"><span id="source-picker-name">全部</span><span id="source-picker-count">0</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7 5 5 5-5"/></svg></button>
-              <div class="continuity-only entry-filters" role="radiogroup" aria-label="条目状态"><button type="button" role="radio" data-read-filter="all" aria-checked="true" tabindex="0">全部</button><button type="button" role="radio" data-read-filter="unread" aria-checked="false" tabindex="-1">未读</button></div>
+              <div class="continuity-only entry-filters" aria-label="筛选条目"><button id="today-filter" type="button" aria-pressed="false">今天</button><div role="radiogroup" aria-label="条目状态"><button type="button" role="radio" data-read-filter="all" aria-checked="true" tabindex="0">全部</button><button type="button" role="radio" data-read-filter="unread" aria-checked="false" tabindex="-1">未读</button></div></div>
               <button id="mark-workflow-read" class="text-button" type="button" hidden>全部标为已读</button>
             </div>
           </div>
@@ -67,6 +67,19 @@
     </section>
     <nav id="view-bottom" class="bottom-nav" aria-label="阅读视图"></nav>
   </main>
+  <dialog id="mobile-more" class="mobile-more" aria-labelledby="mobile-more-title">
+    <div class="mobile-more-head"><h2 id="mobile-more-title">更多视图</h2><button id="mobile-more-close" type="button" class="icon" aria-label="关闭更多视图">×</button></div>
+    <div id="mobile-more-views" class="mobile-more-views"></div>
+    <button id="edit-mobile-nav" type="button" class="mobile-nav-edit">编辑底栏</button>
+  </dialog>
+  <dialog id="mobile-nav-editor" class="mobile-nav-editor" aria-labelledby="mobile-nav-editor-title">
+    <header><h2 id="mobile-nav-editor-title">编辑底栏</h2><p>选择四个常用视图并调整顺序。「更多」始终保留在最后。</p></header>
+    <ol id="mobile-nav-order" class="mobile-nav-order"></ol>
+    <div class="mobile-nav-editor-actions">
+      <button id="mobile-nav-reset" type="button">恢复默认</button><span></span>
+      <button id="mobile-nav-cancel" type="button">取消</button><button id="mobile-nav-save" type="button" class="primary">保存</button>
+    </div>
+  </dialog>
   <button id="source-scrim" class="source-scrim" type="button" aria-label="关闭来源选择器" hidden></button>
   <dialog id="reader-layer" class="reader-layer" aria-modal="true" aria-labelledby="article-title">
     <header id="reader-bar" class="reader-bar">
@@ -95,6 +108,8 @@
       <button id="back-to-top" class="reader-tool icon" type="button" aria-label="回到顶部" data-tip="回到顶部" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h12m-6 14V7m-5 5 5-5 5 5"/></svg></button>
     </div>
     <div id="reader-ai-menu" class="reader-ai-menu" role="menu" aria-label="AI 助手" hidden>
+      <button id="reader-ai-resume-summary" type="button" role="menuitem" hidden><span>继续查看总结</span></button>
+      <button id="reader-ai-resume-translation" type="button" role="menuitem" hidden><span>继续查看翻译</span></button>
       <button id="reader-ai-summary" type="button" role="menuitem"><span>快速总结</span></button>
       <button id="reader-ai-translation-action" type="button" role="menuitem"><span>全文翻译</span><span class="reader-ai-menu-note">译为简体中文</span></button>
     </div>
@@ -114,6 +129,7 @@
           <button id="reader-ai-summary-retry" type="button" class="reader-ai-action-primary">重试生成</button>
         </div>
         <div class="reader-ai-panel-actions">
+          <button id="reader-ai-summary-cancel" type="button" class="reader-ai-action" hidden>取消生成</button>
           <button id="reader-ai-copy" type="button" class="reader-ai-action" hidden><span class="reader-ai-copy-label">复制要点</span><span class="reader-ai-copy-width" aria-hidden="true">复制要点</span></button>
         </div>
       </div>
@@ -125,7 +141,7 @@
           <button type="button" data-translation-focus="original" aria-pressed="true">原文优先</button>
           <button type="button" data-translation-focus="translated" aria-pressed="false">译文优先</button>
         </div>
-        <button id="reader-ai-translation-close" class="reader-ai-action" type="button">返回原文</button>
+        <div class="reader-ai-translation-actions"><button id="reader-ai-translation-cancel" class="reader-ai-action" type="button" hidden>取消翻译</button><button id="reader-ai-translation-close" class="reader-ai-action" type="button">收起翻译</button></div>
       </header>
       <div id="reader-ai-translation-state" class="reader-ai-translation-state" role="status" aria-live="polite" hidden></div>
       <div id="reader-ai-translation-error" class="reader-ai-error reader-ai-translation-error" role="alert" hidden>
