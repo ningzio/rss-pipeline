@@ -160,6 +160,21 @@ def menus(page, output, label, mobile):
     expect(options).not_to_have_attribute("open", "")
     expect(options.locator("summary")).to_be_focused()
     activate(options.locator("summary"))
+    recent_order = page.locator(".podcast-entry .podcast-title").all_text_contents()
+    recent = options.get_by_role("button", name="最近可听", exact=True)
+    activate(recent)
+    expect(options).to_have_attribute("open", "")
+    oldest = options.get_by_role("button", name="最早可听", exact=True)
+    expect(oldest).to_have_text("最早可听")
+    oldest_order = page.locator(".podcast-entry .podcast-title").all_text_contents()
+    assert oldest_order != recent_order, {"recent": recent_order, "oldest": oldest_order}
+    activate(oldest)
+    expect(options.get_by_role("button", name="最近可听", exact=True)).to_have_text("最近可听")
+    assert page.locator(".podcast-entry .podcast-title").all_text_contents() == recent_order
+    page.keyboard.press("Escape")
+    expect(options).not_to_have_attribute("open", "")
+    expect(options.locator("summary")).to_be_focused()
+    activate(options.locator("summary"))
     # The filter popover covers the first row; use the next visible summary.
     activate(second.locator("summary"))
     expect(options).not_to_have_attribute("open", "")

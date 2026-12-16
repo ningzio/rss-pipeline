@@ -707,7 +707,14 @@ export function createAudioController(hooks) {
     });
     const mine = button("我的听单", () => { personal = !personal; mine.setAttribute("aria-pressed", String(personal)); hooks.changed(); });
     mine.setAttribute("aria-pressed", "false");
-    const sort = button("最近可听", () => { oldest = !oldest; sort.textContent = oldest ? "最早可听" : "最近可听"; hooks.changed(); });
+    const sort = button("最近可听", () => {
+      oldest = !oldest;
+      const label = oldest ? "最早可听" : "最近可听";
+      sort.textContent = label;
+      sort.setAttribute("aria-label", label);
+      sort.title = label;
+      hooks.changed();
+    });
     advanced.append(kinds, select, mine, sort, button("私有订阅", () => openPanel("subscription")));
     options.append(summary, advanced); filters.append(quick, options);
   }
