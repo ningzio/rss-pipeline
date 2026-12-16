@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-VERSION = "20261214.005"
+VERSION = "20261216.002"
 MODULE = f"/reader/assets/read-state.js?v={VERSION}"
 
 

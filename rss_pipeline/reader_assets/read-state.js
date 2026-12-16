@@ -1,4 +1,4 @@
-import { IdentityAdapter, expire, refreshIdentity } from "./identity.js?v=20261214.005";
+import { IdentityAdapter, expire, refreshIdentity } from "./identity.js?v=20261216.002";
 
 export const LEGACY_PREFIX = "rss-reader:read:v1:";
 const PREFERENCES = "rss-reader:preferences:v1";
