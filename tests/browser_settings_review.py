@@ -253,6 +253,14 @@ def run(base, output, baseline_assets=None):
                 box = geometry(page.locator("#settings-root"))
                 shot("long-provider")
                 verify("long_provider_no_overflow", box["scrollWidth"] <= box["clientWidth"] + 1, box)
+                if not baseline_assets:
+                    expect(page.get_by_role("heading", name="UnbrokenProvider" * 25,
+                                            exact=True)).to_be_visible()
+                    parent = page.locator(".settings-crumb")
+                    verify("detail_return_does_not_repeat_title", parent.inner_text().strip() == "密钥")
+                    parent.get_by_role("link", name="密钥", exact=True).click()
+                    expect(page.get_by_role("button", name="添加提供商", exact=True)).to_be_visible()
+                    expect(page).to_have_url(base + "/reader/settings?tab=ai")
                 page.unroute("**/admin/api/config", long_names)
 
                 page.goto(base + "/reader/settings?tab=ai")

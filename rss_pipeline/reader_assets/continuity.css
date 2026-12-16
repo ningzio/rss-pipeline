@@ -517,8 +517,8 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
   .continuity-viewer .lightbox-toolbar, .continuity-viewer .lightbox-footer { will-change:auto; }
 }
 
-/* The same brand, refresh and account controls lead reader and settings. */
-.continuity .rail-settings {display:none}
+/* The same brand, refresh, settings and account controls lead reader and settings. */
+.continuity .rail-settings {display:inline-flex;margin:0}
 .continuity .continuity-refresh {display:inline-flex;margin-left:auto}
 .continuity .header-tools #refresh {display:none}
 @media(max-width:767px) {

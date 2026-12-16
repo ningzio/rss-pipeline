@@ -414,7 +414,7 @@ export function mountSettings(root, { onReturn = (view) => { location.href = "/r
         if (id) {
           const parent = element("div", "settings-crumb");
           const link = element("a"); link.href = `${BASE}/${category}`; link.dataset.route = category; link.textContent = isAI ? "密钥" : "聚合";
-          parent.append(link, element("span", "", " / "), element("span", "", isAI ? editor.draft.ai.providers.find((entry) => entry.id === id)?.name || id : editor.draft.workflows.find((entry) => entry.id === id)?.title || id));
+          parent.append(link);
           stage.prepend(parent);
         }
         if (!id) stage.prepend(intro(isAI ? "密钥" : "聚合", isAI ? "提供商、模型和连接密钥。已有密钥只显示配置状态。" : "组合多个来源与处理动作，生成公开 RSS 订阅。"));
