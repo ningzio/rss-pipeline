@@ -151,7 +151,7 @@ def presentation(page, output, label, width):
     expect(page.locator("#reader-layer")).to_be_hidden()
     expect(page.locator(".entry.read")).to_have_count(1)
     expect(page.locator(".entry.read .entry-title")).to_have_css("font-weight", "400")
-    expect(page.locator("#unread-summary")).to_have_text("23 条未读")
+    expect(page.locator("#unread-summary")).to_have_text("24 条通知 · 23 条未读")
     expect(page.locator('#view-rail [data-view="notification"] .count')).to_have_text("23")
     capture(page, output, label + "-read", detail=True)
     return measured
@@ -173,7 +173,7 @@ def read_projection(page, output, label):
     capture(page, output, label + "-sources")
     page.locator(".continuity-source-row").filter(has_text="更新通知").click()
     expect(page.locator(".entry")).to_have_count(16)
-    expect(page.locator("#unread-summary")).to_have_text("15 条未读")
+    expect(page.locator("#unread-summary")).to_have_text("16 条通知 · 15 条未读")
     page.locator("#toggle-workflows").click()
     page.locator('.continuity-source-row[data-source="*"]').click()
     page.locator('[data-read-filter="unread"]').click()
@@ -186,18 +186,18 @@ def read_projection(page, output, label):
     expect(page.locator("#empty-title")).to_have_text("没有未读通知")
     expect(page.locator("#empty-copy")).to_contain_text("所有通知仍在这里")
     expect(page.locator("#empty-action")).to_have_text("查看全部通知")
-    expect(page.locator("#unread-summary")).to_have_text("0 条未读")
+    expect(page.locator("#unread-summary")).to_have_text("0 条通知 · 0 条未读")
     expect(page.locator('#view-rail [data-view="notification"] .count')).to_have_text("0")
     assert page.locator(".entry-filters").bounding_box() == filter_box
     capture(page, output, label + "-unread-empty")
     page.locator("#undo-read").click()
     expect(page.locator(".entry.unread")).to_have_count(23)
-    expect(page.locator("#unread-summary")).to_have_text("23 条未读")
+    expect(page.locator("#unread-summary")).to_have_text("23 条通知 · 23 条未读")
     page.locator("#mark-workflow-read").click()
     expect(page.locator("#undo-read")).to_be_enabled()
     expect(page.locator("#read-undo-toast")).to_be_hidden(timeout=8000)
     page.reload()
-    expect(page.locator("#unread-summary")).to_have_text("0 条未读")
+    expect(page.locator("#unread-summary")).to_have_text("0 条通知 · 0 条未读")
     expect(page.locator(".entry")).to_have_count(0)
     page.locator("#empty-action").click()
     expect(page.locator(".entry.read")).to_have_count(24)
@@ -231,7 +231,11 @@ def case(browser, base, output, width, theme, mode="normal"):
     page.on("request", lambda r: requests.append({"method": r.method, "url": r.url,
                                                  "body": r.post_data}))
     page.goto(base + "/reader")
-    choose(page, "notification")
+    if width < 768:
+        page.locator("#mobile-more-trigger").click()
+        page.locator('#mobile-more [data-view="notification"]').click()
+    else:
+        choose(page, "notification")
     label = f"{width}-{theme}-{mode}"
     result = {"fixture": {key: value for key, value in fixture.items() if key != "held"}}
     if mode == "loading":
@@ -269,7 +273,7 @@ def case(browser, base, output, width, theme, mode="normal"):
             capture(page, output, label + "-sources")
             page.keyboard.press("Enter")
             expect(page.locator(".entry")).to_have_count(16)
-            expect(page.locator("#unread-summary")).to_have_text("16 条未读")
+            expect(page.locator("#unread-summary")).to_have_text("16 条通知 · 16 条未读")
             result["single_source_search_removed_without_affecting_selection"] = True
     else:
         expect(page.locator("#empty-state")).to_be_visible()
