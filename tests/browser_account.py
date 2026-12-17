@@ -183,11 +183,14 @@ def run(base, output, widths=None):
                 capture(page, prefix + "-reader")
                 page.locator("#reader-account").click()
                 guest_menu = page.locator("dialog.ac-menu[open]")
-                expect(guest_menu).to_contain_text("公开阅读可以继续，登录后同步已读与收藏。")
+                expect(guest_menu).to_contain_text("公开阅读可以继续，登录后同步已读状态。")
+                expect(guest_menu).not_to_contain_text("收藏")
                 expect(guest_menu.locator(".ac-menu-items a")).to_have_count(0)
                 capture(page, prefix + "-guest-account-menu")
                 guest_menu.get_by_role("button", name="登录", exact=True).click()
                 modal = page.locator("dialog.account-dialog").last
+                expect(modal).to_contain_text("同步已读状态，在另一台设备继续阅读。")
+                expect(modal).not_to_contain_text("收藏")
                 expect(modal.locator(".ac-provider")).to_have_count(1)
                 assert ctx.request.get(base + "/reader/api/auth/providers").json()[
                     "providers"
@@ -198,6 +201,21 @@ def run(base, output, widths=None):
                 result["checks"].append(
                     prefix + ": intentional login entry, Google-only providers, Escape and targets"
                 )
+
+                page.goto(base + "/reader/account")
+                anonymous_account = page.locator(".account-page")
+                expect(anonymous_account).to_contain_text("登录后管理账户")
+                expect(anonymous_account).not_to_contain_text("收藏")
+                capture(page, prefix + "-anonymous-account")
+
+                page.goto(base + "/reader/settings?tab=account")
+                account_settings = page.locator(".settings-account-panel")
+                expect(account_settings).to_contain_text("账户与登录")
+                expect(account_settings).to_contain_text(
+                    "公开阅读可以继续，登录后同步已读状态。"
+                )
+                expect(account_settings).not_to_contain_text("收藏")
+                capture(page, prefix + "-anonymous-account-settings")
 
                 login("未受邀账号")
                 denied = page.locator("dialog.account-dialog").last
@@ -340,6 +358,11 @@ def run(base, output, widths=None):
                 check_access("admin")
                 page.goto(base + "/reader/settings/access")
                 expect(page.locator(".settings-account-panel")).to_contain_text("首次登录白名单")
+                registered_users = page.locator(".ac-section").filter(
+                    has=page.get_by_role("heading", name="已注册用户", exact=True)
+                )
+                expect(registered_users).to_contain_text("不删除其外部保存的内容")
+                expect(registered_users).not_to_contain_text("收藏")
                 capture(page, prefix + "-allowlist")
                 page.locator("#access-identity").fill("google_email:mutable-username")
                 page.get_by_role("button", name="添加到草稿").click()
