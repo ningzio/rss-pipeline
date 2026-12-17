@@ -278,10 +278,14 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
   .continuity .read-undo-toast { bottom:24px; width:calc(100% - 32px); max-width:none; font-size:13px; }
   .continuity.views-open .bottom-nav { inset:var(--list-rail-height) 0 0; width:auto; max-width:none; max-height:none; padding:24px 20px; border:0; border-radius:0; }
   .continuity-reader.reader-layer { --chrome-height:calc(60px + var(--safe-top)); }
+  .continuity-reader.reader-layer { --reader-tools-height:56px; }
   .continuity-reader .reader-bar { padding:var(--safe-top) 16px 0; gap:8px; }
   .continuity-reader .mobile-return { font-size:13px; max-width:calc(100% - 52px); gap:8px; }
   .continuity-reader .reader-pin span { display:none; }
   .continuity-reader .reader-pin { min-width:44px; padding:8px; }
+  /* Keep the mobile action row outside the scrollport so it never overlays
+     prose, code blocks, or horizontally scrollable tables at any scroll offset. */
+  .continuity-reader .reader-scroller { top:calc(var(--chrome-height) + var(--reader-tools-height)); padding-top:0; }
   .continuity-reader .reader-article { width:calc(100% - 40px); padding:32px 0 136px; }
   .continuity-reader .article-origin { font-size:var(--signal-type-sm); gap:var(--signal-space-2); margin-bottom:var(--signal-space-4); }
   .continuity-reader .source-monogram { width:24px; height:24px; min-width:24px; }
@@ -291,10 +295,15 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
   .continuity-reader .prose h2 { font-size:22px; line-height:1.5; margin:36px 0 16px; }
   .continuity-reader .prose h3 { font-size:19px; }
   .continuity-reader .prose blockquote { font-size:17px; padding:16px 20px; }
-  .continuity-reader .reader-tools { right:16px; bottom:calc(16px + var(--safe-bottom)); }
+  .continuity-reader .reader-tools {
+    position:absolute; inset:var(--chrome-height) 0 auto; height:var(--reader-tools-height);
+    display:flex; flex-direction:row; align-items:center; justify-content:flex-end;
+    gap:8px; padding:4px 16px; border-bottom:1px solid var(--line);
+    background:var(--page);
+  }
   .continuity-reader .share-toast { bottom:calc(16px + var(--safe-bottom)); right:80px; max-width:calc(100% - 96px); }
   .has-audio-player .continuity-reader .reader-article { padding-bottom:240px; }
-  .has-audio-player .continuity-reader .reader-tools { bottom:calc(156px + var(--safe-bottom)); }
+  .has-audio-player .continuity-reader .reader-tools { bottom:auto; }
 }
 @media(max-width:359px) {
   .continuity .shell { --list-sides:16px; }
