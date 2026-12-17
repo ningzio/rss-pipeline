@@ -214,7 +214,9 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
     const origin = element("span", "social-origin", info.origin);
     origin.title = entry.sourceTitle || info.origin;
     origin.setAttribute("aria-label", "来源 " + origin.title);
-    line.append(avatar, identity, separator, time, origin);
+    const meta = element("div", "social-post-meta");
+    meta.append(separator, time, origin);
+    line.append(avatar, identity, meta);
     if (reading) line.append(element("span", "social-read-label", "已读"));
     else {
       const slot = element("span", "social-unread-slot");
