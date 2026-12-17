@@ -6,8 +6,10 @@ git. No production origins, credentials, or data are used.
 
 import argparse
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
+from xml.sax.saxutils import escape
 
 from browser_reader_continuity_media import choose, guid, install
 from playwright.sync_api import expect, sync_playwright
@@ -17,6 +19,42 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def install_video(context, base):
     install(context, base, None)
+    context.unroute("**/feeds/continuity-video.xml*")
+    now = datetime.now(UTC)
+    items = []
+    titles = [
+        "B 站 · 把一台旧电脑变成工作站",
+        "YouTube · A quieter workspace for long evenings",
+        "山间行走 · 直链视频",
+        "一段没有空格的长标题，用来检查视频卡片在窄屏上换行而不挤出画面边缘" * 2,
+    ]
+    posters = ["mountain.webp", "coast.webp", "broken-poster.webp", None]
+    authors = ["林间来信", "林间来信", "林间来信", "林间来信与夜行者的影像记录 " * 4]
+    players = [
+        '<media:player url="https://player.bilibili.com/player.html?bvid=BV1xx411c7mD&amp;autoplay=0"/>',
+        '<media:player url="https://www.youtube.com/embed/aqz-KE-bpKQ?autoplay=0&amp;playsinline=1"/>',
+        f'<enclosure url="{base}/t160/fixture.mp4" type="video/mp4"/>',
+        f'<enclosure url="{base}/t160/fixture.mp4" type="video/mp4"/>',
+    ]
+    durations = [f'<media:content url="{base}/t160/fixture.mp4" duration="1122"/>',
+                 '<itunes:duration>1:02:03</itunes:duration>',
+                 f'<media:content url="{base}/t160/fixture.mp4" duration="560"/>', ""]
+    for index, title in enumerate(titles):
+        poster = f'<media:thumbnail url="{base}/t160/{posters[index]}"/>' if posters[index] else ""
+        date = (now - timedelta(minutes=index * 30 + 18)).strftime("%a, %d %b %Y %H:%M:%S GMT")
+        items.append(
+            f'<item><guid>{guid("video" + str(index))}</guid><title>{escape(title)}</title>'
+            f'<link>https://x.com/fixture/status/{index}</link><author>{escape(authors[index])}</author>'
+            f'<pubDate>{date}</pubDate><source id="fixture" url="fixture">测试来源</source>'
+            f'<description>&lt;p&gt;保留原始视频内容与阅读位置。&lt;/p&gt;</description>'
+            f'{poster}{players[index]}{durations[index]}</item>')
+    xml = ('<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/" '
+           'xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">'
+           '<channel><title>视频视图合成夹具</title>' + "".join(items) + '</channel></rss>')
+    context.route("**/feeds/continuity-video.xml*", lambda route: route.fulfill(
+        content_type="application/rss+xml", body=xml))
+    context.route("**/t160/broken-poster.webp", lambda route: route.fulfill(
+        status=404, content_type="image/webp", body=b"missing fixture poster"))
     # Counts and XML are separate APIs; seed the same identities in both.
     views = {view: {"total": 0, "unread": 0, "entries": []}
              for view in ("article", "social", "picture", "video", "notification", "podcast")}
@@ -29,8 +67,15 @@ def install_video(context, base):
 
 def capture(page, output, name):
     page.evaluate("document.fonts.ready")
+    page.wait_for_function("""() => {
+      const viewport = document.querySelector('#timeline-scroll').getBoundingClientRect();
+      return [...document.querySelectorAll('.video-preview img')].filter(image => {
+        const row = image.closest('.video-entry').getBoundingClientRect();
+        return row.bottom >= viewport.top && row.top <= viewport.bottom;
+      }).every(image => image.complete && image.naturalWidth > 0);
+    }""", timeout=6000)
     page.mouse.move(0, 0)
-    page.screenshot(path=str(output / (name + ".png")))
+    page.screenshot(path=str(output / (name + ".jpg")), type="jpeg", quality=88)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), name
     assert page.locator("#timeline-scroll").evaluate(
         "e=>e.scrollWidth <= e.clientWidth"), name
@@ -52,19 +97,41 @@ def geometry(page):
 
 def typography_and_playback(page, output, label, width, theme):
     title = page.locator(".video-list-title").first
-    expect(title).to_have_css("font-size", "18px" if width >= 768 else "16px")
-    expect(title).to_have_css("line-height", "27px" if width >= 768 else "24px")
+    expect(title).to_have_css("font-size", "18px")
+    expect(title).to_have_css("line-height", "24.3px")
     excerpt = page.locator(".video-list-excerpt").first
-    expect(excerpt).to_have_css("font-size", "14px" if width >= 768 else "13px")
-    expect(excerpt).to_have_css("line-height", "23.8px" if width >= 768 else "22.1px")
+    expect(excerpt).to_have_css("font-size", "13px")
+    expect(excerpt).to_have_css("line-height", "21.45px")
     row = page.locator(".video-entry").first
     # Raw source text and the <time> must share a baseline, including fractional pixels.
     baseline = row.locator(".video-list-meta").evaluate("""e=>{
-      const source=new Range();source.selectNodeContents(e.firstChild);
+      const source=new Range();source.selectNodeContents(e.querySelector('.video-list-source'));
       const time=new Range();time.selectNodeContents(e.querySelector('time'));
       return {source:source.getBoundingClientRect().y,time:time.getBoundingClientRect().y};
     }""")
     assert abs(baseline["source"] - baseline["time"]) < .1, baseline
+    expect(row.locator(".video-list-source")).to_have_text("测试来源 · B 站")
+    expect(row.locator(".video-list-author")).to_have_text("作者 林间来信")
+    expect(row.locator(".video-duration")).to_have_text("18:42")
+    expect(row.locator(".video-list-meta")).to_have_css("font-size", "13px")
+    expect(row.locator("time.entry-time")).to_be_visible()
+    expect(page.locator(".video-provider")).to_have_count(0)
+    expect(page.locator(".video-entry").nth(1).locator(".video-duration")).to_have_text("1:02:03")
+    expect(page.locator(".video-entry").nth(2).locator(".video-duration")).to_have_text("9:20")
+    expect(page.locator(".video-entry").nth(3).locator(".video-poster-state")).to_have_text("暂无封面")
+    long_row = page.locator(".video-entry").nth(3)
+    assert long_row.locator(".video-list-title button").evaluate(
+        "e=>e.scrollWidth <= e.clientWidth + 1")
+    assert long_row.locator(".video-list-author").evaluate(
+        "e=>e.scrollWidth <= e.clientWidth + 1")
+    long_row.scroll_into_view_if_needed()
+    expect(page.locator(".video-entry").nth(2).locator(".video-preview")) \
+        .to_have_class("video-preview poster-failed")
+    expect(page.locator(".video-entry").nth(2).locator(".video-poster-state")) \
+        .to_have_text("封面未能加载")
+    capture(page, output, label + "-poster-failed")
+    page.locator("#timeline-scroll").evaluate("e=>e.scrollTo(0,0)")
+    expect(page.locator(".video-preview").first).to_have_attribute("aria-label", "播放视频：B 站 · 把一台旧电脑变成工作站")
     result = {"list": geometry(page), "metadata_baseline": baseline}
     # Enter plays the cover; the following Tab reaches the embedded player.
     row.locator(".video-preview").focus()
@@ -134,9 +201,9 @@ def typography_and_playback(page, output, label, width, theme):
     expect(page.locator("#reader-bar")).to_have_css("opacity", "1")
     capture(page, output, label + "-details-short")
     page.locator("#back-to-list").click()
-    muted = "rgb(175, 181, 177)" if theme == "dark" else "rgb(94, 99, 97)"
+    muted = "rgb(176, 190, 181)" if theme == "dark" else "rgb(79, 91, 84)"
     expect(row.locator(".video-list-title button")).to_have_css("color", muted)
-    expect(row.locator(".video-list-title button")).to_have_css("font-weight", "400")
+    expect(row.locator(".video-list-title button")).to_have_css("font-weight", "500")
     assert row.locator(".video-list-title button").bounding_box()["height"] >= 44
     result["read"] = geometry(page)
     capture(page, output, label + "-read-title")
@@ -206,11 +273,13 @@ def matrix(browser, base, output, width, theme):
     # Invalid MP4 bytes produce a media decode error without an HTTP failure.
     context.route("**/t160/fixture.mp4", lambda route: route.fulfill(
         content_type="video/mp4", body=b"invalid video fixture"))
-    errors, console_errors = [], []
+    errors, console_errors, http_failures = [], [], []
     page = context.new_page()
     page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("response", lambda response: http_failures.append(
+        {"url": response.url, "status": response.status}) if response.status >= 400 else None)
     page.on("console", lambda message: console_errors.append(message.text)
-            if message.type == "error" else None)
+            if message.type == "error" and "404 (Not Found)" not in message.text else None)
     page.goto(base + "/reader")
     choose(page, "video")
     expect(page.locator(".video-entry")).to_have_count(4)
@@ -219,7 +288,10 @@ def matrix(browser, base, output, width, theme):
     result = {"unread": unread_filter(page, output, label)}
     assert not errors, errors
     assert not console_errors, console_errors
-    result.update(javascript_errors=errors, console_errors=console_errors)
+    assert http_failures and all("/t160/broken-poster.webp" in failure["url"]
+                                 and failure["status"] == 404 for failure in http_failures), http_failures
+    result.update(javascript_errors=errors, console_errors=console_errors,
+                  expected_poster_failures=http_failures)
     context.close()
     # Separate browser storage keeps unread-state and typography checks independent.
     context = browser.new_context(
@@ -229,16 +301,22 @@ def matrix(browser, base, output, width, theme):
     install_video(context, base)
     context.route("**/t160/fixture.mp4", lambda route: route.fulfill(
         content_type="video/mp4", body=b"invalid video fixture"))
+    http_failures = []
     page = context.new_page()
     page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("response", lambda response: http_failures.append(
+        {"url": response.url, "status": response.status}) if response.status >= 400 else None)
     page.on("console", lambda message: console_errors.append(message.text)
-            if message.type == "error" else None)
+            if message.type == "error" and "404 (Not Found)" not in message.text else None)
     page.goto(base + "/reader")
     choose(page, "video")
     expect(page.locator(".video-entry")).to_have_count(4)
     result["presentation"] = typography_and_playback(page, output, label, width, theme)
     assert not errors, errors
     assert not console_errors, console_errors
+    assert http_failures and all("/t160/broken-poster.webp" in failure["url"]
+                                 and failure["status"] == 404 for failure in http_failures), http_failures
+    result["presentation"]["expected_poster_failures"] = http_failures
     context.close()
     return result
 

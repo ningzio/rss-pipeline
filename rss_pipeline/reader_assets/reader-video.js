@@ -40,18 +40,42 @@ function fileDescriptor(value, poster, base) {
   return { kind: "file", provider: "file", src, poster };
 }
 
+function parseDuration(value) {
+  const text = String(value || "").trim();
+  if (!text) return null;
+  const numeric = Number(text);
+  if (Number.isFinite(numeric) && numeric > 0 && numeric <= 24 * 60 * 60) return numeric;
+  if (!/^\d{1,3}(?::\d{1,2}){1,2}$/u.test(text)) return null;
+  const parts = text.split(":").map(Number);
+  const seconds = parts.reduce((total, part) => total * 60 + part, 0);
+  return seconds > 0 && seconds <= 24 * 60 * 60 ? seconds : null;
+}
+
+function itemDuration(item, media) {
+  const values = [
+    ...media.filter((node) => node.localName === "content").map((node) => node.getAttribute("duration")),
+    ...Array.from(item.getElementsByTagName("*"))
+      .filter((node) => node.localName?.toLowerCase() === "duration")
+      .map((node) => node.textContent),
+  ];
+  return values.map(parseDuration).find((seconds) => seconds !== null) ?? null;
+}
+
 export function readVideoDescriptor(item, base) {
   const media = Array.from(item.getElementsByTagNameNS(MEDIA_NS, "*"));
   const poster = webURL(media.find((node) => node.localName === "thumbnail")?.getAttribute("url"), base) || null;
+  const durationSeconds = itemDuration(item, media);
+  const withDuration = (descriptor) => descriptor && durationSeconds !== null
+    ? { ...descriptor, durationSeconds } : descriptor;
   for (const node of media.filter((node) => node.localName === "player")) {
     const descriptor = embedDescriptor(node.getAttribute("url"), poster);
-    if (descriptor) return descriptor;
+    if (descriptor) return withDuration(descriptor);
   }
   const files = [...media.filter((node) => node.localName === "content"),
     ...Array.from(item.children).filter((node) => node.localName === "enclosure")];
   for (const node of files) {
     const descriptor = fileDescriptor(node.getAttribute("url"), poster, base);
-    if (descriptor) return descriptor;
+    if (descriptor) return withDuration(descriptor);
   }
   return null;
 }
