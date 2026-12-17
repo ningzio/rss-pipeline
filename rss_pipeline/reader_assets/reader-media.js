@@ -214,7 +214,7 @@ export function createMediaRenderer({ safeFragment, imageRoot, title, source, re
       stop();
       // The card's original link stays visible alongside the inline player.
       const player = createVideoPlayer(descriptor, {
-        title: title(entry), original: "", hasOriginal: !!entry.link,
+        title: title(entry), original: "", hasOriginal: !!entry.link, showPosterFallback: true,
       });
       if (!player) return;
       const host = node("div", "video-inline");

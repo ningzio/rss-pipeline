@@ -38,7 +38,8 @@ def install_video(context, base):
     ]
     durations = [f'<media:content url="{base}/t160/fixture.mp4" duration="1122"/>',
                  '<itunes:duration>1:02:03</itunes:duration>',
-                 f'<media:content url="{base}/t160/fixture.mp4" duration="560"/>', ""]
+                 f'<media:content url="{base}/t160/fixture.mp4" duration="560"/>',
+                 '<itunes:duration>1:99:99</itunes:duration>']
     for index, title in enumerate(titles):
         poster = f'<media:thumbnail url="{base}/t160/{posters[index]}"/>' if posters[index] else ""
         date = (now - timedelta(minutes=index * 30 + 18)).strftime("%a, %d %b %Y %H:%M:%S GMT")
@@ -119,6 +120,7 @@ def typography_and_playback(page, output, label, width, theme):
     expect(page.locator(".video-entry").nth(1).locator(".video-duration")).to_have_text("1:02:03")
     expect(page.locator(".video-entry").nth(2).locator(".video-duration")).to_have_text("9:20")
     expect(page.locator(".video-entry").nth(3).locator(".video-poster-state")).to_have_text("暂无封面")
+    expect(page.locator(".video-entry").nth(3).locator(".video-duration")).to_have_count(0)
     long_row = page.locator(".video-entry").nth(3)
     assert long_row.locator(".video-list-title button").evaluate(
         "e=>e.scrollWidth <= e.clientWidth + 1")
@@ -133,6 +135,11 @@ def typography_and_playback(page, output, label, width, theme):
     page.locator("#timeline-scroll").evaluate("e=>e.scrollTo(0,0)")
     expect(page.locator(".video-preview").first).to_have_attribute("aria-label", "播放视频：B 站 · 把一台旧电脑变成工作站")
     result = {"list": geometry(page), "metadata_baseline": baseline}
+    no_poster_row = page.locator(".video-entry").nth(3)
+    no_poster_row.locator(".video-preview").click()
+    expect(no_poster_row.locator(".video-cover-state")).to_have_text("暂无封面")
+    expect(no_poster_row.locator(".video-status")).to_be_visible()
+    page.get_by_role("button", name="收起播放器", exact=True).click()
     # Enter plays the cover; the following Tab reaches the embedded player.
     row.locator(".video-preview").focus()
     page.keyboard.press("Enter")
@@ -154,14 +161,17 @@ def typography_and_playback(page, output, label, width, theme):
     capture(page, output, label + "-fullscreen")
     page.evaluate("document.exitFullscreen()")
     page.wait_for_function("() => document.fullscreenElement === null")
-    expect(fullscreen).to_have_css("border-radius", "6px")
+    expect(fullscreen).to_have_css("border-radius", "14px")
     # The card keeps the single original destination in inline mode.
     expect(row.locator(".video-inline a")).to_have_count(0)
     expect(row.locator(".video-original")).to_be_visible()
     status = row.locator(".video-status")
     expect(status).to_have_css("display", "block")
-    expect(status).to_have_css("line-height", "19.2px")
+    expect(status).to_have_css("line-height", "20.8px")
     expect(status).to_have_css("margin-top", "8px")
+    assert all(button.bounding_box()["height"] >= 44
+               for button in row.locator(".video-controls button").all())
+    assert row.get_by_role("button", name="收起播放器", exact=True).bounding_box()["height"] >= 44
     result["inline"] = geometry(page)
     capture(page, output, label + "-inline")
     page.get_by_role("button", name="显示封面", exact=True).click()
@@ -169,7 +179,7 @@ def typography_and_playback(page, output, label, width, theme):
     expect(row.locator(".video-cover")).to_be_visible()
     expect(status).to_contain_text("已显示封面")
     expect(page.get_by_role("button", name="全屏播放", exact=True)).to_be_disabled()
-    expect(page.get_by_role("button", name="全屏播放", exact=True)).to_have_css("opacity", "0.5")
+    expect(page.get_by_role("button", name="全屏播放", exact=True)).to_have_css("opacity", "0.7")
     page.get_by_role("button", name="重新加载播放器", exact=True).click()
     expect(row.locator("iframe")).to_have_count(1)
     page.locator(".video-entry").nth(1).locator(".video-preview").click()
@@ -189,11 +199,15 @@ def typography_and_playback(page, output, label, width, theme):
     page.locator(".video-entry").nth(2).locator(".video-preview").click()
     expect(page.locator(".video-status")).to_contain_text("加载失败")
     expect(page.locator(".video-cover")).to_be_visible()
+    expect(page.locator(".video-entry").nth(2).locator(".video-cover-state")) \
+        .to_have_text("封面未能加载")
     capture(page, output, label + "-failed")
     page.get_by_role("button", name="收起播放器", exact=True).click()
     # Marking read must change the clickable title itself, preserving the 44px target.
     row.locator(".video-list-title button").click()
     expect(page.locator("#reader-layer[open]")).to_have_count(1)
+    expect(page.locator("#article-content .reader-video")).to_have_count(1)
+    expect(page.locator("#article-content .video-cover-state")).to_have_count(0)
     # Video details are short: chrome remains visible even after wheel input.
     page.mouse.move(width / 2, 500)
     page.mouse.wheel(0, 140)
