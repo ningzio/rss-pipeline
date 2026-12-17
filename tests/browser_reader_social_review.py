@@ -98,6 +98,7 @@ def normal(page, context, base, output, label):
     community.locator(".social-more").click()
     expect(page.locator("#reader-layer")).to_be_visible()
     expect(page.locator("#article-content")).to_contain_text("这是社区长文")
+    no_overflow(page)
     capture(page, output, label + "-reader", "#social-reading-meta")
     page.keyboard.press("Escape")
     short = row(page, "short")

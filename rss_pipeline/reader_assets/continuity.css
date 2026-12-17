@@ -750,3 +750,28 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
   .continuity .shell {--list-rail-height:calc(64px + var(--safe-top))}
   .continuity .shell,.continuity.sources-collapsed .shell {grid-template-rows:calc(64px + var(--safe-top)) minmax(0,1fr)}
 }
+
+/* Social detail keeps its provenance with the full post. */
+.continuity .reader-byline {
+  grid-template-columns:44px minmax(0,1fr) auto;
+  gap:var(--signal-space-1) var(--signal-space-3);
+  margin-bottom:var(--signal-space-5);
+}
+.continuity .reader-byline .social-avatar { width:44px; height:44px; font-size:var(--signal-type-sm); }
+.continuity-reader.reading-social #article-title.community-reader-title {
+  max-width:18ch;
+  margin-bottom:var(--signal-space-4);
+  color:var(--signal-ink);
+  font:650 var(--signal-type-title)/1.08 var(--signal-font-display);
+  letter-spacing:-.035em;
+  text-wrap:balance;
+}
+.continuity-reader.reading-social .prose .social-reader-quote {
+  border-color:var(--signal-line);
+  border-radius:var(--signal-radius-sm);
+  background:var(--signal-surface-raised);
+}
+@media(max-width:767px) {
+  .continuity .reader-byline { grid-template-columns:36px minmax(0,1fr) auto; }
+  .continuity .reader-byline .social-avatar { width:36px; height:36px; }
+}
