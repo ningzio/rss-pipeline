@@ -6,6 +6,7 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
   --signal-coral-soft:#b83224; --signal-focus:#b83224; --signal-coral-ink:#ffffff;
   --signal-lime:#d7ef71; --signal-cyan:#c6eee5; --signal-blue:#dfe5ff;
   --signal-warning:#f4dc7e; --signal-danger:#f8b8a8;
+  --signal-overlay:rgb(0 0 0 / .68);
   --signal-radius-sm:9px; --signal-radius-md:14px; --signal-radius-lg:20px;
   --signal-shadow-soft:0 10px 30px rgba(22,34,28,.08);
   --page:var(--signal-canvas); --surface:var(--signal-surface-raised);
@@ -671,7 +672,7 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
 .continuity-viewer [inert] { pointer-events:none; }
 .continuity-viewer[data-entry-view="picture"] { position:fixed; inset:50% auto auto 50%; width:min(940px,calc(100vw - 24px)); height:auto; max-height:90dvh; margin:0; padding:var(--signal-space-4); overflow:hidden; transform:translate(-50%,-50%); border:1px solid var(--signal-line); border-radius:var(--signal-radius-md); box-shadow:var(--signal-shadow-soft); color:var(--signal-ink); background:var(--signal-surface); }
 .continuity-viewer[data-entry-view="picture"][open] { display:grid; grid-template-rows:auto minmax(0,1fr) auto; gap:var(--signal-space-3); }
-.continuity-viewer[data-entry-view="picture"]::backdrop { background:rgb(0 0 0 / 68%); }
+.continuity-viewer[data-entry-view="picture"]::backdrop { background:var(--signal-overlay); }
 .continuity-viewer[data-entry-view="picture"] .lightbox-toolbar { position:static; inset:auto; display:flex; align-items:center; gap:var(--signal-space-3); height:auto; padding:0; border:0; background:none; }
 .continuity-viewer[data-entry-view="picture"] .lightbox-title { display:block; min-width:0; margin-right:auto; color:var(--signal-ink); font:650 var(--signal-type-base)/1.35 var(--signal-font-display); letter-spacing:-.02em; overflow-wrap:anywhere; }
 .continuity-viewer[data-entry-view="picture"] #lightbox-position { flex:none; color:var(--signal-muted); font:var(--signal-type-xs)/1.4 var(--signal-font-ui); font-variant-numeric:tabular-nums; }
