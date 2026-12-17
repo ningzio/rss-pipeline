@@ -26,7 +26,7 @@ def guid(value):
     return "urn:rss-pipeline:" + hashlib.sha256(value.encode()).hexdigest()
 
 
-def install(context, base, photos):
+def install(context, base, photos, long_picture_title=False):
     subscriptions = []
     now = datetime.now(UTC)
     for view, label in VIEWS:
@@ -42,6 +42,8 @@ def install(context, base, photos):
                      "video": ["B 站 · 把一台旧电脑变成工作站", "YouTube · A quieter workspace",
                                "山间行走 · 直链视频", "另一段影像"][index % 4],
                      "notification": "Visual Studio Code 1.96 · 更新说明 " + str(index + 1)}[view]
+            if view == "picture" and long_picture_title and index == 3:
+                title = "雨后的城市边缘与春日湿地观察 · " * 4
             body = ("<p>把边界讲清楚，往往比把功能做得更复杂更有帮助。小团队写产品，尤其如此。</p>"
                     if view == "social" else "<p>保留原始内容，清晰呈现来源与时间。</p>")
             if view == "social" and index == 0:
