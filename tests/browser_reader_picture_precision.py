@@ -134,7 +134,7 @@ def matrix(browser, base, output, width, theme, baseline):
     page.wait_for_timeout(150)
     expect(page.locator(".lightbox-footer")).to_have_css("opacity", "1")
     session = context.new_cdp_session(page)
-    swipe(page, session, width / 2, box["y"] + box["height"] - 6)
+    swipe(page, session, box["x"] + box["width"] / 2, box["y"] + box["height"] - 6)
     after_touch = geometry(page)
     if after_touch[".lightbox-footer"]["opacity"] != "1":
         failures.append("touch scroll hides the caption/footer")

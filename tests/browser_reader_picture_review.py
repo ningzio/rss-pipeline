@@ -103,9 +103,13 @@ def matrix(browser, base, output, width, theme):
     expect(page.locator("#lightbox-position")).not_to_be_visible()
     expect(page.locator("#lightbox-navigation")).not_to_be_visible()
     expect(page.locator("#lightbox-close")).to_be_visible()
-    expect(page.locator(".lightbox-toolbar")).to_have_css("border-bottom-width", "0px")
-    expect(page.locator(".lightbox-footer")).to_have_css("border-top-width", "0px")
-    assert page.locator("#lightbox-close").bounding_box()["x"] >= width - 76
+    expect(page.locator("#lightbox-title")).to_have_text("摄影日记 · coast")
+    expect(page.locator(".picture-close-label")).to_be_visible()
+    dialog = page.locator("#image-lightbox").bounding_box()
+    assert dialog["width"] <= 940 and dialog["x"] >= 0
+    image_box = page.locator("#lightbox-image").bounding_box()
+    footer_box = page.locator(".lightbox-footer").bounding_box()
+    assert image_box["y"] + image_box["height"] <= footer_box["y"]
     capture(page, output, prefix + "-single")
     page.keyboard.press("Escape")
     expect(page.locator("#image-lightbox[open]")).to_have_count(0)
@@ -126,6 +130,12 @@ def matrix(browser, base, output, width, theme):
     expect(page.locator(".lightbox-toolbar")).to_have_css("opacity", "1")
     page.keyboard.press("ArrowRight")
     expect(page.locator("#lightbox-position")).to_have_text("2 / 2")
+    page.keyboard.press("Escape")
+    expect(page.locator("#image-lightbox[open]")).to_have_count(0)
+    page.locator(".picture-preview").nth(3).click()
+    long_dialog_title = page.locator("#lightbox-title")
+    expect(long_dialog_title).to_contain_text("雨后的城市边缘")
+    assert long_dialog_title.evaluate("e=>e.scrollWidth <= e.clientWidth")
     page.keyboard.press("Escape")
     expect(page.locator("#image-lightbox[open]")).to_have_count(0)
     # Failed original and thumbnail: status stays legible in both themes.
