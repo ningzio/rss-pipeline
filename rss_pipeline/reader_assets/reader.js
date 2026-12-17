@@ -83,7 +83,7 @@ const state = {
   mobileViews: [...DEFAULT_MOBILE_VIEWS],
 };
 let mobileNavDraft = null;
-const lightbox = { images: [], index: 0, trigger: null, fallback: false };
+const lightbox = { images: [], index: 0, trigger: null, fallback: false, title: "" };
 const social = createSocialRenderer({ safeFragment: safeArticleFragment, displayTitle, relativeTime, exactTime });
 const media = createMediaRenderer({ safeFragment: safeArticleFragment, imageRoot: $("timeline-scroll"), title: displayTitle, source: sourceLabel, relativeTime, exactTime });
 const imageChrome = createImageChrome($("image-lightbox"));
@@ -870,6 +870,7 @@ function showLightboxImage(index) {
   const image = $("lightbox-image");
   image.hidden = true;
   image.alt = item.alt ?? item.image.alt;
+  $("lightbox-title").textContent = lightbox.title;
   $("lightbox-position").textContent = (lightbox.index + 1) + " / " + lightbox.images.length;
   $("lightbox-position").hidden = lightbox.images.length === 1;
   $("lightbox-caption").textContent = item.caption;
@@ -894,6 +895,7 @@ function restoreLightbox(index) {
   if ($("image-lightbox").open) return;
   lightbox.images = collectLightboxImages();
   if (!lightbox.images.length) return;
+  lightbox.title = state.activeArticle?.title || "";
   lightbox.trigger = lightbox.images[Math.min(index, lightbox.images.length - 1)].image;
   $("image-lightbox").dataset.entryView = state.activeArticle.view;
   showLightboxImage(index);
@@ -921,6 +923,7 @@ function restoreSocialLightbox(entry, index, trigger) {
     return { image, src: item.src, caption: item.alt || "帖子图片，第 " + (item.index + 1) + " 张" };
   });
   if (!lightbox.images.length) return;
+  lightbox.title = entry.title || "";
   lightbox.trigger = trigger || row?.querySelector('[data-picture-image], [data-social-image="' + index + '"]') || row;
   markRead(entry);
   updateReadState();
@@ -949,6 +952,7 @@ function disposeLightbox() {
   if (lightbox.trigger?.isConnected) lightbox.trigger.focus({ preventScroll: true });
   lightbox.images = [];
   lightbox.trigger = null;
+  lightbox.title = "";
   moveUndoToast();
 }
 

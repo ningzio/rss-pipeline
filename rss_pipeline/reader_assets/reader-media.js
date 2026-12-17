@@ -97,23 +97,17 @@ export function createMediaRenderer({ safeFragment, imageRoot, title, source, re
       image.loading = "lazy";
       image.decoding = "async";
       image.addEventListener("error", () => {
-        if (!button.classList.contains("unknown-size")) {
-          // Hiding the failed image must not remove its reserved layout space.
-          button.style.aspectRatio = width + " / " + height;
-          button.classList.add("picture-failed");
-        }
+        // The preview stage has a fixed crop ratio before and after failure.
+        button.classList.add("picture-failed");
         image.hidden = true;
         button.append(node("span", "picture-error", "图片未能加载 · 打开查看"));
       }, { once: true });
       button.append(image);
       observePreview(image, photo.preview);
     } else button.append(node("span", "picture-error", "本条没有图片 · 查看图文"));
-    const caption = node("span", "picture-provenance");
-    caption.append(time(entry));
-    if (images(entry).length > 1) caption.append(node("span", "", images(entry).length + " 张"));
-    button.append(caption);
     const details = node("div", "picture-meta");
-    details.append(node("span", "", source(entry)), node("span", "read-label"));
+    const credit = [entry.author?.trim(), source(entry)].filter(Boolean).join(" · ");
+    details.append(node("span", "picture-credit", credit), time(entry), node("span", "read-label"));
     const heading = node("h2", "picture-title");
     const open = node("button", "", title(entry));
     open.type = "button";

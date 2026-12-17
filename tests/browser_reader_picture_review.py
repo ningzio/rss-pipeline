@@ -45,7 +45,7 @@ def matrix(browser, base, output, width, theme):
         viewport={"width": width, "height": 900 if width >= 768 else 844},
         color_scheme=theme, has_touch=width < 768, service_workers="block",
     )
-    install(context, base, None)
+    install(context, base, None, long_picture_title=True)
     errors, console_errors, expected_http = [], [], []
     page = context.new_page()
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -61,20 +61,27 @@ def matrix(browser, base, output, width, theme):
     prefix = f"{width}-{theme}"
     heading = page.locator(".picture-title").first
     title_button = heading.get_by_role("button", name="查看图文：摄影日记 · mountain", exact=True)
-    expect(heading).to_have_css("font-size", "14px")
+    assert heading.evaluate("e=>getComputedStyle(e).fontSize") == heading.evaluate(
+        "e=>getComputedStyle(e).getPropertyValue('--signal-type-base').trim()")
     expect(heading).to_have_css("line-height", "22.4px")
     assert title_button.bounding_box()["height"] >= 44
     # Removing redundant glyphs must leave explicit status and action names.
     label = page.locator(".picture-entry .read-label").first
     expect(label).to_have_text("未读")
     assert label.evaluate("e=>getComputedStyle(e,'::before').content") == "none"
-    bulk = page.get_by_role("button", name="全部标为已读", exact=True)
+    bulk = page.get_by_role("button", name="将当前结果标为已读", exact=True)
     expect(bulk.locator("svg")).to_have_count(0)
     assert bulk.bounding_box()["height"] >= 44
     page.locator(".picture-preview").first.focus()
     page.keyboard.press("Tab")
     expect(title_button).to_be_focused()
     capture(page, output, prefix + "-picture")
+    credit = page.locator(".picture-credit").first
+    expect(credit).to_have_text("林间来信 · 测试来源")
+    expect(page.locator(".picture-meta .entry-time").first).to_be_visible()
+    long_title = page.locator(".picture-title button").last
+    expect(long_title).to_contain_text("雨后的城市边缘")
+    assert long_title.evaluate("e=>e.scrollWidth <= e.clientWidth")
     geometry = metrics(page)
     page.keyboard.press("Enter")
     expect(page.locator("#reader-layer[open]")).to_have_count(1)
@@ -96,9 +103,13 @@ def matrix(browser, base, output, width, theme):
     expect(page.locator("#lightbox-position")).not_to_be_visible()
     expect(page.locator("#lightbox-navigation")).not_to_be_visible()
     expect(page.locator("#lightbox-close")).to_be_visible()
-    expect(page.locator(".lightbox-toolbar")).to_have_css("border-bottom-width", "0px")
-    expect(page.locator(".lightbox-footer")).to_have_css("border-top-width", "0px")
-    assert page.locator("#lightbox-close").bounding_box()["x"] >= width - 76
+    expect(page.locator("#lightbox-title")).to_have_text("摄影日记 · coast")
+    expect(page.locator(".picture-close-label")).to_be_visible()
+    dialog = page.locator("#image-lightbox").bounding_box()
+    assert dialog["width"] <= 940 and dialog["x"] >= 0
+    image_box = page.locator("#lightbox-image").bounding_box()
+    footer_box = page.locator(".lightbox-footer").bounding_box()
+    assert image_box["y"] + image_box["height"] <= footer_box["y"]
     capture(page, output, prefix + "-single")
     page.keyboard.press("Escape")
     expect(page.locator("#image-lightbox[open]")).to_have_count(0)
@@ -121,6 +132,12 @@ def matrix(browser, base, output, width, theme):
     expect(page.locator("#lightbox-position")).to_have_text("2 / 2")
     page.keyboard.press("Escape")
     expect(page.locator("#image-lightbox[open]")).to_have_count(0)
+    page.locator(".picture-preview").nth(3).click()
+    long_dialog_title = page.locator("#lightbox-title")
+    expect(long_dialog_title).to_contain_text("雨后的城市边缘")
+    assert long_dialog_title.evaluate("e=>e.scrollWidth <= e.clientWidth")
+    page.keyboard.press("Escape")
+    expect(page.locator("#image-lightbox[open]")).to_have_count(0)
     # Failed original and thumbnail: status stays legible in both themes.
     failure_context = browser.new_context(
         viewport=page.viewport_size, color_scheme=theme, service_workers="block")
@@ -140,7 +157,14 @@ def matrix(browser, base, output, width, theme):
     expect(failure_page.locator("#lightbox-status")).to_contain_text("图片暂时无法加载")
     expect(failure_page.locator("#lightbox-status")).to_be_visible()
     status_color = failure_page.locator("#lightbox-status").evaluate("e=>getComputedStyle(e).color")
-    muted = "rgb(175, 181, 177)" if theme == "dark" else "rgb(94, 99, 97)"
+    muted = failure_page.evaluate("""() => {
+      const probe=document.createElement('span');
+      probe.style.color=getComputedStyle(document.body).getPropertyValue('--signal-muted');
+      document.body.append(probe);
+      const color=getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    }""")
     assert status_color == muted, status_color
     capture(failure_page, output, prefix + "-failed")
     failure_page.keyboard.press("ArrowRight")

@@ -70,13 +70,13 @@ def install(context, base, held, serving):
 def geometry(page):
     return page.locator(".picture-entry").evaluate_all("""rows=>rows.map(row=>{
       const stage=row.querySelector('.picture-preview'), box=stage.getBoundingClientRect();
-      const error=stage.querySelector('.picture-error'), badge=stage.querySelector('.picture-provenance');
+      const error=stage.querySelector('.picture-error');
       const range=document.createRange();
       if(error) range.selectNodeContents(error);
       return {width:box.width,height:box.height,
         titleOffset:row.querySelector('.picture-title').getBoundingClientRect().top-row.getBoundingClientRect().top,
         errorText:error?range.getBoundingClientRect().toJSON():null,
-        badge:badge.getBoundingClientRect().toJSON()};
+        stage:box.toJSON(),meta:row.querySelector('.picture-meta').getBoundingClientRect().toJSON()};
     })""")
 
 
@@ -115,7 +115,9 @@ def matrix(browser, base, output, width, theme):
     for initial, failed in zip(before, after, strict=True):
         assert abs(initial["height"] - failed["height"]) <= .05, (initial, failed)
         assert abs(initial["titleOffset"] - failed["titleOffset"]) <= .05, (initial, failed)
-        assert failed["errorText"]["bottom"] < failed["badge"]["top"], failed
+        assert failed["errorText"]["top"] >= failed["stage"]["top"], failed
+        assert failed["errorText"]["bottom"] <= failed["stage"]["bottom"], failed
+        assert failed["meta"]["top"] >= failed["stage"]["bottom"], failed
     page.screenshot(path=str(output / (prefix + "-failed.png")), scale="css")
     page.locator(".picture-entry").first.screenshot(
         path=str(output / (prefix + "-failed-detail2x.png")), scale="device")
