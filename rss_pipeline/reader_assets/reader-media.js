@@ -22,6 +22,17 @@ const playIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 11 7
 const PROVIDERS = { bilibili: "B 站", youtube: "YouTube", file: "视频直链" };
 const PROVIDER_NAMES = { bilibili: /b站|bilibili|哔哩哔哩/, youtube: /youtube/, file: /视频直链/ };
 
+function formatDuration(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 24 * 60 * 60) return "";
+  const total = Math.round(seconds);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const remainder = total % 60;
+  return hours
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`
+    : `${minutes}:${String(remainder).padStart(2, "0")}`;
+}
+
 // Published content and the validated video descriptor remain the source of truth.
 // No third-party player is contacted until the reader explicitly opens a preview.
 export function createMediaRenderer({ safeFragment, imageRoot, title, source, relativeTime, exactTime }) {
@@ -139,24 +150,48 @@ export function createMediaRenderer({ safeFragment, imageRoot, title, source, re
     preview.setAttribute("aria-label", "播放视频：" + title(entry));
     preview.setAttribute("aria-expanded", "false");
     const poster = descriptor?.poster || entry.thumbnail;
+    let posterState = null;
+    const showPosterState = (message, failed = false) => {
+      if (!posterState) {
+        posterState = node("span", "video-poster-state");
+        posterState.setAttribute("aria-hidden", "true");
+        preview.append(posterState);
+      }
+      posterState.textContent = message;
+      preview.classList.toggle("poster-failed", failed);
+      preview.setAttribute("aria-label", "播放视频：" + title(entry) + "，" + message);
+    };
     if (poster) {
       const image = node("img", "");
       image.alt = "";
       image.loading = "lazy";
       image.decoding = "async";
-      image.addEventListener("error", () => image.remove(), { once: true });
+      image.addEventListener("error", () => {
+        image.remove();
+        showPosterState("封面未能加载", true);
+      }, { once: true });
       preview.append(image);
       observePreview(image, poster);
+    } else {
+      showPosterState("暂无封面");
     }
     const play = node("span", "video-preview-play");
     play.innerHTML = playIcon;
     preview.append(play);
-    if (!descriptor) preview.append(node("span", "video-provider", "前往原文观看"));
+    const duration = formatDuration(descriptor?.durationSeconds);
+    if (duration) {
+      const badge = node("span", "video-duration", duration);
+      badge.setAttribute("aria-label", "视频时长 " + duration);
+      preview.append(badge);
+    }
     media.append(preview);
     const copy = node("div", "video-list-copy");
     const sourceLabel = source(entry);
     const sourceNamesProvider = PROVIDER_NAMES[descriptor?.provider]?.test(sourceLabel.replace(/\s+/g, "").toLowerCase());
-    const meta = node("div", "video-list-meta", sourceLabel + (sourceNamesProvider ? "" : " · " + (PROVIDERS[descriptor?.provider] || "视频")));
+    const meta = node("div", "video-list-meta");
+    meta.append(node("span", "video-list-source",
+      sourceLabel + (sourceNamesProvider ? "" : " · " + (PROVIDERS[descriptor?.provider] || "视频"))));
+    if (entry.author?.trim()) meta.append(node("span", "video-list-author", "作者 " + entry.author.trim()));
     meta.append(time(entry));
     const heading = node("h2", "video-list-title");
     const open = node("button", "", title(entry));
@@ -179,7 +214,7 @@ export function createMediaRenderer({ safeFragment, imageRoot, title, source, re
       stop();
       // The card's original link stays visible alongside the inline player.
       const player = createVideoPlayer(descriptor, {
-        title: title(entry), original: "", hasOriginal: !!entry.link,
+        title: title(entry), original: "", hasOriginal: !!entry.link, showPosterFallback: true,
       });
       if (!player) return;
       const host = node("div", "video-inline");

@@ -1,4 +1,5 @@
 const MEDIA_NS = "http://search.yahoo.com/mrss/";
+const ITUNES_NS = "http://www.itunes.com/dtds/podcast-1.0.dtd";
 const EMBED_RULES = [
   { provider: "bilibili", origin: "https://player.bilibili.com", path: /^\/player\.html$/u,
     params: { bvid: /^BV[0-9A-Za-z]{10}$/u, aid: /^[1-9][0-9]{0,19}$/u,
@@ -40,18 +41,45 @@ function fileDescriptor(value, poster, base) {
   return { kind: "file", provider: "file", src, poster };
 }
 
+function parseDuration(value) {
+  const text = String(value || "").trim();
+  if (!text) return null;
+  const numeric = Number(text);
+  if (Number.isFinite(numeric) && numeric > 0 && numeric <= 24 * 60 * 60) return numeric;
+  if (!/^\d{1,3}(?::\d{1,2}){1,2}$/u.test(text)) return null;
+  const parts = text.split(":").map(Number);
+  if (parts.length === 3 && (parts[1] >= 60 || parts[2] >= 60)) return null;
+  if (parts.length === 2 && parts[1] >= 60) return null;
+  const seconds = parts.reduce((total, part) => total * 60 + part, 0);
+  return seconds > 0 && seconds <= 24 * 60 * 60 ? seconds : null;
+}
+
+function itemDuration(item, media) {
+  const values = [
+    ...media.filter((node) => node.localName === "content").map((node) => node.getAttribute("duration")),
+    ...Array.from(item.getElementsByTagNameNS(ITUNES_NS, "duration")).map((node) => node.textContent),
+    ...Array.from(item.children)
+      .filter((node) => !node.namespaceURI && node.localName?.toLowerCase() === "duration")
+      .map((node) => node.textContent),
+  ];
+  return values.map(parseDuration).find((seconds) => seconds !== null) ?? null;
+}
+
 export function readVideoDescriptor(item, base) {
   const media = Array.from(item.getElementsByTagNameNS(MEDIA_NS, "*"));
   const poster = webURL(media.find((node) => node.localName === "thumbnail")?.getAttribute("url"), base) || null;
+  const durationSeconds = itemDuration(item, media);
+  const withDuration = (descriptor) => descriptor && durationSeconds !== null
+    ? { ...descriptor, durationSeconds } : descriptor;
   for (const node of media.filter((node) => node.localName === "player")) {
     const descriptor = embedDescriptor(node.getAttribute("url"), poster);
-    if (descriptor) return descriptor;
+    if (descriptor) return withDuration(descriptor);
   }
   const files = [...media.filter((node) => node.localName === "content"),
     ...Array.from(item.children).filter((node) => node.localName === "enclosure")];
   for (const node of files) {
     const descriptor = fileDescriptor(node.getAttribute("url"), poster, base);
-    if (descriptor) return descriptor;
+    if (descriptor) return withDuration(descriptor);
   }
   return null;
 }
@@ -83,7 +111,9 @@ export function prepareVideoContent(container, descriptor, original, base) {
   }
 }
 
-export function createVideoPlayer(descriptor, { title, original, hasOriginal = !!original }) {
+export function createVideoPlayer(descriptor, {
+  title, original, hasOriginal = !!original, showPosterFallback = false,
+}) {
   const validated = descriptor.kind === "embed" ? embedDescriptor(descriptor.src, descriptor.poster)
     : fileDescriptor(descriptor.src, descriptor.poster);
   if (!validated || validated.provider !== descriptor.provider) return null;
@@ -97,11 +127,21 @@ export function createVideoPlayer(descriptor, { title, original, hasOriginal = !
   const cover = document.createElement("div");
   cover.className = "video-cover";
   const poster = webURL(descriptor.poster);
+  const coverState = showPosterFallback ? document.createElement("span") : null;
+  if (coverState) {
+    coverState.className = "video-cover-state";
+    coverState.textContent = poster ? "正在载入封面" : "暂无封面";
+    cover.append(coverState);
+  }
   if (poster) {
     const image = document.createElement("img");
     image.src = poster;
     image.alt = "视频封面";
-    image.addEventListener("error", () => image.remove(), { once: true });
+    image.addEventListener("load", () => coverState?.remove(), { once: true });
+    image.addEventListener("error", () => {
+      image.remove();
+      if (coverState) coverState.textContent = "封面未能加载";
+    }, { once: true });
     cover.append(image);
   }
   const status = document.createElement("p");
