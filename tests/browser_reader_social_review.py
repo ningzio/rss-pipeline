@@ -38,19 +38,19 @@ def refresh(page):
 def capture(page, output, name, selector=None):
     page.evaluate("document.fonts.ready")
     page.mouse.move(0, 0)
-    page.screenshot(path=str(output / (name + ".png")), scale="css")
+    page.screenshot(path=str(output / (name + ".jpg")), type="jpeg", quality=88, scale="css")
     if selector:
         page.locator(selector).first.screenshot(
-            path=str(output / (name + "-detail2x.png")), scale="device")
+            path=str(output / (name + "-detail2x.jpg")), type="jpeg", quality=88, scale="device")
 
 
 def geometry(page):
     return page.locator(".social-entry").evaluate_all("""rows=>rows.map(row=>{
       const box=e=>e.getBoundingClientRect().toJSON();
       const css=e=>{const s=getComputedStyle(e);return Object.fromEntries(
-        ['fontSize','lineHeight','fontWeight','gap','margin','padding','border','borderRadius',
-         'boxShadow','color','backgroundColor','flexShrink','textOverflow'] .map(k=>[k,s[k]]))};
-      const selectors=['.social-byline','.social-avatar','.social-identity','.social-time',
+        ['display','fontSize','lineHeight','fontWeight','gap','margin','padding','border','borderRadius',
+         'boxShadow','color','backgroundColor','flexShrink','textOverflow','overflowWrap'] .map(k=>[k,s[k]]))};
+      const selectors=['.social-byline','.social-avatar','.social-identity','.social-post-meta','.social-time',
         '.social-origin','.social-read-state','.social-post-content','.social-quote',
         '.social-quote-head svg','.social-more'];
       return {key:row.dataset.entry,box:box(row),elements:Object.fromEntries(selectors.map(sel=>{
@@ -72,9 +72,14 @@ def normal(page, context, base, output, label):
     measured = geometry(page)
     for entry in measured:
         elements = entry["elements"]
+        avatar = elements[".social-avatar"]["box"]
         identity = elements[".social-identity"]["box"]
+        meta = elements[".social-post-meta"]["box"]
         content = elements[".social-post-content"]["box"]
-        assert abs(identity["x"] - content["x"]) < .05, entry
+        assert elements[".social-byline"]["css"]["display"] == "grid", entry
+        assert abs(avatar["x"] - content["x"]) < 1, entry
+        assert identity["x"] >= avatar["x"] + avatar["width"] - 1, entry
+        assert abs(identity["x"] - meta["x"]) < 1, entry
         origin = elements[".social-origin"]
         assert origin["scrollWidth"] <= origin["clientWidth"] + 1, origin
     no_overflow(page)
@@ -88,6 +93,14 @@ def normal(page, context, base, output, label):
     expect(page.locator("#article-origin")).to_be_hidden()
     page.keyboard.press("Escape")
     expect(long_name).to_be_focused()
+    community = row(page, "community", "community")
+    expect(community.locator(".social-more")).to_be_visible()
+    community.locator(".social-more").click()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    expect(page.locator("#article-content")).to_contain_text("这是社区长文")
+    no_overflow(page)
+    capture(page, output, label + "-reader", "#social-reading-meta")
+    page.keyboard.press("Escape")
     short = row(page, "short")
     short.focus()
     page.keyboard.press("Space")
@@ -96,7 +109,7 @@ def normal(page, context, base, output, label):
         page.locator("#original-link").click()
     assert popup.value.url == "https://x.com/fixture/status/short"
     popup.value.close()
-    capture(page, output, label + "-reader", "#social-reading-meta")
+    capture(page, output, label + "-short-reader", "#social-reading-meta")
     page.keyboard.press("Escape")
     expect(short).to_have_class(re.compile(r"\bread\b"))
     page.reload()
