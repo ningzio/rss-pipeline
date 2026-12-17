@@ -23,7 +23,7 @@ from reader_views_fixture import fixture_guid
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 12, 6, 12, tzinfo=UTC)
-VERSION = "20261217.002"
+VERSION = "20261217.003"
 # Ingestion happens after every sample so future dates reach the browser unchanged.
 FIRST_FETCH = NOW + timedelta(days=366)
 LONG_TITLE = "标题开头：长标题应完整换行 " + "NoSpacesInThisLongToken" * 16

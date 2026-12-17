@@ -1,17 +1,17 @@
-import { configureAccount, initAccount, openLogin, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261217.002";
-import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261217.002";
-import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261217.002";
-import { createSocialRenderer } from "./reader-social.js?v=20261217.002";
-import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261217.002";
-import { createAudioController } from "./reader-audio.js?v=20261217.002";
-import { createMediaRenderer, setReaderImageSource } from "./reader-media.js?v=20261217.002";
-import { createImageChrome } from "./reader-continuity.js?v=20261217.002";
+import { configureAccount, initAccount, openLogin, showAccount, isAccountPath, takeReadingCheckpoint, finishReadingCheckpoint } from "./account.js?v=20261217.003";
+import { createListMeta, createReaderChrome } from "./reader-chrome.js?v=20261217.003";
+import { entryPath, parseReaderRoute, resolveEntry } from "./reader-routes.js?v=20261217.003";
+import { createSocialRenderer } from "./reader-social.js?v=20261217.003";
+import { createVideoPlayer, prepareVideoContent, readVideoDescriptor } from "./reader-video.js?v=20261217.003";
+import { createAudioController } from "./reader-audio.js?v=20261217.003";
+import { createMediaRenderer, setReaderImageSource } from "./reader-media.js?v=20261217.003";
+import { createImageChrome } from "./reader-continuity.js?v=20261217.003";
 
-import { readState } from "./read-state.js?v=20261217.002";
-import { IdentityAdapter } from "./identity.js?v=20261217.002";
-import { createReadScroll } from "./read-scroll.js?v=20261217.002";
-import { mountReadChrome } from "./read-preferences.js?v=20261217.002";
-import { mountReaderAI } from "./reader-ai.js?v=20261217.002";
+import { readState } from "./read-state.js?v=20261217.003";
+import { IdentityAdapter } from "./identity.js?v=20261217.003";
+import { createReadScroll } from "./read-scroll.js?v=20261217.003";
+import { mountReadChrome } from "./read-preferences.js?v=20261217.003";
+import { mountReaderAI } from "./reader-ai.js?v=20261217.003";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const NAV_PREFERENCE_KEY = "rss-reader:mobile-nav:v1";
@@ -259,9 +259,9 @@ async function openSettings(path = "/reader/settings", fromHistory = false) {
       settingsMount ||= (async () => {
         const style = document.createElement("link");
         style.rel = "stylesheet";
-        style.href = "/reader/assets/settings.css?v=20261217.002";
+        style.href = "/reader/assets/settings.css?v=20261217.003";
         document.head.append(style);
-        const { mountSettings } = await import("./settings.js?v=20261217.002");
+        const { mountSettings } = await import("./settings.js?v=20261217.003");
         if (!settingsActive) return;
         settingsUI = mountSettings($("settings-root"), {
           onReturn: (view) => {
@@ -2678,7 +2678,7 @@ new ResizeObserver(() => {
 }).observe($("read-undo-toast"));
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261217.002", { scope: "/reader" }).catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("/reader/sw.js?v=20261217.003", { scope: "/reader" }).catch(() => {}));
 }
 
 const readScroll = createReadScroll({
