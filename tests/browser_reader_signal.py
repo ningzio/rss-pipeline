@@ -59,18 +59,42 @@ def check(base_url: str, output: Path) -> list[dict]:
                 reading = page.evaluate("""() => {
                   const title = getComputedStyle(document.querySelector('#article-title'));
                   const body = getComputedStyle(document.querySelector('#article-content'));
+                  const toolbar = document.querySelector('#reader-tools').getBoundingClientRect();
+                  const scroller = document.querySelector('#article-view').getBoundingClientRect();
                   return {
                     titleSize: parseFloat(title.fontSize),
                     titleWeight: title.fontWeight,
                     bodySize: parseFloat(body.fontSize),
                     bodyLineHeight: parseFloat(body.lineHeight),
                     bodyFont: body.fontFamily,
-                    width: document.documentElement.scrollWidth
+                    width: document.documentElement.scrollWidth,
+                    toolbar: {top:toolbar.top,bottom:toolbar.bottom,left:toolbar.left,right:toolbar.right},
+                    scroller: {top:scroller.top,bottom:scroller.bottom,left:scroller.left,right:scroller.right}
                   };
                 }""")
                 assert reading["titleSize"] >= (32 if width == 390 else 42), reading
                 assert reading["bodySize"] >= 16 and reading["width"] <= width, reading
                 assert "Literata" in reading["bodyFont"], reading
+                if width == 390:
+                    assert reading["toolbar"]["bottom"] <= reading["scroller"]["top"] + 1, reading
+                    expect(page.locator("#share-article")).to_be_visible()
+                    expect(page.locator("#reader-ai")).to_be_visible()
+                    expect(page.locator("#original-link")).to_be_visible()
+                    assert page.locator("pre").count() and page.locator("table").count()
+                    for selector in ("pre", "table"):
+                        target = page.locator(selector).first
+                        target.scroll_into_view_if_needed()
+                        box = target.bounding_box()
+                        toolbar = page.locator("#reader-tools").bounding_box()
+                        if box["y"] < height and box["y"] + box["height"] > 0:
+                            assert box["y"] >= toolbar["y"] + toolbar["height"] - 1, {
+                                "selector": selector, "target": box, "toolbar": toolbar,
+                            }
+                        assert target.evaluate("e => getComputedStyle(e).overflowX") in {
+                            "auto", "scroll", "visible", "clip",
+                        }
+                    page.locator("#article-view").evaluate("e => e.scrollTop = 0")
+                    expect(page.locator("#back-to-list")).to_be_visible()
                 page.screenshot(
                     path=str(output / f"signal-reading-{width}-{theme}.jpg"),
                     type="jpeg", quality=88, full_page=False,

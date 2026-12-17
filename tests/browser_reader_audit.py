@@ -29,7 +29,7 @@ from playwright.sync_api import expect, sync_playwright
 from reader_views_fixture import fixture_guid
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "20261217.001"
+VERSION = "20261217.002"
 REPRESENTATIVE = {
     "R02": {"390-light"}, "R03": {"1440-light", "390-dark"},
     "R04": {"1440-dark"}, "R05": {"390-light"}, "R06": {"1440-light"},
