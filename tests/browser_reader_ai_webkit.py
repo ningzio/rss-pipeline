@@ -72,8 +72,19 @@ def verify(base, output, credential, engine, ai_source, service_workers):
                     activate(page.locator("#reader-ai"))
 
             def open_ai(kind):
+                nonlocal outside_pointer_probe
                 close_ai()
                 activate(page.locator("#reader-ai"))
+                if outside_pointer_probe:
+                    page.evaluate("""() => {
+                      document.body.dispatchEvent(new PointerEvent('pointerdown', {
+                        bubbles:true, composed:true, pointerType:'touch', pointerId:1, isPrimary:true,
+                      }));
+                      document.body.dispatchEvent(new FocusEvent('focusin', {bubbles:true, composed:true}));
+                    }""")
+                    expect(page.locator("#reader-ai-menu")).to_be_visible()
+                    checks.append({"case": "touch-retarget-does-not-dismiss-menu", "passed": True})
+                    outside_pointer_probe = False
                 selector = "#reader-ai-summary" if kind == "summary" else "#reader-ai-translation-action"
                 hit = hit_target(page.locator(selector))
                 hit_tests.append(hit)
@@ -94,6 +105,7 @@ def verify(base, output, credential, engine, ai_source, service_workers):
                     failures.append(name + "/" + label)
                 page.screenshot(path=str(output / (name + "-" + label + ".png")))
 
+            outside_pointer_probe = mobile
             for kind in ("summary", "translation"):
                 hit = open_ai(kind)
                 state = "#reader-ai-summary-status" if kind == "summary" else "#reader-ai-translation-state"

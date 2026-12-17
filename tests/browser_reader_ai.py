@@ -532,6 +532,13 @@ def recovery_and_keyboard_flow(browser, base, output):
     article(page, base)
     parser_results = parser_contract(page)
 
+    # Outside pointer activation dismisses after click, so the pointerdown and
+    # focus transition cannot preempt a menu item's own click handler.
+    page.locator("#reader-ai").click()
+    expect(page.locator("#reader-ai-menu")).to_be_visible()
+    page.locator("#article-title").click()
+    expect(page.locator("#reader-ai-menu")).to_be_hidden()
+
     # Keyboard menus cycle through available actions and Escape preserves the reader.
     page.locator("#reader-ai").focus()
     page.keyboard.press("Enter")
@@ -543,6 +550,11 @@ def recovery_and_keyboard_flow(browser, base, output):
     page.keyboard.press("End")
     expect(page.locator("#reader-ai-translation-action")).to_be_focused()
     page.keyboard.press("Home")
+    expect(page.locator("#reader-ai-summary")).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(page.locator("#reader-ai-menu")).to_be_hidden()
+    page.locator("#reader-ai").focus()
+    page.keyboard.press("Enter")
     expect(page.locator("#reader-ai-summary")).to_be_focused()
     page.keyboard.press("Escape")
     expect(page.locator("#reader-ai")).to_be_focused()
