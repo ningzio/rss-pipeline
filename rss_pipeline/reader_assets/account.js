@@ -118,7 +118,7 @@ export function openLogin({ intent = "login", returnTo = "/reader", result = "",
   };
   const state = copy[result];
   const node = dialog(state?.[0] || (intent === "reauth" ? "重新验证身份" : intent === "bootstrap" ? "绑定管理员登录方式" : "登录漫读"));
-  node.append(element("p", state?.[1] || (intent === "reauth" ? "请选择已绑定的登录方式。验证后请再次确认原操作。" : intent === "bootstrap" ? "验证第三方身份后，还需要你明确确认授予管理员权限。" : "同步已读、收藏文章，在另一台设备继续阅读。"), "ac-muted"));
+  node.append(element("p", state?.[1] || (intent === "reauth" ? "请选择已绑定的登录方式。验证后请再次确认原操作。" : intent === "bootstrap" ? "验证第三方身份后，还需要你明确确认授予管理员权限。" : "同步已读状态，在另一台设备继续阅读。"), "ac-muted"));
   if (state?.[2]) node.append(element("p", state[2], "ac-muted"));
   errorBox(node);
   if (result === "not_allowlisted" || result === "account_disabled") {
@@ -189,7 +189,7 @@ export function openAccountMenu(event) {
     return item;
   };
   if (identity.status !== "authenticated" && !identity.session?.admin_authenticated) {
-    node.append(element("p", "公开阅读可以继续，登录后同步已读与收藏。", "ac-muted"), button("登录", () => {
+    node.append(element("p", "公开阅读可以继续，登录后同步已读状态。", "ac-muted"), button("登录", () => {
       close(); openLogin({ admin: location.pathname.startsWith("/reader/settings"), returnTo: location.pathname.startsWith("/reader/settings") ? "/reader/settings?tab=account" : "/reader" });
     }, "ac-primary"));
   } else {
@@ -346,7 +346,7 @@ export async function renderSettingsAccount(main, path = "/reader/account", { bo
       return;
     }
     if (identity.status !== "authenticated") {
-      heading(main, "账户与登录", "公开阅读可以继续，登录后同步已读与收藏。");
+      heading(main, "账户与登录", "公开阅读可以继续，登录后同步已读状态。");
       main.append(button("登录", () => openLogin({ returnTo: "/reader/settings?tab=account" }), "ac-primary"));
       renderLocalReading(main);
       return;
@@ -439,7 +439,7 @@ async function renderAccess(main) {
     finally { controls.forEach(([control, disabled]) => { control.disabled = disabled; }); list.removeAttribute("aria-busy"); save.disabled = !dirty; }
   }), "ac-primary"); save.disabled = !dirty;
   actions.append(button("重新读取", () => { if ((dirty || accessEntry) && !window.confirm("放弃当前白名单草稿，重新读取？")) return; discardAccountDraft(); void showAccount(pagePath); }), save); list.append(actions);
-  const users = section(main, "已注册用户", "停用会立即撤销该用户全部会话；不删除收藏或外部保存的内容。不能停用自己或最后一个管理员。");
+  const users = section(main, "已注册用户", "停用会立即撤销该用户全部会话；不删除其外部保存的内容。不能停用自己或最后一个管理员。");
   const currentId = IdentityAdapter.current().subject;
   for (const user of (await authRequest("/reader/api/settings/users")).data.users) {
     const disable = button(user.status === "disabled" ? "已停用" : "停用", () => confirmAction(`停用「${user.display_name}」？`, "所有设备将立即退出本站。保留用户数据及其外部保存内容。白名单条目不受此操作影响。", "确认停用", async () => {
