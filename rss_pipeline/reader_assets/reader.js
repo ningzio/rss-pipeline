@@ -54,7 +54,7 @@ const VIEWS = [
   { id: "notification", title: "通知", icon: icon('<path d="M8 17h4M10 2v2m-6 9 1-2V8a5 5 0 0 1 10 0v3l1 2v2H4Z"/>') },
   { id: "podcast", title: "播客", icon: icon('<path d="M3 12V9a7 7 0 0 1 14 0v3M3 10H1v7h5v-7Zm14 0h2v7h-5v-7Z"/>') },
 ];
-const TODAY_FILTER_VIEWS = new Set(["article", "social"]);
+const TODAY_FILTER_VIEWS = new Set(["article", "social", "picture", "video", "podcast"]);
 const state = {
   feeds: [],
   entries: [],
@@ -171,11 +171,12 @@ function countResult(view, source = "*", { today = false, unreadOnly = false } =
   const day = localDateKey(new Date());
   const scoped = records.filter(item => (source === "*" || item.feed_id === feed?.id)
     && (!today || !TODAY_FILTER_VIEWS.has(view) || localDateKey(item.published) === day));
-  const unread = scoped.filter(item => !item.read && !isRead({
-    workflowId: item.feed_id, guid: item.guid,
-    readKey: readKey({ workflowId: item.feed_id, guid: item.guid }),
-  }));
-  return { total: unreadOnly ? unread.length : scoped.length, unread: unread.length };
+  const unread = view === "podcast" ? audio.navigationCount(scoped).unread
+    : scoped.filter(item => !item.read && !isRead({
+      workflowId: item.feed_id, guid: item.guid,
+      readKey: readKey({ workflowId: item.feed_id, guid: item.guid }),
+    })).length;
+  return { total: unreadOnly ? unread : scoped.length, unread };
 }
 
 function scheduleViewCounts(force = false) {
@@ -1477,7 +1478,9 @@ function renderTimeline() {
     button.setAttribute("aria-checked", String(selected));
     button.tabIndex = selected ? 0 : -1;
   }
-  document.querySelector(".entry-filters").hidden = state.sourceIndex || state.activeView === "podcast";
+  document.querySelector(".entry-filters").hidden = state.sourceIndex;
+  document.querySelector(".entry-filters [role=radiogroup]").hidden = state.sourceIndex
+    || state.activeView === "podcast";
   $("mark-workflow-read").hidden ||= state.sourceIndex;
   document.querySelector(".date-label").hidden = state.sourceIndex;
   const list = $("article-list");
@@ -1540,14 +1543,16 @@ function renderTimeline() {
     && TODAY_FILTER_VIEWS.has(state.activeView) && countKnown(state.activeView)
     && !entries.length && !state.loading && !noSources;
   if (todayEmpty) {
-    const todayNoun = state.activeView === "social" ? "帖子" : "文章";
-    $("empty-title").textContent = state.unreadOnly ? "今天没有符合条件的未读" + todayNoun
-      : "今天还没有新的" + todayNoun;
+    const todayNoun = { social: "帖子", picture: "图文", video: "视频", podcast: "播客节目" }[state.activeView] || "文章";
+    $("empty-title").textContent = state.activeView === "podcast"
+      ? "今天没有符合筛选的" + todayNoun
+      : state.unreadOnly ? "今天没有符合条件的未读" + todayNoun
+        : "今天还没有新的" + todayNoun;
     $("empty-copy").textContent = "可以查看全部历史" + todayNoun + "，或稍后刷新。";
   }
   $("empty-action").hidden = !todayEmpty && !unreadEmpty && (failed || (!noSources && !source)
     || (noSources && state.activeView === "article"));
-  $("empty-action").textContent = todayEmpty ? "查看全部历史" + (state.activeView === "social" ? "帖子" : "文章")
+  $("empty-action").textContent = todayEmpty ? "查看全部历史" + ({ social: "帖子", picture: "图文", video: "视频", podcast: "播客节目" }[state.activeView] || "文章")
     : unreadEmpty ? "查看全部" + unreadNoun : noSources ? "查看文章" : "查看全部" + view.title;
   $("empty-action").dataset.action = todayEmpty || unreadEmpty ? "all-entries" : noSources ? "articles" : "all-sources";
   restoreListPosition();

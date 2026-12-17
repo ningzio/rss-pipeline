@@ -171,7 +171,7 @@ def assert_filter_geometry(page):
     result = page.evaluate("""() => {
       const selectors=['#toggle-workflows','#today-filter','.entry-filters [data-read-filter]'];
       const values=selectors.flatMap(s=>[...document.querySelectorAll(s)]
-        .filter(e=>!e.hidden && getComputedStyle(e).display!=='none').map(e=>{
+        .filter(e=>!e.hidden && e.getClientRects().length && getComputedStyle(e).display!=='none').map(e=>{
           const r=e.getBoundingClientRect();return {selector:s,x:r.x,y:r.y,w:r.width,h:r.height,right:r.right};
         }));
       return {width:innerWidth,scrollWidth:document.documentElement.scrollWidth,values};
@@ -184,10 +184,10 @@ def assert_filter_geometry(page):
 
 
 def visible_titles(page):
-    return page.locator(".entry").all_text_contents()
+    return page.locator(".entry, .podcast-entry").all_text_contents()
 
 
-def verify_phase_one(page, base, output, width, theme):
+def verify_content_views(page, base, output, width, theme):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
@@ -220,6 +220,33 @@ def verify_phase_one(page, base, output, width, theme):
     if width == 390:
         page.screenshot(path=str(output / f"social-390-{theme}-today.jpg"), type="jpeg", quality=90)
 
+    for view in ("picture", "video", "podcast"):
+        select_view(page, view)
+        expect(page.locator("#today-filter")).to_be_visible()
+        expect(page.locator("#today-filter")).to_have_attribute("aria-pressed", "true")
+        entry_selector = ".podcast-entry" if view == "podcast" else ".entry"
+        try:
+            expect(page.locator(entry_selector)).to_have_count(3)
+        except AssertionError as error:
+            raise AssertionError(f"{view} view entries: {visible_titles(page)}") from error
+        titles = visible_titles(page)
+        expected = ((f"{view}-a-after", f"{view}-a-offset", f"{view}-b-after"))
+        assert all(any(item in title for title in titles) for item in expected), (view, titles)
+        assert not any("missing" in title or "invalid" in title or "before" in title for title in titles), (view, titles)
+        assert_filter_geometry(page)
+        if view == "podcast":
+            expect(page.locator("#podcast-filters")).to_be_visible()
+            expect(page.locator(".entry-filters [role=radiogroup]")).to_be_hidden()
+            pick_source(page, "podcast 来源 A")
+            expect(page.locator(".podcast-entry")).to_have_count(2)
+            page.locator("#podcast-filters").get_by_role("button", name="未听完", exact=True).click()
+            expect(page.locator(".podcast-entry")).to_have_count(0)
+            expect(page.locator("#empty-title")).to_have_text("今天没有符合筛选的播客节目")
+            page.locator("#podcast-filters").get_by_role("button", name="全部节目", exact=True).click()
+            expect(page.locator(".podcast-entry")).to_have_count(2)
+        if width == 390:
+            page.screenshot(path=str(output / f"{view}-390-{theme}-today.jpg"), type="jpeg", quality=90)
+
     # Notifications keep their established all/unread counters and never inherit
     # the date predicate, even when the shared date state is active elsewhere.
     select_view(page, "notification")
@@ -251,7 +278,8 @@ def verify_phase_one(page, base, output, width, theme):
     expect(page.locator(".entry")).to_have_count(6)
     assert not errors, errors
     return {"viewport": [width, 844 if width == 390 else 900], "theme": theme,
-            "today_filter_views": ["article", "social"], "notification_scope_unchanged": True,
+            "today_filter_views": ["article", "social", "picture", "video", "podcast"],
+            "notification_scope_unchanged": True,
             "unread_source_today_intersection": True, "empty_state_action": True,
             "filter_geometry": assert_filter_geometry(page), "javascript_errors": errors}
 
@@ -267,11 +295,13 @@ def verify_before_midnight(browser, base):
     page.locator("#today-filter").click()
     expect(page.locator(".entry")).to_have_count(1)
     expect(page.locator(".entry")).to_contain_text("article-a-before")
-    select_view(page, "social")
-    expect(page.locator(".entry")).to_have_count(1)
-    expect(page.locator(".entry")).to_contain_text("social-a-before")
+    for view in ("social", "picture", "video", "podcast"):
+        select_view(page, view)
+        entry_selector = ".podcast-entry" if view == "podcast" else ".entry"
+        expect(page.locator(entry_selector)).to_have_count(1)
+        expect(page.locator(entry_selector)).to_contain_text(f"{view}-a-before")
     result = {"local_time": "2026-12-16 23:59:59 America/Los_Angeles",
-              "article_and_social_include_last_second_of_local_day": True}
+              "all_content_views_include_last_second_of_local_day": True}
     context.close()
     return result
 
@@ -333,7 +363,7 @@ def main():
                         )
                         freeze_clock(context, "2026-12-17T08:00:01Z")
                         page = context.new_page()
-                        result["matrix"][f"{width}-{theme}"] = verify_phase_one(
+                        result["matrix"][f"{width}-{theme}"] = verify_content_views(
                             page, base, output, width, theme,
                         )
                         context.close()
