@@ -54,6 +54,7 @@ const VIEWS = [
   { id: "notification", title: "通知", icon: icon('<path d="M8 17h4M10 2v2m-6 9 1-2V8a5 5 0 0 1 10 0v3l1 2v2H4Z"/>') },
   { id: "podcast", title: "播客", icon: icon('<path d="M3 12V9a7 7 0 0 1 14 0v3M3 10H1v7h5v-7Zm14 0h2v7h-5v-7Z"/>') },
 ];
+const TODAY_FILTER_VIEWS = new Set(["article", "social"]);
 const state = {
   feeds: [],
   entries: [],
@@ -148,10 +149,19 @@ function menuCount(view, source = "*") {
 }
 
 function localDateKey(value) {
+  if (!(value instanceof Date) && typeof value !== "string") return "";
+  if (typeof value === "string" && !value.trim()) return "";
   const date = value instanceof Date ? value : new Date(value);
   if (!Number.isFinite(date.getTime())) return "";
   return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0")
     + "-" + String(date.getDate()).padStart(2, "0");
+}
+
+function publishedOnLocalDay(entry, view, day) {
+  if (viewCounts?.context !== countContext()) return false;
+  const key = JSON.stringify([entry.workflowId, entry.guid]);
+  const published = viewCounts.publicationByView[view]?.get(key);
+  return typeof published === "string" && localDateKey(published) === day;
 }
 
 function countResult(view, source = "*", { today = false, unreadOnly = false } = {}) {
@@ -160,7 +170,7 @@ function countResult(view, source = "*", { today = false, unreadOnly = false } =
   const feed = source === "*" ? null : state.feeds.find(item => subscriptionIdentity(item) === source);
   const day = localDateKey(new Date());
   const scoped = records.filter(item => (source === "*" || item.feed_id === feed?.id)
-    && (!today || view !== "article" || localDateKey(item.published) === day));
+    && (!today || !TODAY_FILTER_VIEWS.has(view) || localDateKey(item.published) === day));
   const unread = scoped.filter(item => !item.read && !isRead({
     workflowId: item.feed_id, guid: item.guid,
     readKey: readKey({ workflowId: item.feed_id, guid: item.guid }),
@@ -218,7 +228,12 @@ async function refreshViewCounts(force = false) {
             || typeof item.guid !== "string" || typeof item.read !== "boolean");
       })) throw new Error("计数格式有误");
       if (countContext() !== context || countRequest !== request) return;
-      viewCounts = { context, views: data.views };
+      const publicationByView = Object.fromEntries(VIEWS.map(view => [view.id,
+        new Map(data.views[view.id].entries.map(item => [
+          JSON.stringify([item.feed_id, item.guid]), item.published,
+        ])),
+      ]));
+      viewCounts = { context, views: data.views, publicationByView };
       countStatus = "ready";
     } catch {
       if (countContext() === context && countRequest === request) {
@@ -226,7 +241,11 @@ async function refreshViewCounts(force = false) {
         countErrorContext = context;
       }
     } finally {
-      if (countRequest === request) { countRequest = null; renderFilters(); }
+      if (countRequest === request) {
+        countRequest = null;
+        renderFilters();
+        if (state.todayOnly && TODAY_FILTER_VIEWS.has(state.activeView)) renderTimeline();
+      }
     }
   })();
   return request.promise;
@@ -373,7 +392,6 @@ function selectList(view, source, resetSources = false) {
   }
   listRestore = null;
   state.activeView = normalizeView(view);
-  if (state.activeView !== "article") state.todayOnly = false;
   state.activeSource = source;
   state.sourceIndex = false;
   state.sourceQuery = "";
@@ -1139,9 +1157,9 @@ function scopedEntries() {
 
 function filteredEntries() {
   let entries = scopedEntries();
-  if (state.todayOnly && state.activeView === "article") {
+  if (state.todayOnly && TODAY_FILTER_VIEWS.has(state.activeView)) {
     const today = localDateKey(new Date());
-    entries = entries.filter(entry => localDateKey(entry.published) === today);
+    entries = entries.filter(entry => publishedOnLocalDay(entry, state.activeView, today));
   }
   return state.unreadOnly && ["article", "social", "picture", "video", "notification"].includes(state.activeView)
     ? entries.filter(entry => !isRead(entry)) : entries;
@@ -1449,7 +1467,7 @@ function renderTimeline() {
   const unread = unreadCount(entries);
   $("mark-workflow-read").hidden = state.activeView === "podcast" || unread === 0;
   $("mark-workflow-read").textContent = "将当前结果标为已读";
-  $("today-filter").hidden = state.sourceIndex || state.activeView !== "article";
+  $("today-filter").hidden = state.sourceIndex || !TODAY_FILTER_VIEWS.has(state.activeView);
   $("today-filter").setAttribute("aria-pressed", String(state.todayOnly));
   $("today-filter").classList.toggle("active", state.todayOnly);
   $("toggle-workflows").setAttribute("aria-expanded", String(state.sourceIndex || state.filtersOpen));
@@ -1519,14 +1537,17 @@ function renderTimeline() {
         : "所有" + unreadNoun + "仍在这里，可以切回全部继续阅读。";
   }
   const todayEmpty = !failed && !sourceMessage && state.todayOnly
-    && state.activeView === "article" && !entries.length && !state.loading;
+    && TODAY_FILTER_VIEWS.has(state.activeView) && countKnown(state.activeView)
+    && !entries.length && !state.loading && !noSources;
   if (todayEmpty) {
-    $("empty-title").textContent = "今天还没有新文章";
-    $("empty-copy").textContent = "可以查看全部历史文章，或稍后刷新。";
+    const todayNoun = state.activeView === "social" ? "帖子" : "文章";
+    $("empty-title").textContent = state.unreadOnly ? "今天没有符合条件的未读" + todayNoun
+      : "今天还没有新的" + todayNoun;
+    $("empty-copy").textContent = "可以查看全部历史" + todayNoun + "，或稍后刷新。";
   }
   $("empty-action").hidden = !todayEmpty && !unreadEmpty && (failed || (!noSources && !source)
     || (noSources && state.activeView === "article"));
-  $("empty-action").textContent = todayEmpty ? "查看全部历史文章"
+  $("empty-action").textContent = todayEmpty ? "查看全部历史" + (state.activeView === "social" ? "帖子" : "文章")
     : unreadEmpty ? "查看全部" + unreadNoun : noSources ? "查看文章" : "查看全部" + view.title;
   $("empty-action").dataset.action = todayEmpty || unreadEmpty ? "all-entries" : noSources ? "articles" : "all-sources";
   restoreListPosition();
@@ -1929,7 +1950,7 @@ function restoreList(snapshot) {
       || state.sourceIndex !== Boolean(snapshot.sourceIndex) || state.sourceQuery !== (snapshot.sourceQuery || "")) {
     state.unreadOnly = Boolean(snapshot.unreadOnly);
     state.activeView = normalizeView(snapshot.view);
-    state.todayOnly = Boolean(snapshot.todayOnly) && normalizeView(snapshot.view) === "article";
+    state.todayOnly = Boolean(snapshot.todayOnly);
     state.activeSource = snapshot.source || "*";
     state.sourceIndex = Boolean(snapshot.sourceIndex);
     state.sourceQuery = snapshot.sourceQuery || "";
@@ -2342,7 +2363,7 @@ function selectReadFilter(button) {
   history.replaceState({ ...history.state, list: snapshotList() }, "");
 }
 $("today-filter").addEventListener("click", () => {
-  if (state.activeView !== "article") return;
+  if (!TODAY_FILTER_VIEWS.has(state.activeView)) return;
   state.todayOnly = !state.todayOnly;
   renderTimeline();
   $("timeline-scroll").scrollTop = 0;

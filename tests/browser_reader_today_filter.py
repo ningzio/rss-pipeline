@@ -1,0 +1,351 @@
+"""Local-calendar-day reader filters against isolated synthetic subscriptions.
+
+Run with .venv/bin/python tests/browser_reader_today_filter.py --artifacts
+/home/ubuntu/.agent-todo/scratch/T-554/today-filter. No production data or
+external feed requests are used.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from urllib.error import URLError
+from urllib.request import urlopen
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+VIEWS = ("article", "social", "picture", "video", "podcast", "notification")
+PST = timezone(timedelta(hours=-8))
+FETCHED_AT = datetime.fromisoformat("2026-12-17T04:00:00-08:00")
+PUBLICATIONS = (
+    ("before", datetime(2026, 12, 16, 23, 59, 59, tzinfo=PST)),
+    ("after", datetime(2026, 12, 17, 0, 0, 1, tzinfo=PST)),
+    ("offset", datetime.fromisoformat("2026-12-17T00:30:00-08:00")),
+    ("old", datetime(2026, 12, 15, 12, 0, tzinfo=PST)),
+)
+
+
+def fixture_guid(workflow_id, variant):
+    digest = hashlib.sha256(f"{workflow_id}:{variant}".encode()).hexdigest()
+    return "urn:rss-pipeline:" + digest
+
+
+def build_app(state, port):
+    from rss_pipeline.ai_runtime.pricing import PriceSync
+    from rss_pipeline.app import create_app
+    from rss_pipeline.config import Config
+    from rss_pipeline.items import Item, parse_source_feed
+    from rss_pipeline.network import FetchResponse
+    from rss_pipeline.store import Database, Store
+    from rss_pipeline.video_embeds import VideoDescriptor
+
+    PriceSync.start = lambda self: None
+    workflows, subscriptions = [], []
+    for view in VIEWS:
+        for suffix in ("a", "b"):
+            identifier = f"{view}-{suffix}"
+            title = f"{view} 来源 {'A' if suffix == 'a' else 'B'}"
+            workflows.append({
+                "id": identifier, "title": title, "view": view, "interval": "1d",
+                "keep_latest": 100,
+                "sources": [{"id": identifier, "label": title,
+                             "url": f"https://fixtures.example.invalid/{identifier}.xml",
+                             "view": view}],
+            })
+            subscriptions.append({"id": identifier, "workflow_id": identifier,
+                                  "title": title, "view": view, "kind": "aggregation"})
+    settings = Config.model_validate({"workflows": workflows, "subscriptions": subscriptions})
+    state.mkdir(parents=True, exist_ok=True)
+    config_path = state / "fixture.json"
+    config_path.write_text(settings.model_dump_json(indent=2))
+    os.environ.update({
+        "RSS_PIPELINE_CONFIG": str(config_path),
+        "RSS_PIPELINE_EDITABLE_CONFIG": str(config_path),
+        "RSS_PIPELINE_CONFIG_BACKEND": "db",
+        "RSS_PIPELINE_STATE_DIR": str(state),
+        "RSS_PIPELINE_ADMIN_TOKEN": "today-fixture-only",
+    })
+    database = Database(state / "_pipeline.sqlite3")
+    source_lookup = {
+        workflow.id: workflow.sources[0]
+        for workflow in settings.workflows
+    }
+    for workflow in settings.workflows:
+        source = source_lookup[workflow.id]
+        label = workflow.title or workflow.id
+        items = [Item(
+            guid=fixture_guid(workflow.id, variant),
+            title=f"{workflow.id}-{variant}",
+            link=f"https://fixtures.example.invalid/{workflow.id}/{variant}",
+            published=published,
+            source=label,
+            content="<p>隔离的日期筛选条目。</p>",
+            summary="日期夹具",
+            video=VideoDescriptor(kind="file", provider="file",
+                                  src="https://fixtures.example.invalid/clip.mp4")
+            if workflow.view == "video" else None,
+        ) for variant, published in PUBLICATIONS]
+        items.append(Item(
+            guid=fixture_guid(workflow.id, "missing"),
+            title=f"{workflow.id}-missing",
+            link=f"https://fixtures.example.invalid/{workflow.id}/missing",
+            published=None, source=label, content="<p>缺少发布时间。</p>", summary="",
+            video=VideoDescriptor(kind="file", provider="file",
+                                  src="https://fixtures.example.invalid/clip.mp4")
+            if workflow.view == "video" else None,
+        ))
+        invalid_xml = (
+            "<rss version='2.0'><channel><title>无效日期夹具</title><item>"
+            f"<guid>{workflow.id}-invalid</guid><title>{workflow.id}-invalid</title>"
+            f"<link>https://fixtures.example.invalid/{workflow.id}/invalid</link>"
+            "<pubDate>not a publication date</pubDate><description>无效发布时间。</description>"
+            "</item></channel></rss>"
+        ).encode()
+        invalid = parse_source_feed(invalid_xml, source, str(source.url)).items[0]
+        assert invalid.published is None
+        invalid = invalid.model_copy(update={"title": f"{workflow.id}-invalid"})
+        if workflow.view == "video":
+            invalid = invalid.model_copy(update={"video": VideoDescriptor(
+                kind="file", provider="file", src="https://fixtures.example.invalid/clip.mp4",
+            )})
+        items.append(invalid)
+        if workflow.id.endswith("-b"):
+            items = [item for item in items if item.title.endswith(("-after", "-old"))]
+        Store(database, workflow.id).ingest(
+            source.key, items, {}, [], feed_title=label, fetched_at=FETCHED_AT,
+        )
+
+    class NotModified:
+        async def get(self, url, **kwargs):
+            return FetchResponse(304, {}, b"", url)
+
+    return create_app(settings, state, fetcher=NotModified())
+
+
+def freeze_clock(context, instant):
+    context.add_init_script(f"""
+      (() => {{
+        const NativeDate = Date;
+        const fixed = new NativeDate({json.dumps(instant)}).valueOf();
+        class FixedDate extends NativeDate {{
+          constructor(...args) {{ super(...(args.length ? args : [fixed])); }}
+          static now() {{ return fixed; }}
+        }}
+        window.Date = FixedDate;
+      }})();
+    """)
+
+
+def select_view(page, view):
+    if page.viewport_size["width"] >= 768:
+        page.locator("#view-rail [data-view=" + json.dumps(view) + "]").click()
+    else:
+        target = page.locator("#view-bottom [data-view=" + json.dumps(view) + "]")
+        if target.is_visible():
+            target.click()
+        else:
+            page.locator("#mobile-more-trigger").click()
+            page.locator("#mobile-more-views [data-view=" + json.dumps(view) + "]").click()
+    expect(page.locator("#timeline-title")).to_have_text({
+        "article": "文章", "social": "社媒", "picture": "图片", "video": "视频",
+        "podcast": "播客", "notification": "通知",
+    }[view])
+
+
+def pick_source(page, title):
+    page.locator("#toggle-workflows").click()
+    expect(page.locator("#continuity-source-index")).to_be_visible()
+    page.locator(".continuity-source-row").filter(has_text=title).click()
+    expect(page.locator("#continuity-source-index")).to_be_hidden()
+
+
+def assert_filter_geometry(page):
+    result = page.evaluate("""() => {
+      const selectors=['#toggle-workflows','#today-filter','.entry-filters [data-read-filter]'];
+      const values=selectors.flatMap(s=>[...document.querySelectorAll(s)]
+        .filter(e=>!e.hidden && getComputedStyle(e).display!=='none').map(e=>{
+          const r=e.getBoundingClientRect();return {selector:s,x:r.x,y:r.y,w:r.width,h:r.height,right:r.right};
+        }));
+      return {width:innerWidth,scrollWidth:document.documentElement.scrollWidth,values};
+    }""")
+    assert result["scrollWidth"] <= result["width"], result
+    for item in result["values"]:
+        assert item["x"] >= -1 and item["right"] <= result["width"] + 1, result
+        assert item["h"] >= 43.9, result
+    return result
+
+
+def visible_titles(page):
+    return page.locator(".entry").all_text_contents()
+
+
+def verify_phase_one(page, base, output, width, theme):
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
+    page.goto(base + "/reader")
+    expect(page.locator("#refresh")).to_be_enabled()
+    expect(page.locator(".entry")).to_have_count(8)
+    expect(page.locator("#unread-summary")).to_have_text("8 篇未读")
+
+    date = page.locator("#today-filter")
+    expect(date).to_be_visible()
+    date.click()
+    expect(date).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".entry")).to_have_count(3)
+    titles = visible_titles(page)
+    assert any("article-a-after" in title for title in titles), titles
+    assert any("article-a-offset" in title for title in titles), titles
+    assert any("article-b-after" in title for title in titles), titles
+    assert not any("missing" in title or "invalid" in title or "before" in title for title in titles), titles
+    assert_filter_geometry(page)
+
+    select_view(page, "social")
+    expect(page.locator("#today-filter")).to_be_visible()
+    expect(page.locator("#today-filter")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".entry")).to_have_count(3)
+    titles = visible_titles(page)
+    assert all(any(f"social-{source}-{variant}" in title for title in titles)
+               for source, variant in (("a", "after"), ("a", "offset"), ("b", "after"))), titles
+    assert not any("missing" in title or "invalid" in title or "before" in title for title in titles), titles
+    assert_filter_geometry(page)
+    if width == 390:
+        page.screenshot(path=str(output / f"social-390-{theme}-today.jpg"), type="jpeg", quality=90)
+
+    # Notifications keep their established all/unread counters and never inherit
+    # the date predicate, even when the shared date state is active elsewhere.
+    select_view(page, "notification")
+    expect(page.locator("#today-filter")).to_be_hidden()
+    expect(page.locator(".entry")).to_have_count(8)
+    expect(page.locator("#unread-summary")).to_have_text("8 条通知 · 8 条未读")
+    select_view(page, "social")
+    expect(page.locator("#today-filter")).to_have_attribute("aria-pressed", "true")
+    pick_source(page, "social 来源 A")
+    expect(page.locator(".entry")).to_have_count(2)
+    page.locator(".entry").filter(has_text="social-a-after").click()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    page.locator("#back-to-list").click()
+    expect(page.locator("#reader-layer")).to_be_hidden()
+    expect(page.locator(".entry")).to_have_count(2)
+    page.locator('[data-read-filter="unread"]').click()
+    expect(page.locator(".entry")).to_have_count(1)
+    expect(page.locator(".entry")).to_contain_text("social-a-offset")
+    expect(page.locator("#unread-summary")).to_have_text("1 条未读")
+    page.locator(".entry").filter(has_text="social-a-offset").click()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    page.locator("#back-to-list").click()
+    expect(page.locator(".entry")).to_have_count(0)
+    expect(page.locator("#empty-title")).to_have_text("今天没有符合条件的未读帖子")
+    expect(page.locator("#empty-action")).to_have_text("查看全部历史帖子")
+    page.locator("#empty-action").click()
+    expect(page.locator("#today-filter")).to_have_attribute("aria-pressed", "false")
+    expect(page.locator('[data-read-filter="all"]')).to_have_attribute("aria-checked", "true")
+    expect(page.locator(".entry")).to_have_count(6)
+    assert not errors, errors
+    return {"viewport": [width, 844 if width == 390 else 900], "theme": theme,
+            "today_filter_views": ["article", "social"], "notification_scope_unchanged": True,
+            "unread_source_today_intersection": True, "empty_state_action": True,
+            "filter_geometry": assert_filter_geometry(page), "javascript_errors": errors}
+
+
+def verify_before_midnight(browser, base):
+    context = browser.new_context(viewport={"width": 390, "height": 844},
+                                  color_scheme="light", timezone_id="America/Los_Angeles",
+                                  service_workers="block", has_touch=True)
+    freeze_clock(context, "2026-12-17T07:59:59Z")
+    page = context.new_page()
+    page.goto(base + "/reader")
+    expect(page.locator(".entry")).to_have_count(8)
+    page.locator("#today-filter").click()
+    expect(page.locator(".entry")).to_have_count(1)
+    expect(page.locator(".entry")).to_contain_text("article-a-before")
+    select_view(page, "social")
+    expect(page.locator(".entry")).to_have_count(1)
+    expect(page.locator(".entry")).to_contain_text("social-a-before")
+    result = {"local_time": "2026-12-16 23:59:59 America/Los_Angeles",
+              "article_and_social_include_last_second_of_local_day": True}
+    context.close()
+    return result
+
+
+def serve(state, port):
+    import uvicorn
+
+    uvicorn.run(build_app(state, port), host="127.0.0.1", port=port,
+                log_level="warning", proxy_headers=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--serve", action="store_true")
+    parser.add_argument("--state", type=Path)
+    parser.add_argument("--port", type=int)
+    parser.add_argument("--artifacts", type=Path, required=True)
+    args = parser.parse_args()
+    if args.serve:
+        serve(args.state, args.port)
+        return
+    output = args.artifacts.resolve()
+    assert not output.is_relative_to(ROOT), "Evidence must stay outside the repository"
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="reader-today-") as temporary:
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        base = f"http://127.0.0.1:{port}"
+        with (output / "staging.log").open("w") as log:
+            process = subprocess.Popen(
+                [sys.executable, str(Path(__file__).resolve()),
+                 "--serve", "--state", temporary, "--port", str(port), "--artifacts", str(output)],
+                cwd=ROOT, env={**os.environ, "PYTHONPATH": os.pathsep.join(
+                    filter(None, (str(ROOT), os.environ.get("PYTHONPATH", ""))))},
+                stdout=log, stderr=log,
+            )
+            try:
+                for _ in range(100):
+                    try:
+                        urlopen(base + "/healthz", timeout=.3).close()
+                        break
+                    except (URLError, TimeoutError):
+                        time.sleep(.1)
+                else:
+                    raise RuntimeError("Today-filter fixture did not start")
+                result = {"fixture": "12 isolated subscriptions, synthetic dates, no production data",
+                          "timezone": "America/Los_Angeles", "matrix": {}}
+                errors = []
+                with sync_playwright() as playwright:
+                    browser = playwright.chromium.launch(headless=True)
+                    result["chromium"] = browser.version
+                    for width, theme in ((1440, "light"), (1440, "dark"),
+                                         (390, "light"), (390, "dark")):
+                        context = browser.new_context(
+                            viewport={"width": width, "height": 900 if width >= 768 else 844},
+                            color_scheme=theme, timezone_id="America/Los_Angeles",
+                            service_workers="block", has_touch=width == 390, device_scale_factor=1,
+                        )
+                        freeze_clock(context, "2026-12-17T08:00:01Z")
+                        page = context.new_page()
+                        result["matrix"][f"{width}-{theme}"] = verify_phase_one(
+                            page, base, output, width, theme,
+                        )
+                        context.close()
+                    result["before_midnight"] = verify_before_midnight(browser, base)
+                    browser.close()
+                result["javascript_errors"] = errors
+                (output / "results.json").write_text(json.dumps(result, ensure_ascii=False, indent=2))
+                print(json.dumps(result, ensure_ascii=False, indent=2))
+            finally:
+                process.terminate()
+                process.wait(timeout=10)
+
+
+if __name__ == "__main__":
+    main()
