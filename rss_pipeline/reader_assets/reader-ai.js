@@ -387,6 +387,7 @@ export function mountReaderAI(options) {
     const items = [...menu.querySelectorAll('[role="menuitem"]:not(:disabled)')].filter(item => !item.hidden);
     const current = items.indexOf(document.activeElement);
     if (event.key === "Escape") { event.preventDefault(); setMenu(false); trigger.focus(); }
+    else if (event.key === "Tab") setMenu(false);
     else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
       event.preventDefault();
       const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
@@ -394,11 +395,11 @@ export function mountReaderAI(options) {
       items[next]?.focus();
     }
   });
-  document.addEventListener("pointerdown", event => {
-    if (!menu.hidden && !menu.contains(event.target) && !trigger.contains(event.target)) setMenu(false);
-  });
-  document.addEventListener("focusin", event => {
-    if (!menu.hidden && !menu.contains(event.target) && event.target !== trigger) setMenu(false);
+  document.addEventListener("click", event => {
+    const path = event.composedPath?.() || [];
+    const insideMenu = path.includes(menu) || menu.contains(event.target);
+    const insideTrigger = path.includes(trigger) || trigger.contains(event.target);
+    if (!menu.hidden && !insideMenu && !insideTrigger) setMenu(false);
   });
   panelClose.addEventListener("click", () => closePanel());
   panel.addEventListener("cancel", event => {
