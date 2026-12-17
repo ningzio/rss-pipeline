@@ -1,6 +1,6 @@
-@import url("read-state.css?v=20261216.003");
-@import url("fonts.css?v=20261216.003");
-@import url("reader-audio.css?v=20261216.003");
+@import url("read-state.css?v=20261217.001");
+@import url("fonts.css?v=20261217.001");
+@import url("reader-audio.css?v=20261217.001");
 
 .reader-video { margin-block: 24px; }
 .video-stage { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: var(--paper); }
@@ -17,19 +17,61 @@
 .video-controls button:hover, .video-controls a:hover { color: var(--ink); text-decoration: underline; }
 
 :root {
-  --page:#f5f1e8;
-  --paper:#faf7ef;
-  --side:#eee9df;
-  --ink:#37392f;
-  --muted:#616557;
-  --line:#d9d6cb;
-  --strong:#b5b2a5;
-  --selected:#eae6db;
-  --hover:#eae5da;
-  --accent:#78634b;
+  /* Signal design tokens. Keep palette, type, spacing and shape here so
+     later reader views can adopt the same system without local literals. */
+  --signal-canvas:#f3f5f1;
+  --signal-surface:#ffffff;
+  --signal-surface-raised:#e9eee9;
+  --signal-surface-muted:#dce5df;
+  --signal-ink:#151918;
+  --signal-muted:#4f5b54;
+  --signal-line:#d6ded9;
+  --signal-line-strong:#b9c5be;
+  --signal-control:#839087;
+  --signal-coral:#b83224;
+  --signal-coral-soft:#ff725f;
+  --signal-coral-ink:#ffffff;
+  --signal-focus:#b83224;
+  --signal-lime:#d7ef71;
+  --signal-cyan:#c6eee5;
+  --signal-blue:#dfe5ff;
+  --signal-warning:#f4dc7e;
+  --signal-danger:#f8b8a8;
+  --signal-font-ui:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,'Reader UI','WenQuanYi Zen Hei',sans-serif;
+  --signal-font-display:'Arial Narrow',-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC',sans-serif;
+  --signal-font-reading:'Literata','Reader Song',Georgia,serif;
+  --signal-type-xs:11px;
+  --signal-type-sm:13px;
+  --signal-type-base:16px;
+  --signal-type-reading:18px;
+  --signal-type-title:clamp(34px,4vw,58px);
+  --signal-space-1:4px;
+  --signal-space-2:8px;
+  --signal-space-3:12px;
+  --signal-space-4:16px;
+  --signal-space-5:24px;
+  --signal-space-6:32px;
+  --signal-space-7:48px;
+  --signal-radius-sm:9px;
+  --signal-radius-md:14px;
+  --signal-radius-lg:20px;
+  --signal-radius-pill:999px;
+  --signal-shadow-soft:0 10px 30px rgba(22,34,28,.08);
+  --signal-shadow-overlay:0 12px 30px rgba(0,0,0,.26);
+  /* Existing semantic names remain as aliases for the untouched views. */
+  --page:var(--signal-canvas);
+  --paper:var(--signal-surface);
+  --side:var(--signal-surface-raised);
+  --ink:var(--signal-ink);
+  --muted:var(--signal-muted);
+  --line:var(--signal-line);
+  --strong:var(--signal-line-strong);
+  --selected:var(--signal-surface-raised);
+  --hover:var(--signal-surface-raised);
+  --accent:var(--signal-coral);
   --song:'Reader Song',serif;
-  --reading:'Literata','Reader Song',Georgia,serif;
-  --ui:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,'Reader UI','WenQuanYi Zen Hei',sans-serif;
+  --reading:var(--signal-font-reading);
+  --ui:var(--signal-font-ui);
   --safe-bottom:env(safe-area-inset-bottom,0px);
   --safe-top:env(safe-area-inset-top,0px);
   color-scheme:light;
@@ -38,20 +80,39 @@
   text-rendering:optimizeLegibility;
   -webkit-font-smoothing:antialiased}
 
-@media (prefers-color-scheme: dark) {
-  :root {
-  --page:#252821;
-  --paper:#292c25;
-  --side:#20231d;
-  --ink:#e2dece;
-  --muted:#a7aa9b;
-  --line:#484c40;
-  --strong:#676c5c;
-  --selected:#34382d;
-  --hover:#33382d;
-  --accent:#c1ad8b;
+[data-theme="dark"] {
+  --signal-canvas:#171b1a;
+  --signal-surface:#202624;
+  --signal-surface-raised:#27302d;
+  --signal-surface-muted:#303a36;
+  --signal-ink:#f3f6ef;
+  --signal-muted:#b0beb5;
+  --signal-line:#36413c;
+  --signal-line-strong:#4a5951;
+  --signal-control:#829087;
+  --signal-coral:#ff725f;
+  --signal-coral-soft:#ff9b8b;
+  --signal-coral-ink:#220c08;
+  --signal-focus:#ff9b8b;
+  --signal-lime:#cadf66;
+  --signal-cyan:#1b4a46;
+  --signal-blue:#303b66;
+  --signal-warning:#6d5b24;
+  --signal-danger:#6d3228;
+  --signal-shadow:var(--signal-shadow-overlay);
+  --page:var(--signal-canvas);
+  --paper:var(--signal-surface);
+  --side:var(--signal-surface-raised);
+  --ink:var(--signal-ink);
+  --muted:var(--signal-muted);
+  --line:var(--signal-line);
+  --strong:var(--signal-line-strong);
+  --selected:var(--signal-surface-raised);
+  --hover:var(--signal-surface-raised);
+  --accent:var(--signal-coral);
   color-scheme:dark}
-}
+
+:root { --signal-shadow:var(--signal-shadow-soft); }
 
 * {
   box-sizing:border-box;
