@@ -80,6 +80,8 @@ export function mountReaderAI(options) {
   const resultPane = resultContent.closest(".reader-ai-translation-pane");
   const copyLabel = copyButton.querySelector(".reader-ai-copy-label");
   const panelHead = panel.querySelector(".reader-ai-panel-head");
+  const panelTitle = panel.querySelector("#reader-ai-panel-title");
+  const panelCaption = panel.querySelector("#reader-ai-panel-caption");
   let sheetGesture = null;
 
   const setMenu = open => {
@@ -362,7 +364,11 @@ export function mountReaderAI(options) {
     const changed = activeEntry?.key !== entry?.key;
     activeEntry = entry;
     if (changed) suspend();
-    trigger.hidden = !entry || !entry.guid || !["article", "notification"].includes(entry.view) || !originalScroller.isConnected;
+    const social = entry?.view === "social";
+    panelTitle.textContent = social ? "帖子总结" : "文章总结";
+    panelCaption.textContent = social ? "只对当前帖子生成" : "只对当前文章生成";
+    trigger.hidden = !entry || !entry.guid || !["article", "notification", "social"].includes(entry.view)
+      || !originalScroller.isConnected;
   }
   function closeTopLayer() {
     if (!translation.hidden) { closeTranslation(); return true; }
