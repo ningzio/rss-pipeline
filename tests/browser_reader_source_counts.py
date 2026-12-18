@@ -181,9 +181,12 @@ def run(browser, base, output, width, theme, scenario, height=960):
             count_requests = [url for url in controls["requests"]
                               if url.endswith("/reader/api/view-counts")]
             assert len(count_requests) == 2, count_requests
-            page.wait_for_timeout(5200)
+            retry_pending_ms = 5200
+            page.wait_for_timeout(retry_pending_ms)
             expect(page.locator("#continuity-source-summary")).to_contain_text("计数读取失败")
             expect(page.get_by_role("button", name="重试计数", exact=True)).to_be_visible()
+            result["background_retry_pending_ms"] = retry_pending_ms
+            result["viewport"] = {"width": width, "height": height}
             result["failed-during-background-retry"] = snapshot(
                 page, output, label + "-failed-during-background-retry", controls)
             second_request.fulfill(json=controls["payload"])
