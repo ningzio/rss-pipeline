@@ -19,7 +19,7 @@ VIEWS = ("article", "social", "picture", "video", "notification", "podcast")
 
 
 def install(context, base, *, podcast=False, hold_feed=True):
-    controls = {"counts": [], "feeds": [], "requests": [], "failures": []}
+    controls = {"counts": [], "feeds": [], "feed_bodies": {}, "requests": [], "failures": []}
     views = {view: {"total": 0, "unread": 0, "entries": []} for view in VIEWS}
     subscriptions = []
     for feed, title, total, unread in (("zh", "中文", 100, 8),
@@ -38,6 +38,7 @@ def install(context, base, *, podcast=False, hold_feed=True):
                          "<description>隔离测试正文</description></item>")
         xml = '<rss version="2.0"><channel><title>Fixture</title>'
         xml += "".join(items) + "</channel></rss>"
+        controls["feed_bodies"][feed] = xml
         if hold_feed and feed == "zh":
             context.route("**/feeds/zh.xml", lambda route: controls["feeds"].append(route))
         else:
@@ -125,8 +126,8 @@ def assert_article(page):
         expect(row(page, feed).locator(".source-index-count b")).to_have_text(str(unread))
 
 
-def run(browser, base, output, width, theme, scenario):
-    context = browser.new_context(viewport={"width": width, "height": 960},
+def run(browser, base, output, width, theme, scenario, height=960):
+    context = browser.new_context(viewport={"width": width, "height": height},
                                   has_touch=width < 768, color_scheme=theme,
                                   service_workers="block")
     if scenario == "legacy-abort-signals":
@@ -152,8 +153,11 @@ def run(browser, base, output, width, theme, scenario):
     label = f"{width}-{theme}-{scenario}"
     result = {"pending": snapshot(page, output, label + "-pending", controls)}
     expected_console_failures = 0
-    if scenario in ("error", "timeout"):
+    if scenario in ("error", "timeout", "refresh-retry-visible"):
         if scenario == "error":
+            request.fulfill(status=503, json={"detail": "fixture count failure"})
+            expected_console_failures = 1
+        elif scenario == "refresh-retry-visible":
             request.fulfill(status=503, json={"detail": "fixture count failure"})
             expected_console_failures = 1
         expect(page.locator("#continuity-source-summary")).to_contain_text(
@@ -165,10 +169,35 @@ def run(browser, base, output, width, theme, scenario):
         if scenario == "timeout":
             request.fulfill(json=controls["payload"])
             expect(retry).to_be_visible()  # Expired response cannot recover the state.
-        retry.click()
-        request = wait_for_count_request(page, controls)
-        expect(page.get_by_role("button", name="重试计数", exact=True)).to_have_count(0)
-        expect(page.locator("#continuity-source-summary")).to_have_text("3 个来源，未读数待读取")
+        if scenario == "refresh-retry-visible":
+            zh_feed = next(route for route in controls["feeds"]
+                           if route.request.url.endswith("/feeds/zh.xml"))
+            zh_feed.fulfill(body=controls["feed_bodies"]["zh"],
+                            content_type="application/rss+xml")
+            controls["feeds"].remove(zh_feed)
+            expect(page.locator("#continuity-refresh")).to_be_enabled(timeout=15000)
+            expect(page.locator("#sync-status")).to_contain_text("已更新", timeout=15000)
+            second_request = wait_for_count_request(page, controls)
+            count_requests = [url for url in controls["requests"]
+                              if url.endswith("/reader/api/view-counts")]
+            assert len(count_requests) == 2, count_requests
+            retry_pending_ms = 5200
+            page.wait_for_timeout(retry_pending_ms)
+            expect(page.locator("#continuity-source-summary")).to_contain_text("计数读取失败")
+            expect(page.get_by_role("button", name="重试计数", exact=True)).to_be_visible()
+            result["background_retry_pending_ms"] = retry_pending_ms
+            result["viewport"] = {"width": width, "height": height}
+            result["failed-during-background-retry"] = snapshot(
+                page, output, label + "-failed-during-background-retry", controls)
+            second_request.fulfill(json=controls["payload"])
+            expect(page.get_by_role("button", name="重试计数", exact=True)).to_have_count(0)
+            assert_article(page)
+            request = None
+        if scenario != "refresh-retry-visible":
+            retry.click()
+            request = wait_for_count_request(page, controls)
+            expect(page.locator("#continuity-source-summary")).to_contain_text("计数读取失败")
+            expect(page.get_by_role("button", name="重试计数", exact=True)).to_be_visible()
     if scenario == "slow-counts":
         # Mobile networks can take longer than the old 4s deadline. The page
         # stays pending until the same synthetic snapshot arrives after 5s.
@@ -194,8 +223,9 @@ def run(browser, base, output, width, theme, scenario):
     if scenario == "late-counts":
         expect(page.locator("#refresh")).to_be_enabled()
         expect(page.locator("#article-list > [data-entry]")).to_have_count(250)
-    request.fulfill(json=controls["payload"])
-    assert_article(page)
+    if request is not None:
+        request.fulfill(json=controls["payload"])
+        assert_article(page)
     if scenario == "slow-feed" and width == 1440 and theme == "light":
         # Prove the count persists after the real product's 12s XML deadline.
         expect(page.locator("#refresh")).to_be_enabled(timeout=15000)
@@ -259,6 +289,12 @@ def main():
         label = "390-light-identity-change"
         results[label] = run(browser, args.base_url, output, 390, "light", "identity-change")
         print(label + " passed", flush=True)
+        for width in (390, 1440):
+            height = 844 if width == 390 else 1000
+            label = f"{width}x{height}-light-refresh-retry-visible"
+            results[label] = run(browser, args.base_url, output, width, "light",
+                                 "refresh-retry-visible", height=height)
+            print(label + " passed", flush=True)
         browser.close()
     (output / "source-counts-results.json").write_text(
         json.dumps(results, ensure_ascii=False, indent=2))

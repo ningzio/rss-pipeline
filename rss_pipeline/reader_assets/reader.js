@@ -197,10 +197,9 @@ function countResult(view, source = "*", { today = false, unreadOnly = false } =
 function scheduleViewCounts(force = false) {
   if (!state.loaded || !force && viewCounts?.context === countContext() && countStatus === "ready") return;
   // A read may commit while an older snapshot is in flight. Invalidate that
-  // request too, keeping the current local projection visible during refresh.
+  // request too. A previous failure remains visible until a snapshot succeeds.
   if (force) { countRequest?.controller.abort(); countRequest = null; }
   countStatus = "loading";
-  countErrorContext = null;
   renderFilters();
   if (countIdle !== undefined && window.cancelIdleCallback) window.cancelIdleCallback(countIdle);
   clearTimeout(countTimer);
@@ -228,7 +227,6 @@ async function refreshViewCounts(force = false) {
   const request = { context, controller };
   countRequest = request;
   countStatus = "loading";
-  countErrorContext = null;
   renderFilters();
   request.promise = (async () => {
     try {
@@ -255,6 +253,7 @@ async function refreshViewCounts(force = false) {
       ]));
       viewCounts = { context, views: data.views, publicationByView };
       countStatus = "ready";
+      countErrorContext = null;
     } catch {
       if (countContext() === context && countRequest === request) {
         countStatus = "error";
