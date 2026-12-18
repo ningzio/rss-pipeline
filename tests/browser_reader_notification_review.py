@@ -86,7 +86,7 @@ def geometry(page):
       const box=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height}};
       const style=e=>{const s=getComputedStyle(e);return Object.fromEntries(
         ['fontSize','lineHeight','fontWeight','color','backgroundColor','padding','margin','gap',
-         'borderBottom','borderRadius','boxShadow','alignItems','overflow','textOverflow',
+         'border','borderBottom','borderRadius','boxShadow','alignItems','overflow','textOverflow',
          'whiteSpace','webkitLineClamp','objectFit'].map(k=>[k,s[k]]))};
       const selectors=['.entry-source','.source-monogram','.source-monogram img',
         '.entry-source-label','.entry-content','.entry-title','.entry-excerpt','.entry-end',
@@ -114,16 +114,17 @@ def capture(page, output, name, detail=False):
 def presentation(page, output, label, width):
     rows = page.locator(".entry")
     title = rows.first.locator(".entry-title")
-    expect(title).to_have_css("font-size", "15px" if width >= 768 else "14px")
-    expect(title).to_have_css("font-weight", "600")
+    expect(title).to_have_css("font-size", "16px")
+    expect(title).to_have_css("font-weight", "650")
     for image in page.locator(".source-monogram img").all():
         image.evaluate("e=>e.decode()")
     measured = geometry(page)
     for row in measured:
-        assert abs(row["baseline"]["source"]["y"] - row["baseline"]["time"]["y"]) < .1, row
-        assert abs(row["baseline"]["source"]["h"] - row["baseline"]["time"]["h"]) < .1, row
-        assert row["elements"][".entry-time"]["style"]["fontSize"] == "12px", row
+        assert row["elements"][".entry-time"]["style"]["fontSize"] == "11px", row
         assert row["border"]["borderBottom"].startswith("0px none"), row
+        assert row["style"]["border"].startswith("1px"), row
+        assert row["style"]["borderRadius"] == "14px", row
+        assert row["style"]["backgroundColor"] != "rgba(0, 0, 0, 0)", row
         assert row["style"]["boxShadow"] == "none", row
         content = row["elements"][".entry-content"]["box"]
         title_box = row["elements"][".entry-title"]["box"]
@@ -131,6 +132,12 @@ def presentation(page, output, label, width):
         assert title_style["webkitLineClamp"] == "2", row
         assert title_box["h"] <= float(title_style["lineHeight"].removesuffix("px")) * 2 + .1, row
         assert title_box["x"] >= content["x"] and title_box["w"] <= content["w"] + .1, row
+        source = row["elements"][".entry-source"]["box"]
+        assert source["x"] >= row["box"]["x"], row
+        if width >= 768:
+            assert content["x"] > source["x"], row
+        else:
+            assert abs(content["x"] - source["x"]) < .1, row
         excerpt = row["elements"][".entry-excerpt"]
         if excerpt:
             assert excerpt["box"]["y"] >= title_box["y"] + title_box["h"] + 3.9, row
@@ -150,7 +157,7 @@ def presentation(page, output, label, width):
     page.locator("#back-to-list").click()
     expect(page.locator("#reader-layer")).to_be_hidden()
     expect(page.locator(".entry.read")).to_have_count(1)
-    expect(page.locator(".entry.read .entry-title")).to_have_css("font-weight", "400")
+    expect(page.locator(".entry.read .entry-title")).to_have_css("font-weight", "450")
     expect(page.locator("#unread-summary")).to_have_text("24 条通知 · 23 条未读")
     expect(page.locator('#view-rail [data-view="notification"] .count')).to_have_text("23")
     capture(page, output, label + "-read", detail=True)
