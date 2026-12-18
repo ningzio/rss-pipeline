@@ -503,3 +503,289 @@ body.settings-active dialog.provider-dialog {border-radius:8px}
 @media(max-width:767px) {
   #settings-root .read-mode-option {min-height:88px}
 }
+
+/* Signal settings surface. The existing routes, controls and copy stay intact. */
+#settings-root.settings-root {
+  --edge:var(--signal-control);
+  --field:var(--signal-surface);
+  --danger:var(--signal-coral);
+  --danger-bg:#f8e5e1;
+  --warning:#785a28;
+  --success:#34684f;
+  color-scheme:light;
+  scrollbar-color:var(--signal-line-strong) var(--signal-canvas);
+}
+body.settings-active dialog.provider-dialog {
+  --edge:var(--signal-control);
+  --field:var(--signal-surface);
+  --danger:var(--signal-coral);
+  --danger-bg:#f8e5e1;
+  --warning:#785a28;
+  --success:#34684f;
+  color-scheme:light;
+  border:1px solid var(--signal-line-strong);
+  border-radius:var(--signal-radius-md);
+  background:var(--signal-surface);
+  color:var(--signal-ink);
+}
+body.settings-active dialog.provider-dialog::backdrop {background:var(--signal-overlay)}
+@media(prefers-color-scheme:dark) {
+  #settings-root,body.settings-active dialog.provider-dialog {
+    --danger-bg:var(--signal-danger);
+    --warning:#e3c55e;
+    --success:#8fcca4;
+    color-scheme:dark;
+  }
+}
+
+#settings-root :focus-visible,body.settings-active dialog.provider-dialog :focus-visible {
+  outline:2px solid var(--signal-focus);
+  outline-offset:3px;
+}
+#settings-root .button,body.settings-active dialog.provider-dialog .button {
+  min-height:44px;
+  border:1px solid var(--signal-line-strong);
+  border-radius:var(--signal-radius-sm);
+  background:var(--signal-surface);
+  color:var(--signal-ink);
+  transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease;
+}
+#settings-root .button:hover:not(:disabled),body.settings-active dialog.provider-dialog .button:hover:not(:disabled) {
+  border-color:var(--signal-ink);
+  background:var(--signal-surface-raised);
+  color:var(--signal-ink);
+}
+#settings-root .button:active:not(:disabled),body.settings-active dialog.provider-dialog .button:active:not(:disabled) {
+  border-color:var(--signal-coral);
+  background:var(--signal-coral);
+  color:var(--signal-coral-ink);
+}
+#settings-root .button-primary,body.settings-active dialog.provider-dialog .button-primary {
+  border-color:var(--signal-coral);
+  background:var(--signal-coral);
+  color:var(--signal-coral-ink);
+  font-weight:600;
+}
+#settings-root .button-primary:hover:not(:disabled),body.settings-active dialog.provider-dialog .button-primary:hover:not(:disabled) {
+  border-color:var(--signal-ink);
+  background:var(--signal-ink);
+  color:var(--signal-canvas);
+}
+#settings-root :is(.button-quiet,.button-icon),body.settings-active dialog.provider-dialog :is(.button-quiet,.button-icon) {
+  border-color:transparent;
+  background:transparent;
+  color:var(--signal-muted);
+}
+#settings-root :is(.button-quiet,.button-icon):hover:not(:disabled),body.settings-active dialog.provider-dialog :is(.button-quiet,.button-icon):hover:not(:disabled) {
+  border-color:transparent;
+  background:var(--signal-surface-raised);
+  color:var(--signal-ink);
+}
+#settings-root .button-danger,body.settings-active dialog.provider-dialog .button-danger {
+  border-color:var(--signal-coral);
+  color:var(--signal-coral);
+}
+#settings-root .button-danger:hover:not(:disabled),body.settings-active dialog.provider-dialog .button-danger:hover:not(:disabled) {
+  background:var(--signal-coral);
+  color:var(--signal-coral-ink);
+}
+#settings-root .form-input,body.settings-active dialog.provider-dialog .form-input {
+  min-height:44px;
+  border-color:var(--signal-control);
+  border-radius:var(--signal-radius-sm);
+  background:var(--signal-surface);
+  color:var(--signal-ink);
+}
+#settings-root .form-input:read-only:not(select),body.settings-active dialog.provider-dialog .form-input:read-only:not(select) {
+  border-color:var(--signal-line);
+  background:var(--signal-surface-raised);
+  color:var(--signal-muted);
+}
+#settings-root :is(input[type=checkbox],input[type=radio]),body.settings-active dialog.provider-dialog :is(input[type=checkbox],input[type=radio]) {
+  accent-color:var(--signal-coral);
+}
+
+#settings-root .settings-topbar {
+  height:80px;
+  padding-inline:clamp(20px,4vw,56px);
+  border-bottom-color:var(--signal-line);
+  background:var(--signal-canvas);
+}
+#settings-root .settings-brand {color:var(--signal-ink)}
+#settings-root .settings-brand:hover {color:var(--signal-coral)}
+#settings-root .settings-topbar-tools {margin-left:auto;gap:8px}
+#settings-root .settings-topbar-tools > .button {min-width:44px;min-height:44px}
+#settings-root #settings-account {order:2;gap:9px;color:var(--signal-ink)}
+#settings-root #settings-account .ac-avatar {
+  width:30px;
+  height:30px;
+  border:1px solid var(--signal-line-strong);
+  background:var(--signal-surface-raised);
+  color:var(--signal-ink);
+}
+#settings-root .settings-workspace {max-width:1320px;padding:28px 40px 120px}
+#settings-root .settings-page-heading {margin-bottom:28px}
+#settings-root .settings-page-heading h1 {font-size:28px;line-height:1.35;font-weight:650;color:var(--signal-ink)}
+#settings-root .settings-frame {grid-template-columns:188px minmax(0,1fr);gap:32px}
+#settings-root .settings-nav-shell {top:calc(var(--shell-top) + 24px);border:0;padding-right:20px}
+#settings-root .settings-nav {gap:4px}
+#settings-root .settings-nav-link {
+  min-height:44px;
+  padding:10px 12px;
+  border-radius:var(--signal-radius-sm);
+  color:var(--signal-muted);
+  transition:background-color 140ms ease,color 140ms ease;
+}
+#settings-root .settings-nav-link:hover {background:var(--signal-surface-raised);color:var(--signal-ink)}
+#settings-root .settings-nav-link[aria-current=page] {
+  background:var(--signal-lime);
+  color:var(--signal-ink);
+  font-weight:600;
+}
+#settings-root .settings-content {padding:0;max-width:none}
+#settings-root .settings-page-intro {align-items:flex-start;margin-bottom:24px}
+#settings-root .settings-page-intro h2,#settings-root .overview h2 {font:600 23px/1.4 var(--signal-font-ui);color:var(--signal-ink)}
+#settings-root .settings-page-intro .field-hint {font-size:13px;line-height:1.65}
+#settings-root .settings-sub-head {
+  padding:12px 14px;
+  border-bottom-color:var(--signal-line-strong);
+  color:var(--signal-muted);
+  font-size:12px;
+}
+#settings-root .settings-subscriptions {display:grid;gap:8px}
+#settings-root .settings-sub-row {
+  min-height:82px;
+  padding:14px;
+  border:0;
+  border-radius:var(--signal-radius-md);
+  background:var(--signal-surface);
+  transition:background-color 140ms ease,border-color 140ms ease;
+}
+#settings-root .settings-sub-row:hover {background:var(--signal-surface-raised)}
+#settings-root .settings-sub-identity strong {font-weight:600;color:var(--signal-ink)}
+#settings-root .settings-sub-url {min-width:0;overflow-wrap:anywhere;color:var(--signal-muted)}
+#settings-root .settings-sub-origin a {color:var(--signal-coral)}
+#settings-root .settings-tag {border-color:var(--signal-line-strong);border-radius:var(--signal-radius-sm);color:var(--signal-muted)}
+#settings-root .settings-status {font-size:12px}
+#settings-root .settings-status-ready {color:var(--success)}
+#settings-root .settings-status-invalid {color:var(--signal-coral)}
+#settings-root .settings-status-preparing {color:var(--warning)}
+#settings-root .settings-more-menu {
+  border-color:var(--signal-line-strong);
+  border-radius:var(--signal-radius-sm);
+  background:var(--signal-surface);
+}
+#settings-root .settings-notice {
+  border-color:var(--signal-line-strong);
+  border-radius:var(--signal-radius-sm);
+  background:var(--signal-surface);
+}
+#settings-root .settings-notice[data-kind=error] {border-color:var(--signal-coral);background:var(--danger-bg);color:var(--signal-coral)}
+#settings-root .settings-savebar {
+  border-top-color:var(--signal-line-strong);
+  background:var(--signal-surface);
+}
+#settings-root .settings-save-tools {gap:8px}
+#settings-root .settings-entity-panel {padding-top:4px}
+#settings-root .settings-list-heading h2 {font-weight:600}
+#settings-root .entity-list {display:grid;gap:8px}
+#settings-root .button-list {
+  min-height:72px;
+  padding:12px;
+  border:1px solid var(--signal-line);
+  border-radius:var(--signal-radius-md);
+  background:var(--signal-surface);
+}
+#settings-root .button-list:hover {border-color:var(--signal-line-strong);background:var(--signal-surface-raised)}
+#settings-root .button-list[aria-current] {border-color:var(--signal-line-strong);background:var(--signal-lime)}
+#settings-root .settings-detail {min-width:0}
+#settings-root .settings-fold {scroll-margin-top:calc(var(--shell-top) + 20px)}
+#settings-root .settings-fold > .section-head {
+  min-height:56px;
+  border-bottom-color:var(--signal-line-strong);
+  background:var(--signal-canvas);
+}
+#settings-root .settings-fold-toggle {min-height:44px;border-radius:var(--signal-radius-sm);font-weight:600}
+#settings-root .section-body {padding:20px 0 26px}
+#settings-root .settings-compact-row,#settings-root .settings-action-row {border-bottom-color:var(--signal-line)}
+#settings-root .settings-inline-warning,#settings-root .canvas-status {
+  border-color:var(--signal-line);
+  border-radius:var(--signal-radius-sm);
+  background:var(--signal-surface-raised);
+}
+#settings-root .settings-inline-warning {color:var(--warning)}
+#settings-root .settings-view-tile {
+  min-height:76px;
+  border-color:var(--signal-control);
+  border-radius:var(--signal-radius-sm);
+  background:var(--signal-surface);
+}
+#settings-root .settings-view-tile:has(input:checked) {
+  border-color:var(--signal-ink);
+  background:var(--signal-lime);
+  color:var(--signal-ink);
+}
+#settings-root .settings-view-tile:has(input:checked):after {color:var(--signal-ink)}
+#settings-root .settings-view-tile:has(input:focus-visible) {outline-color:var(--signal-focus);outline-offset:3px}
+#settings-root .settings-structure {border-radius:var(--signal-radius-md);background:var(--signal-surface-raised)}
+#settings-root .canvas-panel,#settings-root .canvas-node,#settings-root .canvas-details {
+  border-color:var(--signal-line);
+  border-radius:var(--signal-radius-sm);
+  background:var(--signal-surface);
+}
+#settings-root .canvas-node[aria-pressed=true] {border-color:var(--signal-coral);background:var(--signal-surface-raised)}
+#settings-root .run-row,#settings-root .run-item {border-color:var(--signal-line)}
+#settings-root .settings-auth-wall {background:var(--signal-canvas)}
+#settings-root .settings-auth-content {min-height:0}
+#settings-root .settings-auth-form {max-width:460px}
+#settings-root .settings-auth-form h2 {font:600 24px/1.4 var(--signal-font-ui);color:var(--signal-ink)}
+#settings-root .settings-auth-emblem {color:var(--signal-coral)}
+#settings-root .settings-directory {border-color:var(--signal-line)}
+#settings-root .settings-directory .settings-nav-link {border-color:var(--signal-line)}
+
+@media(max-width:959px) {
+  #settings-root .settings-workspace {padding:24px 28px 120px}
+  #settings-root .settings-frame {display:block}
+  #settings-root .settings-nav-shell {display:none}
+}
+@media(max-width:767px) {
+  #settings-root {--shell-top:64px}
+  #settings-root .settings-topbar {height:calc(var(--shell-top) + env(safe-area-inset-top,0px));padding-inline:18px}
+  #settings-root .settings-brand {font-size:16px;gap:8px}
+  #settings-root .settings-brand img {width:24px;height:24px}
+  #settings-root .settings-workspace {padding:22px 20px 128px}
+  #settings-root .settings-page-heading {margin-bottom:22px}
+  #settings-root .settings-page-heading h1 {font-size:25px}
+  #settings-root .settings-page-intro {gap:12px;margin-bottom:20px}
+  #settings-root .settings-page-intro h2 {font-size:21px}
+  #settings-root .settings-page-intro>.button {flex:none;white-space:normal;text-align:center}
+  #settings-root .settings-sub-head {display:none}
+  #settings-root .settings-sub-row {
+    min-height:112px;
+    padding:12px;
+    gap:6px 8px;
+  }
+  #settings-root .settings-sub-identity strong {font-size:14px}
+  #settings-root .settings-sub-url {grid-column:1;grid-row:3;font-size:11px;line-height:1.45}
+  #settings-root .settings-status {font-size:11px}
+  #settings-root .settings-savebar {padding:12px 20px calc(12px + env(safe-area-inset-bottom));gap:8px}
+  #settings-root .settings-save-tools {justify-content:flex-end;gap:6px}
+  #settings-root .settings-save-tools .button {font-size:12px;padding-inline:11px}
+  #settings-root .settings-entity-panel {padding-top:0}
+  #settings-root .entity-list {gap:8px}
+  #settings-root .button-list {min-height:68px;padding:10px 12px}
+  #settings-root .settings-fold > .section-head {top:var(--shell-top)}
+  #settings-root .settings-fold {scroll-margin-top:calc(var(--shell-top) + 18px)}
+  #settings-root .section-body {padding:16px 0 22px}
+  #settings-root .settings-view-tile {min-height:64px}
+  #settings-root .settings-auth-form {width:100%}
+  #settings-root .settings-auth-form h2 {font-size:22px}
+  body.settings-active dialog.provider-dialog {width:100vw;max-width:100vw;max-height:100dvh;height:100dvh;margin:0;border-radius:0;padding:22px 20px}
+  body.settings-active dialog:is(.settings-source-dialog,.settings-action-dialog,.settings-subscription-dialog) {padding:0}
+}
+@media(prefers-reduced-motion:reduce) {
+  #settings-root *,body.settings-active dialog.provider-dialog * {transition:none!important}
+}
+@media(prefers-color-scheme:dark) {
+  #settings-root :is(.settings-status-ready,.run-status-ok) {color:var(--signal-lime)}
+}

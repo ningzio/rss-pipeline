@@ -2,7 +2,7 @@
 body.continuity, body.settings-active, :root body.settings-active dialog.provider-dialog, #settings-root.settings-root, .account-surface.account-surface, .continuity-viewer, .continuity #shell-root, .continuity-reader, .continuity > .read-undo-toast {
   --signal-canvas:#f3f5f1; --signal-surface:#ffffff; --signal-surface-raised:#e9eee9;
   --signal-surface-muted:#dce5df; --signal-ink:#151918; --signal-muted:#4f5b54;
-  --signal-line:#d6ded9; --signal-line-strong:#b9c5be; --signal-coral:#b83224;
+  --signal-line:#d6ded9; --signal-line-strong:#b9c5be; --signal-control:#839087; --signal-coral:#b83224;
   --signal-coral-soft:#b83224; --signal-focus:#b83224; --signal-coral-ink:#ffffff;
   --signal-lime:#d7ef71; --signal-cyan:#c6eee5; --signal-blue:#dfe5ff;
   --signal-warning:#f4dc7e; --signal-danger:#f8b8a8;
@@ -27,7 +27,7 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
   body.continuity, body.settings-active, :root body.settings-active dialog.provider-dialog, #settings-root.settings-root, .account-surface.account-surface, .continuity-viewer, .continuity #shell-root, .continuity-reader, .continuity > .read-undo-toast {
     --signal-canvas:#171b1a; --signal-surface:#202624; --signal-surface-raised:#27302d;
     --signal-surface-muted:#303a36; --signal-ink:#f3f6ef; --signal-muted:#b0beb5;
-    --signal-line:#36413c; --signal-line-strong:#4a5951; --signal-coral:#ff725f;
+    --signal-line:#36413c; --signal-line-strong:#4a5951; --signal-control:#829087; --signal-coral:#ff725f;
     --signal-coral-soft:#ff9b8b; --signal-focus:#ff9b8b; --signal-coral-ink:#220c08;
     --signal-lime:#cadf66; --signal-cyan:#1b4a46; --signal-blue:#303b66;
     --signal-warning:#6d5b24; --signal-danger:#6d3228;

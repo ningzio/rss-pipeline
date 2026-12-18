@@ -108,6 +108,36 @@ def run(base, output, baseline_assets=None):
                 page.locator("#settings-token").fill("settings-fixture-only")
                 page.get_by_role("button", name="解锁设置", exact=True).click()
                 expect(page.get_by_role("button", name="添加订阅", exact=True)).to_be_visible()
+                signal = page.evaluate("""() => {
+                  const root=document.querySelector('#settings-root');
+                  const tools=root.querySelector('.settings-topbar-tools');
+                  const vars=getComputedStyle(root);
+                  const visible=e=>!!e.getClientRects().length && getComputedStyle(e).visibility!=='hidden';
+                  const targets=[...root.querySelectorAll('button,a[href],input:not([type=radio]):not([type=checkbox]):not([type=hidden]),select,textarea,summary')]
+                    .filter(visible).map(e=>({name:e.getAttribute('aria-label')||e.textContent.trim(),
+                      width:e.getBoundingClientRect().width,height:e.getBoundingClientRect().height}));
+                  const choiceTargets=[...root.querySelectorAll('input[type=radio],input[type=checkbox]')]
+                    .filter(visible).map(e=>{const label=e.closest('label');const r=(label||e).getBoundingClientRect();
+                      return {name:label?.textContent.trim()||e.name,width:r.width,height:r.height};});
+                  const broken=[...targets,...choiceTargets].filter(e=>e.width<44||e.height<44);
+                  const tabs=[...root.querySelectorAll('.settings-nav-link[data-tab]')].map(e=>e.dataset.tab);
+                  return {canvas:vars.getPropertyValue('--signal-canvas').trim(),ink:vars.getPropertyValue('--signal-ink').trim(),
+                    coral:vars.getPropertyValue('--signal-coral').trim(),lime:vars.getPropertyValue('--signal-lime').trim(),
+                    background:getComputedStyle(root).backgroundColor,brandFirst:root.querySelector('.settings-topbar').firstElementChild.classList.contains('settings-brand'),
+                    accountLast:tools.lastElementChild.id==='settings-account',tabs,broken,
+                    pageOverflow:document.documentElement.scrollWidth>innerWidth+1||root.scrollWidth>root.clientWidth+1,
+                    containsCollectionCopy:root.innerText.includes('收藏')};
+                }""")
+                expected_signal = {
+                    "light": {"canvas": "#f3f5f1", "ink": "#151918", "coral": "#b83224", "lime": "#d7ef71"},
+                    "dark": {"canvas": "#171b1a", "ink": "#f3f6ef", "coral": "#ff725f", "lime": "#cadf66"},
+                }[theme]
+                verify("signal_palette_and_shell_order", all(
+                    signal[key] == value for key, value in expected_signal.items())
+                    and signal["brandFirst"] and signal["accountLast"], signal)
+                verify("visible_targets_minimum_44px", not signal["broken"], signal["broken"])
+                verify("settings_no_horizontal_overflow", not signal["pageOverflow"])
+                verify("no_removed_collection_copy", not signal["containsCollectionCopy"])
                 statuses = page.locator(".settings-status").evaluate_all("""es=>es.map(e=>({
                   label:e.getAttribute('aria-label'),title:e.title,role:e.getAttribute('role'),
                   text:e.textContent,icon:getComputedStyle(e.querySelector('svg')).display,
