@@ -111,6 +111,8 @@ def run(base, output, baseline_assets=None):
                 signal = page.evaluate("""() => {
                   const root=document.querySelector('#settings-root');
                   const tools=root.querySelector('.settings-topbar-tools');
+                  const brand=root.querySelector('.settings-brand').getBoundingClientRect();
+                  const heading=root.querySelector('.settings-page-heading').getBoundingClientRect();
                   const vars=getComputedStyle(root);
                   const visible=e=>!!e.getClientRects().length && getComputedStyle(e).visibility!=='hidden';
                   const targets=[...root.querySelectorAll('button,a[href],input:not([type=radio]):not([type=checkbox]):not([type=hidden]),select,textarea,summary')]
@@ -124,7 +126,7 @@ def run(base, output, baseline_assets=None):
                   return {canvas:vars.getPropertyValue('--signal-canvas').trim(),ink:vars.getPropertyValue('--signal-ink').trim(),
                     coral:vars.getPropertyValue('--signal-coral').trim(),lime:vars.getPropertyValue('--signal-lime').trim(),
                     background:getComputedStyle(root).backgroundColor,brandFirst:root.querySelector('.settings-topbar').firstElementChild.classList.contains('settings-brand'),
-                    accountLast:tools.lastElementChild.id==='settings-account',tabs,broken,
+                    accountLast:tools.lastElementChild.id==='settings-account',brandX:brand.x,contentX:heading.x,tabs,broken,
                     pageOverflow:document.documentElement.scrollWidth>innerWidth+1||root.scrollWidth>root.clientWidth+1,
                     containsCollectionCopy:root.innerText.includes('收藏')};
                 }""")
@@ -135,6 +137,9 @@ def run(base, output, baseline_assets=None):
                 verify("signal_palette_and_shell_order", all(
                     signal[key] == value for key, value in expected_signal.items())
                     and signal["brandFirst"] and signal["accountLast"], signal)
+                verify("mobile_brand_aligns_with_content", width >= 768
+                       or abs(signal["brandX"] - signal["contentX"]) <= 1,
+                       {"brand_x": signal["brandX"], "content_x": signal["contentX"]})
                 verify("visible_targets_minimum_44px", not signal["broken"], signal["broken"])
                 verify("settings_no_horizontal_overflow", not signal["pageOverflow"])
                 verify("no_removed_collection_copy", not signal["containsCollectionCopy"])
