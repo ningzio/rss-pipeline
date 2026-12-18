@@ -182,6 +182,29 @@ def article(page, base, signed_in=True):
     expect(page.locator("#reader-ai")).to_be_visible()
 
 
+def open_social_entry(page, base, signed_in=True):
+    page.goto(base + "/reader")
+    expect(page.locator("#reader-account")).to_have_attribute("aria-label", "账户菜单" if signed_in else "登录")
+    if page.viewport_size["width"] < 768 and page.locator("#continuity-views").is_visible():
+        page.locator("#continuity-views").click()
+    nav = "#view-bottom" if page.viewport_size["width"] < 768 else "#view-rail"
+    page.locator(nav + ' [data-view="social"]').click()
+    expect(page.locator(".social-entry")).to_have_count(4)
+    page.locator(".social-entry").first.locator(".social-byline").click()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    expect(page.locator("#reader-loading")).to_be_hidden()
+    expect(page.locator("#reader-ai")).to_be_visible()
+
+
+def activate_reader_control(page, selector):
+    control = page.locator(selector)
+    expect(control).to_be_visible()
+    if page.viewport_size["width"] < 768:
+        control.tap()
+    else:
+        control.click()
+
+
 def no_overflow(page):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     for selector in ("#reader-layer", "#reader-ai-menu", "#reader-ai-panel", "#reader-ai-translation"):
@@ -236,13 +259,16 @@ def translation_accessibility_and_type(page):
             'alignment': translation_alignment(page)}
 
 
-def check_request(page, index, kind):
+def check_request(page, index, kind, signed_in=True):
     request = page.evaluate("index => window.__readerAIRequests[index]", index)
     assert request["url"] == "/reader/api/ai/generate"
     assert request["method"] == "POST"
     assert request["credentials"] == "same-origin"
     assert request["cache"] == "no-store"
-    assert request["headers"]["x-reader-subject"] == "fixture-user"
+    if signed_in:
+        assert request["headers"]["x-reader-subject"] == "fixture-user"
+    else:
+        assert "x-reader-subject" not in request["headers"]
     assert request["headers"]["accept"] == "text/event-stream"
     assert set(request["body"]) == {"feed_id", "guid", "kind", "language"}, request
     assert request["body"]["feed_id"]
@@ -479,6 +505,78 @@ def guest_flow(browser, base, output, width, theme):
     return {"viewport": page.viewport_size, "theme": theme, "anonymous_streamed_summary": True,
             "anonymous_streamed_translation": True, "requests_without_reader_subject": 2,
             "login_guide_absent": True, "javascript_errors": errors}
+
+
+def social_ai_flow(browser, base, output, width, signed_in):
+    height = 844 if width < 768 else 900
+    context = authenticated_context(browser, width, height, "light", signed_in=signed_in)
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
+    open_social_entry(page, base, signed_in=signed_in)
+    original_html = page.locator("#article-content").inner_html()
+    original_text = page.locator("#article-content").inner_text()
+    title = page.locator("#article-title").inner_text()
+    expect(page.locator("#reader-ai-panel-title")).to_have_text("帖子总结")
+    expect(page.locator("#reader-ai-panel-caption")).to_have_text("只对当前帖子生成")
+    assert page.evaluate("window.__readerAIRequests.length") == 0, "Opening a social post must not generate AI"
+
+    set_mock(page, streaming_response("summary", [
+        event("delta", {"text": "社媒帖子总结第一段。"}),
+        event("delta", {"text": "\n这是点击后流式生成的第二段。"}, 600),
+        event("done", {"artifact_id": "social-summary", "kind": "summary", "language": "zh",
+                        "origin": "realtime", "usage": {"estimated": False}}),
+    ]))
+    activate_reader_control(page, "#reader-ai")
+    expect(page.locator("#reader-ai-menu")).to_be_visible()
+    assert page.evaluate("window.__readerAIRequests.length") == 0, "Opening the AI menu must not generate AI"
+    capture(page, output, f"social-{width}-{'signed-in' if signed_in else 'guest'}-menu.png")
+    activate_reader_control(page, "#reader-ai-summary")
+    expect(page.locator("#reader-ai-summary-waiting")).to_be_visible()
+    capture(page, output, f"social-{width}-{'signed-in' if signed_in else 'guest'}-summary-waiting.png")
+    expect(page.locator("#reader-ai-summary-copy")).to_contain_text("社媒帖子总结第一段。")
+    expect(page.locator("#reader-ai-summary-copy")).not_to_contain_text("第二段")
+    capture(page, output, f"social-{width}-{'signed-in' if signed_in else 'guest'}-summary-streaming.png")
+    expect(page.locator("#reader-ai-summary-status")).to_have_text("总结已完成 · 原文未被改写")
+    expect(page.locator("#reader-ai-summary-copy")).to_contain_text("第二段")
+    summary_request = check_request(page, 0, "summary", signed_in=signed_in)
+    assert summary_request["body"]["feed_id"] in {"stash", "x-subscriptions", "community"}
+    assert page.locator("#article-content").inner_html() == original_html
+    assert "社媒帖子总结" not in page.locator("#article-content").inner_text()
+    no_overflow(page)
+    capture(page, output, f"social-{width}-{'signed-in' if signed_in else 'guest'}-summary.png")
+
+    set_mock(page, streaming_response("translation", [
+        event("delta", {"text": "<p>社媒帖子的全文翻译结果。</p>"}),
+        event("done", {"artifact_id": "social-translation", "kind": "translation", "language": "zh",
+                        "origin": "realtime", "usage": {"estimated": False}}),
+    ]))
+    activate_reader_control(page, "#reader-ai-panel-close")
+    activate_reader_control(page, "#reader-ai")
+    expect(page.locator("#reader-ai-menu")).to_be_visible()
+    activate_reader_control(page, "#reader-ai-translation-action")
+    expect(page.locator("#reader-ai-translation-state")).to_have_text("翻译完成 · 原文未被改写")
+    expect(page.locator("#reader-ai-translation-heading")).to_have_text(title)
+    assert page.locator("#reader-ai-source-content").inner_text() == original_text
+    expect(page.locator("#reader-ai-result-content")).to_contain_text("社媒帖子的全文翻译结果")
+    translation_request = check_request(page, 1, "translation", signed_in=signed_in)
+    assert translation_request["body"]["feed_id"] == summary_request["body"]["feed_id"]
+    assert translation_request["body"]["guid"] == summary_request["body"]["guid"]
+    assert page.locator("#article-content").inner_html() == original_html
+    assert page.locator("#article-title").inner_text() == title
+    expect(page.locator("#reader-ai-login-guide")).to_have_count(0)
+    assert page.evaluate("window.__readerAIRequests.length") == 2
+    no_overflow(page)
+    capture(page, output, f"social-{width}-{'signed-in' if signed_in else 'guest'}-translation.png")
+    assert not errors, errors
+    context.close()
+    return {"viewport": [width, height], "identity": "signed-in" if signed_in else "anonymous",
+            "view": "social", "feed_id": summary_request["body"]["feed_id"],
+            "summary_on_click_only": True, "summary_streamed": True, "translation_streamed": True,
+            "same_endpoint_contract": True, "body_unchanged": True,
+            "input_method": "touch tap" if width < 768 else "desktop click",
+            "javascript_errors": errors}
 
 
 def parser_contract(page):
@@ -748,11 +846,14 @@ def main():
                     matrix.append(signed_in_flow(browser, base, output, 390, "dark"))
                     guest = [guest_flow(browser, base, output, width, theme)
                              for width in (1440, 390) for theme in ("light", "dark")]
+                    social = [social_ai_flow(browser, base, output, 1440, signed_in=True),
+                              social_ai_flow(browser, base, output, 390, signed_in=False)]
                     recovery = recovery_and_keyboard_flow(browser, base, output)
                     browser.close()
                 results = {"fixture": "isolated SQLite + synthetic RSS + contract-shaped in-browser SSE mocks",
                            "chromium": browser_version,
-                           "matrix": matrix, "guest": guest, "recovery_and_keyboard": recovery}
+                           "matrix": matrix, "guest": guest, "social": social,
+                           "recovery_and_keyboard": recovery}
                 (output / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2))
                 print(json.dumps(results, ensure_ascii=False, indent=2))
             finally:

@@ -18,6 +18,7 @@ from pathlib import Path
 from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
+SOCIAL_GUID = 'urn:rss-pipeline:' + hashlib.sha256(b'social-ai-post').hexdigest()
 
 
 def serve(state, port):
@@ -41,8 +42,17 @@ def serve(state, port):
                        'models': [{'id': 'model'}]}],
         'reader_defaults': {kind: {'provider': 'stream-fixture', 'model': 'model'}
                             for kind in ('summary', 'translation')},
-    }, workflows=[{'id': 'stream-feed', 'interval': '1d', 'enabled': False,
-                   'sources': [{'id': 'current', 'url': 'https://fixture.invalid/rss.xml'}]}])
+    }, workflows=[
+        {'id': 'stream-feed', 'interval': '1d', 'enabled': False,
+         'sources': [{'id': 'current', 'url': 'https://fixture.invalid/rss.xml'}]},
+        {'id': 'social-feed', 'interval': '1d', 'enabled': False,
+         'sources': [{'id': 'current', 'url': 'https://fixture.invalid/social.xml'}]},
+    ], subscriptions=[
+        {'id': 'stream-feed', 'workflow_id': 'stream-feed', 'title': 'Reader fixture',
+         'view': 'article'},
+        {'id': 'social-feed', 'workflow_id': 'social-feed', 'title': 'Social fixture',
+         'view': 'social'},
+    ])
     calls = []
 
     class SDK:
@@ -78,6 +88,12 @@ def serve(state, port):
             ) for name in ('desktop-light', 'desktop-dark', 'mobile-light', 'mobile-dark',
                            'guest-desktop-light', 'guest-desktop-dark',
                            'guest-mobile-light', 'guest-mobile-dark')], {}, [])
+            social_store = app.state.pollers['social-feed'].store
+            social_store.ingest('current', [Item(
+                guid=SOCIAL_GUID, title='漫读社媒 AI 验收帖子', source='Social fixture',
+                link='https://fixture.invalid/social-ai-post', published=None, summary='',
+                content='<p>Read the guide.</p>' * 3,
+            )], {}, [])
             yield
 
     app.router.lifespan_context = lifespan
@@ -101,6 +117,110 @@ def serve(state, port):
                     'active_flights': len(app.state.ai_flights.flights)}
 
     uvicorn.run(app, host='127.0.0.1', port=port, log_level='warning', proxy_headers=True)
+
+
+def social_guest_flow(browser, base, output):
+    from playwright.sync_api import expect
+
+    width, height, theme = 390, 844, 'light'
+    context = browser.new_context(viewport={'width': width, 'height': height},
+                                 has_touch=True, color_scheme=theme, service_workers='block')
+    page = context.new_page()
+    ai_requests, ai_responses, errors = [], [], []
+    page.on('request', lambda request: ai_requests.append({
+        'url': request.url, 'body': request.post_data_json,
+        'reader_subject': request.headers.get('x-reader-subject'),
+    }) if '/reader/api/ai/' in request.url else None)
+    page.on('response', lambda response: ai_responses.append({
+        'status': response.status, 'content_type': response.headers.get('content-type'),
+        'cache_control': response.headers.get('cache-control'),
+    }) if '/reader/api/ai/' in response.url else None)
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.on('console', lambda msg: errors.append(msg.text) if msg.type == 'error' else None)
+    page.goto(base + '/reader')
+    expect(page.locator('#reader-account')).to_have_attribute('aria-label', '登录')
+    if page.locator('#continuity-views').is_visible():
+        page.locator('#continuity-views').tap()
+    page.locator('#view-bottom [data-view="social"]').tap()
+    expect(page.locator('.social-entry')).to_have_count(1)
+    page.locator('.social-entry .social-byline').tap()
+    expect(page.locator('#reader-ai')).to_be_visible()
+    assert not ai_requests, ai_requests
+    before = context.request.get(base + '/fixture/status').json()
+    original_html = page.locator('#article-content').inner_html()
+    original_text = page.locator('#article-content').inner_text()
+    title = page.locator('#article-title').inner_text()
+
+    page.locator('#reader-ai').tap()
+    expect(page.locator('#reader-ai-menu')).to_be_visible()
+    assert not ai_requests, ai_requests
+    page.locator('#reader-ai-summary').tap()
+    expect(page.locator('#reader-ai-summary-copy')).to_contain_text('实时中文')
+    expect(page.locator('#reader-ai-summary-status')).to_contain_text('已完成')
+    expect(page.locator('#reader-ai-panel-title')).to_have_text('帖子总结')
+    assert page.locator('#article-content').inner_html() == original_html
+    assert '实时中文' not in page.locator('#article-content').inner_text()
+    page.screenshot(path=str(output / 'social-mobile-guest-summary.png'))
+    after_summary = context.request.get(base + '/fixture/status').json()
+    assert after_summary['calls'] == before['calls'] + 1
+    assert len(after_summary['usage']) == len(before['usage']) + 1
+    summary_usage = after_summary['usage'][-1]
+    assert summary_usage['kind'] == 'summary' and summary_usage['status'] == 'completed'
+    assert summary_usage['actor_kind'] == 'system' and summary_usage['user_id'] is None
+
+    page.locator('#reader-ai-panel-close').tap()
+    page.locator('#reader-ai').tap()
+    expect(page.locator('#reader-ai-menu')).to_be_visible()
+    page.locator('#reader-ai-translation-action').tap()
+    expect(page.locator('#reader-ai-translation-state')).to_contain_text('翻译完成', timeout=10000)
+    expect(page.locator('#reader-ai-translation-heading')).to_have_text(title)
+    assert page.locator('#reader-ai-source-content').inner_text() == original_text
+    expect(page.locator('#reader-ai-result-content')).to_contain_text('读指南。')
+    assert page.locator('#article-content').inner_html() == original_html
+    assert page.locator('#article-title').inner_text() == title
+    assert not ai_requests[1]['reader_subject']
+    assert ai_requests[1]['body'] == {
+        'feed_id': 'social-feed', 'guid': SOCIAL_GUID, 'kind': 'translation', 'language': 'zh',
+    }
+    page.screenshot(path=str(output / 'social-mobile-guest-translation.png'))
+    after_translation = context.request.get(base + '/fixture/status').json()
+    assert after_translation['calls'] == before['calls'] + 2
+    assert len(after_translation['usage']) == len(before['usage']) + 2
+    new_usage = after_translation['usage'][len(before['usage']):]
+    assert {row['kind'] for row in new_usage} == {'summary', 'translation'}
+    assert all(row['status'] == 'completed' and row['actor_kind'] == 'system'
+               and row['user_id'] is None for row in new_usage)
+
+    # The same social entry and endpoint serve cached results without another
+    # model invocation or anonymous usage charge.
+    page.locator('#reader-ai-translation-close').tap()
+    page.locator('#reader-ai').tap()
+    page.locator('#reader-ai-summary').tap()
+    expect(page.locator('#reader-ai-summary-status')).to_contain_text('已完成')
+    page.locator('#reader-ai-panel-close').tap()
+    page.locator('#reader-ai').tap()
+    page.locator('#reader-ai-translation-action').tap()
+    expect(page.locator('#reader-ai-translation-state')).to_contain_text('翻译完成', timeout=10000)
+    cached = context.request.get(base + '/fixture/status').json()
+    assert cached['calls'] == after_translation['calls']
+    assert len(cached['usage']) == len(after_translation['usage'])
+    assert len(ai_requests) == len(ai_responses) == 4
+    assert all(request['url'].endswith('/reader/api/ai/generate')
+               and request['body']['feed_id'] == 'social-feed'
+               and request['body']['guid'] == SOCIAL_GUID
+               and request['reader_subject'] is None for request in ai_requests)
+    assert all(response['status'] == 200
+               and response['content_type'].startswith('text/event-stream')
+               and response['cache_control'] == 'no-store' for response in ai_responses)
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    assert not errors, errors
+    context.close()
+    return {'viewport': [width, height], 'theme': theme, 'view': 'social',
+            'identity': 'anonymous', 'real_touch_taps': True, 'actual_http_sse': True,
+            'summary_and_translation': True, 'same_endpoint_and_feed_guid': True,
+            'model_invocations_for_two_generations': 2, 'cached_requests_without_new_usage': 2,
+            'body_unchanged': True, 'javascript_errors': errors,
+            'requests': ai_requests, 'responses': ai_responses}
 
 
 def check_browser(base, output):
@@ -269,9 +389,10 @@ def check_browser(base, output):
                             'javascript_errors': errors, 'ledger': after})
             for context in contexts:
                 context.close()
+        social = social_guest_flow(browser, base, output)
         result = {'browser': browser.version, 'source_root': str(ROOT),
                   'fixture': 'isolated SQLite + synthetic LiteLLM boundary, actual /generate and reader UI',
-                  'matrix': results}
+                  'matrix': results, 'social_ai': social}
         browser.close()
     return result
 
