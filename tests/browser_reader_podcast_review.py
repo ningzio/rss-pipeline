@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 from xml.sax.saxutils import escape
 
-from browser_reader_audio import nav, row, wait_media
+from browser_reader_audio import row, wait_media
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,11 +74,52 @@ def install(context, base, mode):
 
 
 def capture(page, output, name, detail=None):
+    for notice in (page.locator("#share-toast"), page.locator(".audio-notice"), page.locator("#read-undo-toast")):
+        if notice.is_visible():
+            notice.wait_for(state="hidden", timeout=7000)
     page.evaluate("document.fonts.ready")
     page.mouse.move(0, 0)
     page.screenshot(path=str(output / (name + ".png")), scale="css")
     if detail:
         page.locator(detail).first.screenshot(path=str(output / (name + "-detail-2x.png")), scale="device")
+
+
+def navigate(page, name):
+    selector = f'[data-view="{name}"]'
+    if page.viewport_size["width"] < 768:
+        pinned = page.locator("#view-bottom " + selector)
+        if pinned.is_visible():
+            pinned.click()
+        else:
+            page.locator("#mobile-more-trigger").click()
+            page.locator("#mobile-more-views " + selector).click()
+    else:
+        page.locator("#view-rail " + selector).click()
+    expect(page.locator("body")).to_have_attribute("data-view", name)
+
+
+def signal_layout(page, mobile):
+    result = page.evaluate("""() => {
+      const row=document.querySelector('.podcast-entry'),cover=document.querySelector('#article-list .audio-cover');
+      const title=document.querySelector('.podcast-title'),play=document.querySelector('.podcast-actions .audio-icon');
+      const more=document.querySelector('.podcast-actions .audio-more > summary');
+      if(!row||!cover||!title||!play||!more)return null;
+      const bounds=e=>{const r=e.getBoundingClientRect();return {width:r.width,height:r.height}};
+      const rect=e=>{const r=e.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height}};
+      const style=getComputedStyle(row),coverStyle=getComputedStyle(cover),titleStyle=getComputedStyle(title);
+      return {row:rect(row),cover:bounds(cover),play:bounds(play),more:rect(more),border:style.borderLeftWidth,radius:style.borderRadius,
+        titleSize:titleStyle.fontSize,overflow:document.documentElement.scrollWidth-innerWidth,
+        menuHidden:!document.querySelector('.podcast-options-content').checkVisibility()};
+    }""")
+    assert result, "podcast Signal rows should be present"
+    assert result["overflow"] == 0, result
+    assert result["border"] == "1px" and result["radius"] == "9px", result
+    assert result["cover"]["width"] == (56 if mobile else 64), result
+    assert result["titleSize"] == "16px", result
+    assert min(result["play"]["width"], result["play"]["height"]) >= 44, result
+    assert result["more"]["left"] >= result["row"]["left"] and result["more"]["right"] <= result["row"]["right"], result
+    assert result["menuHidden"], result
+    return result
 
 
 def measure(page):
@@ -189,10 +230,26 @@ def menus(page, output, label, mobile):
 
 def normal(page, base, output, label, mobile):
     page.goto(base + "/reader")
-    nav(page, "podcast")
+    navigate(page, "podcast")
     expect(page.locator(".podcast-entry")).to_have_count(TOTAL)
     expect(page.locator("#refresh")).to_be_enabled()
     expect(page.locator("#list-keyboard-hint")).to_be_hidden()
+    expect(page.locator("#today-filter")).to_be_visible()
+    expect(page.locator("#today-filter")).to_have_attribute("aria-pressed", "false")
+    layout = signal_layout(page, mobile)
+    all_count = page.locator(".podcast-entry").count()
+    page.locator("#today-filter").click()
+    expect(page.locator("#today-filter")).to_have_attribute("aria-pressed", "true")
+    unfinished = page.locator("#podcast-filters").get_by_role("button", name="未听完", exact=True)
+    unfinished.click()
+    expect(unfinished).to_have_attribute("aria-pressed", "true")
+    assert page.locator(".podcast-entry").count() <= all_count
+    if mobile:
+        capture(page, output, label + "-today-unfinished")
+    page.locator("#podcast-filters").get_by_role("button", name="全部节目", exact=True).click()
+    page.locator("#today-filter").click()
+    expect(page.locator("#today-filter")).to_have_attribute("aria-pressed", "false")
+    expect(page.locator(".podcast-entry")).to_have_count(TOTAL)
     notes = row(page, NOTES)
     expect(notes.locator(".podcast-availability")).to_be_visible()
     expect(notes).to_contain_text("本条没有音频")
@@ -204,7 +261,7 @@ def normal(page, base, output, label, mobile):
     assert title.evaluate("""e=>e.scrollWidth<=e.clientWidth &&
         e.getBoundingClientRect().height<=parseFloat(getComputedStyle(e).lineHeight)*2+.1""")
     expect(title).to_have_accessible_name(LONG)
-    expect(row(page, LONG)).to_have_css("border-bottom-width", "0px")
+    expect(row(page, LONG)).to_have_css("border-bottom-width", "1px")
     expect(page.locator("#podcast-filters")).to_have_css("border-bottom-width", "1px")
     for image in page.locator(".podcast-entry .audio-cover img").all()[:2]:
         image.evaluate("e=>e.decode()")
@@ -277,6 +334,9 @@ def normal(page, base, output, label, mobile):
     player_geometry = measure(page)
     page.keyboard.press("Escape")
     expect(page.locator("#audio-bar .audio-bar-title")).to_be_focused()
+    if mobile:
+        bar, nav_bar = page.locator("#audio-bar").bounding_box(), page.locator("#view-bottom").bounding_box()
+        assert bar["y"] + bar["height"] <= nav_bar["y"] + 1, {"player": bar, "navigation": nav_bar}
     capture(page, output, label + "-list", ".podcast-entry")
     geometry = measure(page)
     assert geometry["pageOverflow"] == geometry["listOverflow"] == 0, geometry
@@ -287,8 +347,8 @@ def normal(page, base, output, label, mobile):
     wait_media(page, "a=>!a.paused")
     # Only traverse another view to prove playback continuity; do not audit it.
     media_handle = page.locator("audio").element_handle()
-    nav(page, "article")
-    nav(page, "podcast")
+    navigate(page, "article")
+    navigate(page, "podcast")
     assert media_handle.evaluate("e=>e===document.querySelector('audio')&&!e.paused")
     page.locator("#audio-bar .audio-bar-title").click()
     page.locator("#audio-panel").get_by_role("button", name="播放下一条", exact=True).click()
@@ -326,7 +386,7 @@ def normal(page, base, output, label, mobile):
     page.reload()
     expect(page.locator("#audio-bar")).to_be_visible()
     expect(page.locator("audio")).to_have_js_property("paused", True)
-    return {"list": geometry, "player": player_geometry, "queue_close": queue_hit,
+    return {"list": geometry, "signal_layout": layout, "player": player_geometry, "queue_close": queue_hit,
             "menus": menu_checks, "filter_reload_and_reset": True, "title_two_lines": True,
             "scroll": {"scrollTop": scroll, "header": hidden_chrome, "zero_reflow": True},
             "keyboard_toggle_focus": True, "keyboard_seek_skip_speed": True,
@@ -335,7 +395,7 @@ def normal(page, base, output, label, mobile):
 
 def edge(page, base, output, label, mode, held, assets):
     page.goto(base + "/reader")
-    nav(page, "podcast")
+    navigate(page, "podcast")
     if mode == "loading":
         expect(page.locator("#article-list")).to_have_attribute("aria-busy", "true")
         expect(page.locator(".podcast-availability").first).to_contain_text("读取中")
