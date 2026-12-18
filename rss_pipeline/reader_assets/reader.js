@@ -128,6 +128,21 @@ let countTimer, countIdle;
 let countReadSignature;
 let listRestore = null;
 
+function createRequestController(parentSignal, timeoutMs) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (parentSignal?.aborted) abort();
+  else parentSignal?.addEventListener("abort", abort, { once: true });
+  const timeout = setTimeout(abort, timeoutMs);
+  return {
+    signal: controller.signal,
+    dispose() {
+      clearTimeout(timeout);
+      parentSignal?.removeEventListener("abort", abort);
+    },
+  };
+}
+
 function countContext() {
   const identity = IdentityAdapter.current();
   return JSON.stringify([readState.namespace, identity.status === "authenticated" ? identity.subject : null]);
@@ -206,6 +221,7 @@ async function refreshViewCounts(force = false) {
   const controller = new AbortController();
   const identity = IdentityAdapter.current();
   const subject = identity.status === "authenticated" ? identity.subject : null;
+  const timedRequest = createRequestController(controller.signal, 12000);
   const request = { context, controller };
   countRequest = request;
   countStatus = "loading";
@@ -216,7 +232,7 @@ async function refreshViewCounts(force = false) {
       const response = await fetch("/reader/api/view-counts", {
         credentials: "same-origin", cache: "no-store",
         headers: subject ? { "X-Reader-Subject": subject } : {},
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]),
+        signal: timedRequest.signal,
       });
       if (!response.ok) throw new Error("计数暂不可用");
       const data = await response.json();
@@ -242,6 +258,7 @@ async function refreshViewCounts(force = false) {
         countErrorContext = context;
       }
     } finally {
+      timedRequest.dispose();
       if (countRequest === request) {
         countRequest = null;
         renderFilters();
@@ -2181,18 +2198,21 @@ async function showOriginalQuote(entry, index) {
   });
 }
 
-async function fetchReader(url, signal) {
-  const response = await fetch(url, {
-    cache: "no-store", credentials: "omit", signal: signal
-      ? AbortSignal.any([signal, AbortSignal.timeout(12000)]) : AbortSignal.timeout(12000),
-  });
-  if (!response.ok) throw new Error("订阅暂不可用");
-  return response;
+async function fetchReader(url, signal, responseType = "text") {
+  const timedRequest = createRequestController(signal, 12000);
+  try {
+    const response = await fetch(url, {
+      cache: "no-store", credentials: "omit", signal: timedRequest.signal,
+    });
+    if (!response.ok) throw new Error("订阅暂不可用");
+    return responseType === "json" ? await response.json() : await response.text();
+  } finally {
+    timedRequest.dispose();
+  }
 }
 
 async function refreshDirectory() {
-  const directoryResponse = await fetchReader("/reader/api/subscriptions");
-  const { subscriptions } = await directoryResponse.json();
+  const { subscriptions } = await fetchReader("/reader/api/subscriptions", undefined, "json");
   if (settingsActive) return;
   if (!Array.isArray(subscriptions)) throw new Error("订阅列表暂不可用");
   state.feeds = subscriptions.filter((feed) => typeof feed.id === "string" && typeof feed.title === "string")
@@ -2268,8 +2288,7 @@ async function refreshFeeds({ directory = true, force = true } = {}) {
       while (queue.length && !controller.signal.aborted) {
         const feed = queue.shift();
         try {
-          const response = await fetchReader(feed.url, controller.signal);
-          const entries = parseFeed(await response.text(), feed);
+          const entries = parseFeed(await fetchReader(feed.url, controller.signal), feed);
           state.entries = state.entries.filter((entry) => entry.workflowId !== feed.id).concat(entries);
           state.loadedFeeds.add(feed.id);
         } catch {
@@ -2700,7 +2719,7 @@ readState.subscribe(() => {
   if (changed) scheduleViewCounts(true);
   else if (viewCounts && viewCounts.context !== countContext()) scheduleViewCounts();
 });
-window.addEventListener("reader:identitychange", scheduleViewCounts);
+window.addEventListener("reader:identitychange", () => scheduleViewCounts());
 
 new ResizeObserver(() => {
   document.documentElement.style.setProperty("--read-undo-height", $("read-undo-toast").getBoundingClientRect().height + "px");

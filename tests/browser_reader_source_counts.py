@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 from browser_reader_source_index import choose_view
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -89,7 +90,21 @@ def wait_for_count_request(page, controls):
     while not controls["counts"] and time.monotonic() < deadline:
         page.wait_for_timeout(25)
     assert controls["counts"], "Expected a new view-counts request"
-    return controls["counts"].pop(0)
+    stable_since = time.monotonic()
+    count = len(controls["counts"])
+    while time.monotonic() - stable_since < 0.2:
+        page.wait_for_timeout(25)
+        if len(controls["counts"]) != count:
+            count = len(controls["counts"])
+            stable_since = time.monotonic()
+    request = controls["counts"][-1]
+    for stale in controls["counts"][:-1]:
+        try:
+            stale.abort("aborted superseded count request")
+        except PlaywrightError:
+            pass
+    controls["counts"].clear()
+    return request
 
 
 def snapshot(page, output, label, controls):
@@ -115,6 +130,8 @@ def run(browser, base, output, width, theme, scenario):
     context = browser.new_context(viewport={"width": width, "height": 960},
                                   has_touch=width < 768, color_scheme=theme,
                                   service_workers="block")
+    if scenario == "legacy-abort-signals":
+        context.add_init_script("AbortSignal.any=undefined; AbortSignal.timeout=undefined;")
     controls = install(context, base, podcast=scenario == "podcast",
                        hold_feed=scenario != "late-counts")
     page = context.new_page()
@@ -126,6 +143,9 @@ def run(browser, base, output, width, theme, scenario):
     page.on("requestfailed", lambda request: controls["failures"].append(
         {"url": request.url, "failure": request.failure}))
     page.goto(base + "/reader")
+    if scenario == "late-counts":
+        expect(page.locator("#article-list > [data-entry]")).to_have_count(250)
+        page.wait_for_timeout(300)
     request = wait_for_count_request(page, controls)
     page.locator("#toggle-workflows").click()
     expect(page.locator("#continuity-source-summary")).to_have_text("3 个来源，未读数待读取")
@@ -138,7 +158,7 @@ def run(browser, base, output, width, theme, scenario):
             request.fulfill(status=503, json={"detail": "fixture count failure"})
             expected_console_failures = 1
         expect(page.locator("#continuity-source-summary")).to_contain_text(
-            "计数读取失败", timeout=6000)
+            "计数读取失败", timeout=15000 if scenario == "timeout" else 6000)
         expect(row(page, "zh").locator(".source-index-count")).to_have_text(" 计数读取失败")
         retry = page.get_by_role("button", name="重试计数", exact=True)
         expect(retry).to_be_visible()
@@ -149,6 +169,17 @@ def run(browser, base, output, width, theme, scenario):
         retry.click()
         request = wait_for_count_request(page, controls)
         expect(page.get_by_role("button", name="重试计数", exact=True)).to_have_count(0)
+        expect(page.locator("#continuity-source-summary")).to_have_text("3 个来源，未读数待读取")
+    if scenario == "slow-counts":
+        # Mobile networks can take longer than the old 4s deadline. The page
+        # stays pending until the same synthetic snapshot arrives after 5s.
+        page.wait_for_timeout(5000)
+        count_requests = [url for url in controls["requests"]
+                          if url.endswith("/reader/api/view-counts")]
+        failed_count_requests = [item for item in controls["failures"]
+                                 if item["url"].endswith("/reader/api/view-counts")]
+        assert len(count_requests) == 1, count_requests
+        assert not failed_count_requests, failed_count_requests
         expect(page.locator("#continuity-source-summary")).to_have_text("3 个来源，未读数待读取")
     if scenario == "late-counts":
         expect(page.locator("#refresh")).to_be_enabled()
@@ -205,6 +236,12 @@ def main():
                 label = f"{width}-{theme}-{scenario}"
                 results[label] = run(browser, args.base_url, output, width, theme, scenario)
                 print(label + " passed", flush=True)
+        label = "390-light-slow-counts"
+        results[label] = run(browser, args.base_url, output, 390, "light", "slow-counts")
+        print(label + " passed", flush=True)
+        label = "390-light-legacy-abort-signals"
+        results[label] = run(browser, args.base_url, output, 390, "light", "legacy-abort-signals")
+        print(label + " passed", flush=True)
         browser.close()
     (output / "source-counts-results.json").write_text(
         json.dumps(results, ensure_ascii=False, indent=2))
