@@ -11,7 +11,6 @@ import json
 import time
 from pathlib import Path
 
-from browser_reader_source_index import choose_view
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import expect, sync_playwright
 
@@ -181,6 +180,17 @@ def run(browser, base, output, width, theme, scenario):
         assert len(count_requests) == 1, count_requests
         assert not failed_count_requests, failed_count_requests
         expect(page.locator("#continuity-source-summary")).to_have_text("3 个来源，未读数待读取")
+    if scenario == "identity-change":
+        # The event object must not be treated as scheduleViewCounts(force).
+        count_request_count = sum(url.endswith("/reader/api/view-counts")
+                                  for url in controls["requests"])
+        page.evaluate("window.dispatchEvent(new CustomEvent('reader:identitychange'))")
+        page.wait_for_timeout(300)
+        assert sum(url.endswith("/reader/api/view-counts")
+                   for url in controls["requests"]) == count_request_count, controls["requests"]
+        assert len(controls["counts"]) == 0
+        assert not any(item["url"].endswith("/reader/api/view-counts")
+                       for item in controls["failures"]), controls["failures"]
     if scenario == "late-counts":
         expect(page.locator("#refresh")).to_be_enabled()
         expect(page.locator("#article-list > [data-entry]")).to_have_count(250)
@@ -193,7 +203,11 @@ def run(browser, base, output, width, theme, scenario):
         assert_article(page)
     if scenario == "podcast":
         page.locator("#continuity-source-back").click()
-        choose_view(page, "podcast")
+        if width < 768:
+            page.locator("#mobile-more-trigger").click()
+            page.locator('#mobile-more-views [data-view="podcast"]').click()
+        else:
+            page.locator('#view-rail [data-view="podcast"]').click()
         page.locator("#toggle-workflows").click()
         expect(page.locator('#view-rail [data-view="podcast"] .count')).to_have_text("1")
         expect(page.locator("#continuity-source-summary")).to_have_text("3 个来源，1 条未听完")
@@ -241,6 +255,9 @@ def main():
         print(label + " passed", flush=True)
         label = "390-light-legacy-abort-signals"
         results[label] = run(browser, args.base_url, output, 390, "light", "legacy-abort-signals")
+        print(label + " passed", flush=True)
+        label = "390-light-identity-change"
+        results[label] = run(browser, args.base_url, output, 390, "light", "identity-change")
         print(label + " passed", flush=True)
         browser.close()
     (output / "source-counts-results.json").write_text(

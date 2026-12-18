@@ -221,7 +221,10 @@ async function refreshViewCounts(force = false) {
   const controller = new AbortController();
   const identity = IdentityAdapter.current();
   const subject = identity.status === "authenticated" ? identity.subject : null;
-  const timedRequest = createRequestController(controller.signal, 12000);
+  // Keep this lightweight snapshot ahead of the full-feed deadline. If both
+  // requests time out together, feed completion can invalidate the visible
+  // count error with a redundant refresh.
+  const timedRequest = createRequestController(controller.signal, 10000);
   const request = { context, controller };
   countRequest = request;
   countStatus = "loading";
