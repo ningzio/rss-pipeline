@@ -1,5 +1,6 @@
 """Translate bounded HTML fragments, preserving the source markup and code."""
 
+import os
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -11,6 +12,8 @@ from . import ActionContext
 # A conservative character budget, independent of a provider's token counter.
 # Oversized containers are opened locally and their children translated in order.
 MAX_CHUNK_CHARS = 4000
+SUPPORTED_CHUNK_CHARS = frozenset((2000, 3000, 4000))
+TRANSLATION_CHUNK_CHARS_ENV = "RSS_PIPELINE_TRANSLATION_MAX_CHUNK_CHARS"
 _VOID = {
     "area",
     "base",
@@ -53,6 +56,26 @@ class TranslationValidationError(ValueError):
         self.reason = reason
         self.details = details or {}
         super().__init__(f"translation validation failed ({reason})")
+
+
+def _validate_chunk_chars(value: int) -> int:
+    if type(value) is not int or value not in SUPPORTED_CHUNK_CHARS:
+        raise ValueError(
+            f"{TRANSLATION_CHUNK_CHARS_ENV} must be one of 2000, 3000, or 4000"
+        )
+    return value
+
+
+def configured_max_chunk_chars() -> int:
+    """Read the per-process fragment budget, retaining the 4,000-char default."""
+    raw = os.getenv(TRANSLATION_CHUNK_CHARS_ENV, "").strip()
+    if not raw:
+        return MAX_CHUNK_CHARS
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ValueError(f"{TRANSLATION_CHUNK_CHARS_ENV} must be an integer") from None
+    return _validate_chunk_chars(value)
 
 
 @dataclass
@@ -397,12 +420,15 @@ def _has_prose(node: str | _Element) -> bool:
     return node.tag not in _PROTECTED | {"!comment"} and any(map(_has_prose, node.children))
 
 
-async def _fragment(source: str, language: str, context: ActionContext) -> str:
+async def _fragment(
+    source: str, language: str, context: ActionContext, translate_fn=None,
+) -> str:
     original = _HTML(source).root
     if not _has_prose(original):
         return source
+    translate = translate_fn or context.ai.translate
     translated = _strip_model_padding(
-        await context.ai.translate(context.ai_config, source, language)
+        await translate(context.ai_config, source, language)
     )
     try:
         result = _HTML(translated).root
@@ -420,9 +446,9 @@ async def _fragment(source: str, language: str, context: ActionContext) -> str:
     return _restore(original, result)
 
 
-def _split_text(text: str):
-    while len(text) > MAX_CHUNK_CHARS:
-        cut = MAX_CHUNK_CHARS
+def _split_text(text: str, max_chunk_chars: int = MAX_CHUNK_CHARS):
+    while len(text) > max_chunk_chars:
+        cut = max_chunk_chars
         boundaries = list(re.finditer(r"\s+|(?<=[.!?。！？])", text[:cut]))
         if boundaries and boundaries[-1].end() >= cut // 2:
             cut = boundaries[-1].end()
@@ -440,17 +466,20 @@ def _split_text(text: str):
         yield text
 
 
-async def _node(node: str | _Element, language: str, context: ActionContext):
+async def _node(
+    node: str | _Element, language: str, context: ActionContext,
+    max_chunk_chars: int, translate_fn=None,
+):
     source = _render(node)
     if not _has_prose(node):
         yield source
         return
-    if len(source) <= MAX_CHUNK_CHARS:
-        yield await _fragment(source, language, context)
+    if len(source) <= max_chunk_chars:
+        yield await _fragment(source, language, context, translate_fn)
         return
     if isinstance(node, str):
-        for chunk in _split_text(node):
-            yield await _fragment(chunk, language, context)
+        for chunk in _split_text(node, max_chunk_chars):
+            yield await _fragment(chunk, language, context, translate_fn)
         return
 
     # Prefer complete block siblings; recurse into an oversized block instead of
@@ -460,25 +489,42 @@ async def _node(node: str | _Element, language: str, context: ActionContext):
     pending = ""
     for child in node.children:
         rendered = _render(child)
-        if pending and len(pending) + len(rendered) > MAX_CHUNK_CHARS:
-            yield await _fragment(pending, language, context)
+        if pending and len(pending) + len(rendered) > max_chunk_chars:
+            yield await _fragment(pending, language, context, translate_fn)
             pending = ""
-        if len(rendered) > MAX_CHUNK_CHARS:
-            async for part in _node(child, language, context):
+        if len(rendered) > max_chunk_chars:
+            async for part in _node(
+                child, language, context, max_chunk_chars, translate_fn,
+            ):
                 yield part
         else:
             pending += rendered
     if pending:
-        yield await _fragment(pending, language, context)
+        yield await _fragment(pending, language, context, translate_fn)
     if node.end:
         yield node.end
 
 
-async def iter_translate_html(source: str, language: str, context: ActionContext):
+async def iter_translate_html(
+    source: str, language: str, context: ActionContext, *,
+    max_chunk_chars: int | None = None, translate_fn=None,
+):
     """Yield only validated model fragments and original, trusted wrappers."""
-    async for part in _node(_HTML(source).root, language, context):
+    chunk_chars = configured_max_chunk_chars() if max_chunk_chars is None else (
+        _validate_chunk_chars(max_chunk_chars)
+    )
+    async for part in _node(
+        _HTML(source).root, language, context, chunk_chars, translate_fn,
+    ):
         yield part
 
 
-async def translate_html(source: str, language: str, context: ActionContext) -> str:
-    return "".join([part async for part in iter_translate_html(source, language, context)])
+async def translate_html(
+    source: str, language: str, context: ActionContext, *,
+    max_chunk_chars: int | None = None,
+) -> str:
+    return "".join([
+        part async for part in iter_translate_html(
+            source, language, context, max_chunk_chars=max_chunk_chars,
+        )
+    ])

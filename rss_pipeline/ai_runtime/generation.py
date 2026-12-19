@@ -142,7 +142,13 @@ async def produce(prepared, store, flight, *, limiter: GenerationLimiter | None,
                         fetcher=None, ai=prepared.models.clients, full_text=False,
                         ai_config=prepared.model,
                     )
-                    async for part in iter_translate_html(prepared.item.body, context.language, action):
+                    translate_stream = getattr(
+                        prepared.models.clients, "translate_stream", None,
+                    )
+                    async for part in iter_translate_html(
+                        prepared.item.body, context.language, action,
+                        translate_fn=translate_stream,
+                    ):
                         parts.append(part)
                         await flight.delta(part)
                     body = "".join(parts)

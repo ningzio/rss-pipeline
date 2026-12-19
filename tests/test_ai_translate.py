@@ -13,8 +13,11 @@ from test_pipeline import TECH, SourceResponses, config, rss
 from rss_pipeline.actions import Action, ActionContext, ActionResult, registry
 from rss_pipeline.actions._translation import (
     MAX_CHUNK_CHARS,
+    TRANSLATION_CHUNK_CHARS_ENV,
     TranslationValidationError,
     _strip_model_padding,
+    configured_max_chunk_chars,
+    translate_html,
 )
 from rss_pipeline.actions.ai_translate import Params, run
 from rss_pipeline.ai import AIClients, ResolvedAI
@@ -313,6 +316,72 @@ def test_empty_class_serializations_restore_source_spelling(source, response):
         translate=AsyncMock(return_value=response),
     ))))
     assert result.artifacts[0].body == source.replace("Read the guide.", "阅读指南。")
+
+
+@pytest.mark.parametrize("chunk_chars", [2000, 3000, 4000])
+def test_translation_chunk_budget_can_be_selected_per_process(monkeypatch, chunk_chars):
+    monkeypatch.setenv(TRANSLATION_CHUNK_CHARS_ENV, str(chunk_chars))
+    calls = []
+
+    async def translate(_, source, language):
+        calls.append(source)
+        return source
+
+    source = "<p>" + "word " * 1300 + "</p>"
+    result = asyncio.run(translate_html(
+        source, "中文", context(SimpleNamespace(translate=translate)),
+    ))
+
+    assert configured_max_chunk_chars() == chunk_chars
+    assert result == source
+    assert len(calls) > 1
+    assert all(len(fragment) <= chunk_chars for fragment in calls)
+
+
+def test_translation_chunk_budget_defaults_to_4000_and_rejects_unsafe_values(monkeypatch):
+    monkeypatch.delenv(TRANSLATION_CHUNK_CHARS_ENV, raising=False)
+    assert configured_max_chunk_chars() == MAX_CHUNK_CHARS == 4000
+    for value in ("not-a-number", "1000", "4001"):
+        monkeypatch.setenv(TRANSLATION_CHUNK_CHARS_ENV, value)
+        with pytest.raises(ValueError, match=TRANSLATION_CHUNK_CHARS_ENV):
+            configured_max_chunk_chars()
+
+
+def test_reader_translation_stream_records_content_free_provider_spans(sdk, caplog):
+    provider = config(TECH).ai.providers[1]
+    source = "<p>PRIVATE_SOURCE_MARKER</p>"
+    translated_body = "<p>PRIVATE_TRANSLATION_MARKER</p>"
+
+    async def stream():
+        yield {"choices": [{"delta": {"content": "<p>PRIVATE_"}, "finish_reason": None}]}
+        yield {"choices": [{"delta": {"content": "TRANSLATION_MARKER</p>"},
+                            "finish_reason": None}]}
+        yield {"choices": [{"delta": {}, "finish_reason": "stop"}]}
+        yield {"choices": [], "usage": {"prompt_tokens": 8, "completion_tokens": 4}}
+
+    sdk.acompletion.return_value = stream()
+    clients = AIClients({"CHAT_API_KEY": "fixture-key"})
+    with caplog.at_level("INFO", logger="rss_pipeline.ai_runtime.streaming"):
+        result = asyncio.run(clients.translate_stream(
+            ResolvedAI(provider, provider.models[0].id), source, "中文",
+        ))
+
+    events = [
+        json.loads(record.getMessage().removeprefix("reader_ai_provider_span "))
+        for record in caplog.records
+        if record.getMessage().startswith("reader_ai_provider_span ")
+    ]
+    assert result == translated_body
+    assert sdk.acompletion.call_args.kwargs["stream"] is True
+    assert [event["event"] for event in events] == [
+        "provider_call_start", "first_delta", "delta_count", "done",
+    ]
+    assert len({event["span_id"] for event in events}) == 1
+    assert events[1]["elapsed_ms"] >= 0
+    assert events[2]["delta_count"] == events[3]["delta_count"] == 2
+    assert events[-1]["status"] == "completed"
+    assert "PRIVATE_SOURCE_MARKER" not in caplog.text
+    assert "PRIVATE_TRANSLATION_MARKER" not in caplog.text
 
 
 @pytest.mark.parametrize("source,response", [

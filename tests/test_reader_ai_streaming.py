@@ -193,14 +193,18 @@ def test_empty_class_translation_finishes_with_artifact_or_finite_error(
     elif invalid == "malformed":
         output = output.removesuffix("</p>")
     usage = {"input_tokens": 1959, "output_tokens": 543}
-    sdk.acompletion.return_value = {
-        "choices": [{"message": {"content": output}, "finish_reason": "stop"}],
-        "usage": {"prompt_tokens": 1959, "completion_tokens": 543},
-    }
-    sdk.aresponses.return_value = {
-        "status": "completed", "usage": usage,
-        "output": [{"type": "message", "content": [{"type": "output_text", "text": output}]}],
-    }
+    async def chat_stream():
+        yield chat_delta(output)
+        yield {"choices": [{"delta": {}, "finish_reason": "stop"}]}
+        yield {"choices": [], "usage": {"prompt_tokens": 1959, "completion_tokens": 543}}
+
+    async def responses_stream():
+        yield {"type": "response.output_text.delta", "delta": output}
+        yield {"type": "response.completed", "response": {"status": "completed",
+                                                              "usage": usage}}
+
+    sdk.acompletion.return_value = chat_stream()
+    sdk.aresponses.return_value = responses_stream()
     before = snapshot(client)["entries"]
     result = client.portal.call(lambda: Connection(client, headers, payload("translation")).start()
                                .finish())
@@ -302,6 +306,12 @@ def test_concurrent_kind_and_language_keys_are_isolated(client, sdk):
                 all_started.set()
             await release.wait()
             if kwargs.get("stream"):
+                source = kwargs["messages"][-1]["content"]
+                if source.startswith("<p>"):
+                    async def translated_stream():
+                        yield chat_delta(source.replace("fixture body", "译文"))
+                        yield {"choices": [{"delta": {}, "finish_reason": "stop"}]}
+                    return translated_stream()
                 return chat_stream()
             return {"choices": [{"message": {"content": "<p>译文</p>"}, "finish_reason": "stop"}]}
 
@@ -469,16 +479,21 @@ def test_translation_broadcasts_validated_chunks_and_keeps_partial_results_out_o
         async def complete(**kwargs):
             nonlocal count
             count += 1
-            assert not kwargs.get("stream")  # HTML is validated before broadcasting.
+            assert kwargs.get("stream")  # Provider text stays internal until fragment validation.
             source = kwargs["messages"][-1]["content"]
             if count == 2:
-                second_started.set()
-                await release.wait()
                 if mode == "invalid":
                     source = "<script>private-invalid-translation</script>"
-            return {"choices": [{"message": {"content": source.replace("Read the guide.", "读指南。")},
-                                 "finish_reason": "stop"}],
-                    "usage": {"prompt_tokens": 17, "completion_tokens": 21}}
+
+            async def stream():
+                if count == 2:
+                    second_started.set()
+                    await release.wait()
+                yield chat_delta(source.replace("Read the guide.", "读指南。"))
+                yield {"choices": [{"delta": {}, "finish_reason": "stop"}]}
+                yield {"choices": [], "usage": {"prompt_tokens": 17, "completion_tokens": 21}}
+
+            return stream()
 
         sdk.acompletion.side_effect = complete
         first = Connection(client, headers, payload("translation")).start()
