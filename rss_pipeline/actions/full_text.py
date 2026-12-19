@@ -20,11 +20,11 @@ class Params(StrictModel):
 
 MIN_ARTICLE_TEXT = 100
 # A summary can legitimately be much shorter than its article. Bound extreme
-# growth even then, allowing up to 12k characters for title-only excerpts (seen
-# in InfoQ and other summary feeds). Furniture cleanup is the primary defense
-# for short articles; this ceiling also bounds gross extraction failures.
+# growth even then, allowing up to 16k characters for title-only excerpts.
+# Furniture cleanup is the primary defense for short articles; this ceiling also
+# bounds gross extraction failures.
 MIN_INFLATION_BASE = 1000
-MAX_EXTRACTION_RATIO = 12
+MAX_EXTRACTION_RATIO = 16
 _FURNITURE_MARKER = re.compile(
     r"(?:^|[\s_-])(?:byline|post[-_]meta|article[-_]meta|author(?:[-_]info)?|share|sharing|"
     r"social[-_]share|view[-_]count|views|talk[-_]time|sidebar|block[-_]r)(?:$|[\s_-])", re.I,

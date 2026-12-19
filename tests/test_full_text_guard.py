@@ -111,6 +111,23 @@ def test_inflation_guard_preserves_feed_and_records_reason(monkeypatch):
     assert len(plain_text(asyncio.run(extract_article(fetcher(b"html"), original.link)))) == 18000
 
 
+def test_openai_news_length_article_is_not_rejected_as_inflation(monkeypatch):
+    title = "Staying in the loop: Measuring human oversight of agent-mediated AI research"
+    original = item("<p>Short research summary.</p>").model_copy(update={
+        "title": title,
+        "link": "https://openai.com/index/human-oversight-of-ai-research",
+    })
+    article_text = ("Researchers measured the decisions their agents make. " * 500)[:12419]
+    article = f"<p>{article_text}</p>"
+    monkeypatch.setattr("rss_pipeline.actions.full_text._extract_html", lambda *_: article)
+
+    result = asyncio.run(run(original, Params(), ActionContext(fetcher(b"html"), None, True)))
+
+    assert result.metadata["feed_text_length"] < 1000
+    assert result.metadata["extracted_text_length"] == 12419
+    assert result.item.content == article
+
+
 def test_title_only_feed_can_receive_legitimate_long_article(monkeypatch):
     original = item("简短标题")
     article = '<p>' + '正常全文内容' * 1000 + '</p>'
