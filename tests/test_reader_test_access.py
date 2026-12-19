@@ -181,10 +181,22 @@ def test_real_generation_is_metered_bounded_and_caches_are_free(client, credenti
     assert save_defaults(client, {"summary": reference(),
                                   "translation": reference("translation-v1")}).json()["applied"]
     headers = login_test_identity(client, credential)
-    sdk.acompletion.side_effect = lambda **kwargs: chat_stream() if kwargs.get("stream") else {
+    async def call(**kwargs):
+        if kwargs.get("stream"):
+            source = kwargs["messages"][-1]["content"]
+            if source.startswith("<p>"):
+                async def translated():
+                    yield {"choices": [{"delta": {"content": "<p>原文夹具正文。</p>"},
+                                        "finish_reason": None}]}
+                    yield {"choices": [{"delta": {}, "finish_reason": "stop"}]}
+                    yield {"choices": [], "usage": {"prompt_tokens": 20, "completion_tokens": 9}}
+                return translated()
+            return chat_stream()
+        return {
         "choices": [{"message": {"content": "<p>原文夹具正文。</p>"}, "finish_reason": "stop"}],
         "usage": {"prompt_tokens": 20, "completion_tokens": 9},
-    }
+        }
+    sdk.acompletion.side_effect = call
     for kind in ("summary", "translation"):
         reply = client.post(URL, json=payload(kind), headers=headers)
         assert reply.status_code == 200 and "event: done" in reply.text, reply.text
@@ -255,11 +267,15 @@ def test_each_translation_chunk_is_guarded_no_partial_artifact(client, credentia
         item = json.loads(db.execute("SELECT item FROM entries WHERE guid='fixture-guid'").fetchone()[0])
         item["content"] = "<p>Read the guide.</p>" * 500
         db.execute("UPDATE entries SET item=? WHERE guid='fixture-guid'", (json.dumps(item),))
-    sdk.acompletion.side_effect = lambda **kw: {
-        "choices": [{"message": {"content": kw["messages"][-1]["content"]},
-                     "finish_reason": "stop"}],
-        "usage": {"prompt_tokens": 10, "completion_tokens": 10},
-    }
+    async def echo_translation(**kw):
+        async def stream():
+            yield {"choices": [{"delta": {"content": kw["messages"][-1]["content"]},
+                                "finish_reason": None}]}
+            yield {"choices": [{"delta": {}, "finish_reason": "stop"}]}
+            yield {"choices": [], "usage": {"prompt_tokens": 10, "completion_tokens": 10}}
+        return stream()
+
+    sdk.acompletion.side_effect = echo_translation
     reply = client.post(URL, json=payload("translation"), headers=login_test_identity(client, credential))
     assert '"code": "test_ai_quota_exceeded"' in reply.text and "event: done" not in reply.text
     assert sdk.acompletion.await_count == 1 and len(rows(database(client))) == 1
@@ -294,8 +310,13 @@ def test_rotation_during_translation_blocks_next_call(client, credential, sdk, m
 
     async def first_call(**kw):
         monkeypatch.setenv("RSS_PIPELINE_TEST_LOGIN_TOKEN", secrets.token_hex(32))
-        return {"choices": [{"message": {"content": kw["messages"][-1]["content"]},
-                             "finish_reason": "stop"}]}
+
+        async def stream():
+            yield {"choices": [{"delta": {"content": kw["messages"][-1]["content"]},
+                                "finish_reason": None}]}
+            yield {"choices": [{"delta": {}, "finish_reason": "stop"}]}
+
+        return stream()
 
     sdk.acompletion.side_effect = first_call
     reply = client.post(URL, json=payload("translation"), headers=login_test_identity(client, credential))

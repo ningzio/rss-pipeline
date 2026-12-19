@@ -199,11 +199,17 @@ def test_preprocess_usage_reader_hits_and_realtime_missing_price_never_change_so
 
     # A genuinely missing rate remains distinguishable from a zero cost.
     sdk.acompletion.side_effect = None
-    sdk.acompletion.return_value = {
-        "choices": [{"message": {"content": "<p>实时译文 sentinel</p>"}, "finish_reason": "stop"}],
-        "usage": {"prompt_tokens": 100, "completion_tokens": 12,
-                  "prompt_tokens_details": {"cached_tokens": 30, "cache_creation_tokens": 10}},
-    }
+
+    async def translation_stream():
+        yield {"choices": [{"delta": {"content": "<p>实时译文 sentinel</p>"},
+                            "finish_reason": None}]}
+        yield {"choices": [{"delta": {}, "finish_reason": "stop"}]}
+        yield {"choices": [], "usage": {
+            "prompt_tokens": 100, "completion_tokens": 12,
+            "prompt_tokens_details": {"cached_tokens": 30, "cache_creation_tokens": 10},
+        }}
+
+    sdk.acompletion.return_value = translation_stream()
     request = payload("translation", guid=original.guid, language="en")
     result = client.portal.call(lambda: Connection(client, headers, request).start().finish())
     assert result[-1][0] == "done"
