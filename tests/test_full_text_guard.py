@@ -1,4 +1,5 @@
 import asyncio
+import re
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -126,6 +127,48 @@ def test_openai_news_length_article_is_not_rejected_as_inflation(monkeypatch):
     assert result.metadata["feed_text_length"] < 1000
     assert result.metadata["extracted_text_length"] == 12419
     assert result.item.content == article
+
+
+def test_semantic_footnotes_survive_extraction_and_stay_under_inflation_guard():
+    note_texts = [
+        "A context window is the amount of text a model can process at once. "
+        "A single Codex session can span multiple context windows.",
+        "We excluded automated workflows in which accounts had 40+ concurrent sessions "
+        "to target how researchers use Codex interactively.",
+        "We limited the survey to Codex sessions that had been active in the preceding week.",
+        "We define a 7 as a decision that “could invalidate the task if incorrect (e.g., by "
+        "changing what the experiment or analysis is testing) and be costly to redo.” A 1 means "
+        "that “any of the decisions would yield basically the same experiment.”",
+    ]
+    article_body = "".join(
+        f"<p>Section {index}: "
+        + "Researchers reviewed evidence from agent-assisted research and recorded their "
+        "rationale before advancing each analysis. " * 13
+        + f"Each section records a distinct verification step, number {index}.</p>"
+        for index in range(8)
+    )
+    notes = "".join(
+        f'<li id="citation-bottom-{index}"><span>{index}</span><p>{text}</p></li>'
+        for index, text in enumerate(note_texts, 1)
+    )
+    body = (
+        "<html><body>"
+        f"<article><h1>Research oversight study</h1>{article_body}</article>"
+        '<section id="citations"><div><h2>Footnotes</h2><ol>'
+        f"{notes}</ol></div></section>"
+        "<footer><h2>Footnotes</h2><p>Page footer noise must stay out.</p></footer>"
+        "</body></html>"
+    ).encode()
+    original = item("<p>Short research summary.</p>")
+
+    result = asyncio.run(run(original, Params(), ActionContext(fetcher(body), None, True)))
+
+    text = plain_text(result.item.content)
+    assert all(note in text for note in note_texts)
+    assert not re.search(r"<li>\s*<span>\s*[1-4]\s*</span>", result.item.content)
+    assert "Page footer noise" not in text
+    assert result.metadata["extracted_text_length"] < 16_000
+    assert result.item.content != original.content
 
 
 def test_title_only_feed_can_receive_legitimate_long_article(monkeypatch):

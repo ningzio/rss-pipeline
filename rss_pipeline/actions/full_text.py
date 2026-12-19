@@ -1,6 +1,7 @@
 import asyncio
 import re
 from collections.abc import Mapping
+from copy import deepcopy
 from urllib.parse import urljoin
 
 import trafilatura
@@ -45,6 +46,15 @@ _TEXT_BOUNDARY = re.compile(
     r"\b[^>]*>|<br\b[^>]*>", re.I,
 )
 _URL_ONLY = re.compile(r"(?:https?://\S+\s*)+", re.I)
+_REFERENCE_HEADINGS = {
+    "citation", "citations", "endnote", "endnotes", "footnote", "footnotes",
+    "note", "notes", "reference", "references",
+}
+_REFERENCE_MARKER = re.compile(
+    r"(?:^|[\s_-])(?:citation|citations|endnotes?|footnotes?|notes?|references?)(?:$|[\s_-])",
+    re.I,
+)
+_HEADING_TAGS = {f"h{level}" for level in range(1, 7)}
 
 
 def comparison_text(content: str, title: str = "") -> str:
@@ -118,10 +128,115 @@ def _remove_furniture(tree) -> None:
             element.drop_tree()
 
 
+def _reference_heading(element) -> bool:
+    if not isinstance(element.tag, str) or element.tag.lower() not in _HEADING_TAGS:
+        return False
+    label = " ".join("".join(element.itertext()).split()).strip().rstrip(":").casefold()
+    return label in _REFERENCE_HEADINGS
+
+
+def _reference_scope(heading) -> bool:
+    ancestors = [heading, *heading.iterancestors()]
+    in_article = any(element.tag == "article" for element in ancestors)
+    if not in_article and any(
+        element.tag in {"nav", "aside", "footer", "form"} for element in ancestors
+    ):
+        return False
+    return in_article or any(
+        _REFERENCE_MARKER.search(" ".join(
+            element.get(name, "")
+            for name in ("id", "class", "data-testid", "aria-label")
+        ))
+        for element in ancestors
+    )
+
+
+def _has_reference_text(element) -> bool:
+    entries = []
+    for child in element.iter():
+        if child.tag in {"li", "dt", "dd", "p"}:
+            if child.tag == "li" and any(
+                nested.tag in {"ol", "ul", "dl", "p"}
+                for nested in child.iterdescendants()
+            ):
+                continue
+            entries.append(" ".join("".join(child.itertext()).split()))
+    text = " ".join(entries)
+    text = re.sub(r"\b\d+\b", "", text)
+    return len(" ".join(text.split())) >= 20
+
+
+def _reference_content_after(heading) -> list:
+    """Find the note list or paragraphs immediately following a reference heading."""
+    current = heading
+    while current.getparent() is not None and current.tag not in {"article", "main", "body"}:
+        sibling = current.getnext()
+        if sibling is not None:
+            if _reference_heading(sibling):
+                return []
+            if sibling.xpath(".//ol//li | .//ul//li | .//dl//dt | .//dl//dd"):
+                return [sibling] if _has_reference_text(sibling) else []
+            if sibling.tag == "p" and _has_reference_text(sibling):
+                blocks = [sibling]
+                sibling = sibling.getnext()
+                while sibling is not None and sibling.tag == "p" and _has_reference_text(sibling):
+                    blocks.append(sibling)
+                    sibling = sibling.getnext()
+                return blocks
+            if sibling.xpath(".//p") and _has_reference_text(sibling):
+                return [sibling]
+            return []
+        current = current.getparent()
+    return []
+
+
+def _strip_ordered_list_markers(element) -> None:
+    """Avoid displaying source-provided numbers twice beside an HTML ordered list."""
+    for ordered_list in element.iter("ol"):
+        try:
+            first_number = int(ordered_list.get("start", "1"))
+        except ValueError:
+            first_number = 1
+        for number, item in enumerate(ordered_list.findall("li"), first_number):
+            marker = re.compile(rf"^\s*{number}(?:[.)])?\s*$")
+            if item.text and re.match(rf"^\s*{number}[.)]?\s+", item.text):
+                item.text = re.sub(rf"^(\s*){number}[.)]?\s+", r"\1", item.text, count=1)
+                continue
+            if not item.text or not item.text.strip():
+                first = item[0] if len(item) else None
+                if first is not None and first.tag in {"span", "sup", "b", "strong"}:
+                    text = " ".join("".join(first.itertext()).split())
+                    if marker.fullmatch(text):
+                        first.drop_tree()
+
+
+def _take_reference_sections(tree) -> list[list]:
+    """Preserve semantic footnote/reference blocks that article extraction omits."""
+    fragments = []
+    if tree is None:
+        return fragments
+    for heading in list(tree.iter()):
+        if not _reference_heading(heading) or not _reference_scope(heading):
+            continue
+        content = _reference_content_after(heading)
+        if not content:
+            continue
+        fragments.append([deepcopy(heading), *(deepcopy(node) for node in content)])
+        for node in fragments[-1][1:]:
+            _strip_ordered_list_markers(node)
+        heading.drop_tree()
+        for node in content:
+            if node.getparent() is not None:
+                node.drop_tree()
+    return fragments
+
+
 def _extract_html(body: bytes, url: str) -> str | None:
     tree = trafilatura.load_html(body)
     image_attributes: dict[str, dict[str, str]] = {}
+    reference_sections = []
     if tree is not None:
+        reference_sections = _take_reference_sections(tree)
         _remove_furniture(tree)
         for image in tree.iter("img"):
             if src := image.get("src"):
@@ -164,6 +279,12 @@ def _extract_html(body: bytes, url: str) -> str | None:
     if article is None:
         return extracted
     _remove_furniture(article)
+    article_body = article.find("body")
+    if article_body is None:
+        article_body = article
+    for section in reference_sections:
+        for node in section:
+            article_body.append(node)
     for image in article.iter("img"):
         if attributes := image_attributes.get(urljoin(url, image.get("src", ""))):
             for attribute, value in attributes.items():
