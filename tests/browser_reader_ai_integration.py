@@ -59,6 +59,10 @@ def serve(state, port):
          'title': 'Notification fixture', 'view': 'notification'},
     ])
     calls = []
+    provider_first_deltas = []
+    translation_release = asyncio.Event()
+    translation_pause_armed = False
+    translation_paused = False
 
     class SDK:
         async def acompletion(self, **kwargs):
@@ -67,14 +71,28 @@ def serve(state, port):
                 translating = kwargs['messages'][0]['content'].startswith(
                     'Faithfully translate the supplied HTML fragment'
                 )
-                fragments = (
-                    (kwargs['messages'][-1]['content'].replace('Read the guide.', '读指南。'),)
-                    if translating else ('实时中文 😀', '第二段\n\nevent: error')
-                )
+                source = kwargs['messages'][-1]['content']
+                kind = 'translation' if translating else 'summary'
+                generated = (source.replace('Read the guide.', '读指南。') if translating
+                             else '实时中文 😀第二段\n\nevent: error')
+                first_visible = '读指南。' if translating else '实时中文 😀'
+                first_end = generated.index(first_visible) + len(first_visible)
+                first = generated[:first_end]
+                rest = generated[first_end:]
+
                 async def chunks():
-                    for text in fragments:
-                        yield {'choices': [{'delta': {'content': text}, 'finish_reason': None}]}
-                        await asyncio.sleep(0.3)
+                    nonlocal translation_pause_armed, translation_paused
+                    provider_first_deltas.append({'kind': kind, 'time': time.time()})
+                    yield {'choices': [{'delta': {'content': first}, 'finish_reason': None}]}
+                    if kind == 'translation' and translation_pause_armed:
+                        translation_pause_armed = False
+                        translation_paused = True
+                        await translation_release.wait()
+                        translation_paused = False
+                    else:
+                        await asyncio.sleep(0.25)
+                    if rest:
+                        yield {'choices': [{'delta': {'content': rest}, 'finish_reason': None}]}
                     yield {'choices': [{'delta': {}, 'finish_reason': 'stop'}]}
                     yield {'choices': [], 'usage': {'prompt_tokens': 20, 'completion_tokens': 9}}
                 return chunks()
@@ -129,10 +147,24 @@ def serve(state, port):
         database = app.state.ai_usage_store.database
         with closing(database.connect()) as db:
             return {'calls': len(calls), 'stream_calls': sum(c['stream'] for c in calls),
+                    'provider_first_deltas': provider_first_deltas,
+                    'translation_paused': translation_paused,
                     'artifacts': db.execute('SELECT COUNT(*) FROM entry_ai_artifacts').fetchone()[0],
                     'usage': [dict(r) for r in db.execute(
                         'SELECT actor_kind,user_id,kind,status,usage_quality FROM ai_usage')],
                     'active_flights': len(app.state.ai_flights.flights)}
+
+    @app.post('/fixture/translation-release')
+    async def release_translation():
+        translation_release.set()
+        return {'released': True}
+
+    @app.post('/fixture/translation-arm')
+    async def arm_translation():
+        nonlocal translation_pause_armed
+        translation_release.clear()
+        translation_pause_armed = True
+        return {'armed': True}
 
     uvicorn.run(app, host='127.0.0.1', port=port, log_level='warning', proxy_headers=True)
 
@@ -428,8 +460,44 @@ def check_browser(base, output):
             assert contexts[0].request.get(base + '/fixture/status').json()['calls'] == state['calls']
             a.locator('#reader-ai-panel-close').click()
             a.locator('#reader-ai').click()
+            translation_before = contexts[0].request.get(base + '/fixture/status').json()
+            a.evaluate('''() => {
+                window.__readerAIFirstTranslationVisibleAt = null;
+                const target = document.querySelector('#reader-ai-result-content');
+                const observer = new MutationObserver(() => {
+                    if (window.__readerAIFirstTranslationVisibleAt === null
+                        && target.textContent.includes('读指南。')) {
+                        window.__readerAIFirstTranslationVisibleAt = Date.now();
+                        observer.disconnect();
+                    }
+                });
+                observer.observe(target, {subtree:true, childList:true, characterData:true});
+            }''')
+            arm_response = contexts[0].request.post(base + '/fixture/translation-arm')
+            assert arm_response.status == 200
             a.locator('#reader-ai-translation-action').click()
-            expect(a.locator('#reader-ai-result-content')).to_contain_text('读指南')
+            expect(a.locator('#reader-ai-result-content')).to_have_text('读指南。', timeout=10000)
+            assert a.locator('#reader-ai-result-content').evaluate(
+                "e => e.childNodes.length === 1 && e.children.length === 0 "
+                "&& e.firstChild.nodeType === Node.TEXT_NODE"
+            )
+            paused = contexts[0].request.get(base + '/fixture/status').json()
+            assert paused['translation_paused'] is True
+            a.screenshot(path=str(output / 'first-delta-provisional-translation.png'))
+            visible_at = a.evaluate('window.__readerAIFirstTranslationVisibleAt')
+            first_translation_delta = next(
+                mark for mark in paused['provider_first_deltas'][
+                    len(translation_before['provider_first_deltas']):
+                ] if mark['kind'] == 'translation'
+            )
+            first_delta_to_visible_ms = visible_at - first_translation_delta['time'] * 1000
+            assert 0 <= first_delta_to_visible_ms <= 500, {
+                'provider_first_delta': first_translation_delta,
+                'visible_at_ms': visible_at,
+                'elapsed_ms': first_delta_to_visible_ms,
+            }
+            release_response = contexts[0].request.post(base + '/fixture/translation-release')
+            assert release_response.status == 200
             expect(a.locator('#reader-ai-translation-state')).to_contain_text('翻译完成', timeout=10000)
             assert a.locator('#reader-ai-source-content').inner_text().count('Read the guide.') == 500
             assert a.locator('#reader-ai-result-content').inner_text().count('读指南。') == 500
@@ -512,6 +580,7 @@ def check_browser(base, output):
                             'real_http_sse': True, 'shared_stream_calls': 1,
                             'late_subscriber_prefix': True, 'runtime_cache_no_call': True,
                             'actual_fetch_bytewise_parser': parser_result,
+                            'provider_first_delta_to_dom_visible_ms': round(first_delta_to_visible_ms, 3),
                             'page_load_ai_requests': 0, 'requests': requests, 'responses': responses,
                             'translation_paragraphs': 500, 'title_original': True,
                             'javascript_errors': errors, 'ledger': after,

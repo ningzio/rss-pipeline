@@ -2666,9 +2666,11 @@ const readerAI = mountReaderAI({
   getEntry: () => state.activeArticle,
   getTitle: () => $("article-title").textContent,
   makeOriginalContent: () => $("article-content").cloneNode(true),
-  renderTranslatedHTML(markup, container, baseURL) {
+  renderTranslatedHTML(markup, container, baseURL, previewText = "") {
     const scrollTop = container.scrollTop;
-    container.replaceChildren(safeArticleFragment(markup, baseURL));
+    const fragment = safeArticleFragment(markup, baseURL);
+    if (previewText) fragment.append(document.createTextNode(previewText));
+    container.replaceChildren(fragment);
     container.scrollTop = scrollTop;
   },
 });

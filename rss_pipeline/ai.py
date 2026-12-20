@@ -161,21 +161,19 @@ class AIClients:
         )
 
     async def translate_stream(
-        self, config: ResolvedAI, article: str, target_language: str,
+        self, config: ResolvedAI, article: str, target_language: str, *,
+        on_delta: TextSink | None = None,
     ) -> str:
-        """Stream a provider response internally, returning only its completed text.
+        """Stream provider deltas to an optional preview sink and return complete text.
 
-        Reader translation validates each whole HTML fragment before publishing
-        it. Streaming here measures upstream timing without exposing unvalidated
-        provider text to the Reader client.
+        Reader translation still validates each complete HTML fragment before it
+        publishes the final markup. The Reader may render deltas as plain text
+        while validation is in progress, then replace them with that markup.
         """
-        async def discard_delta(_text: str) -> None:
-            return None
-
         return await self._generate(
             config, article, _translation_instructions(target_language),
             operation="translation", require_complete=True,
-            on_delta=discard_delta,
+            on_delta=on_delta,
             request_timeout=TRANSLATION_REQUEST_TIMEOUT_SECONDS,
         )
 
