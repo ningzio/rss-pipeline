@@ -365,8 +365,9 @@ export function mountReaderAI(options) {
     activeEntry = entry;
     if (changed) suspend();
     const social = entry?.view === "social";
-    panelTitle.textContent = social ? "帖子总结" : "文章总结";
-    panelCaption.textContent = social ? "只对当前帖子生成" : "只对当前文章生成";
+    const notification = entry?.view === "notification";
+    panelTitle.textContent = social ? "帖子总结" : notification ? "通知总结" : "文章总结";
+    panelCaption.textContent = social ? "只对当前帖子生成" : notification ? "只对当前通知生成" : "只对当前文章生成";
     trigger.hidden = !entry || !entry.guid || !["article", "notification", "social"].includes(entry.view)
       || !originalScroller.isConnected;
   }
