@@ -219,16 +219,19 @@ def test_empty_class_translation_finishes_with_artifact_or_finite_error(
     method = sdk.acompletion if protocol == "openai-chat" else sdk.aresponses
     assert method.await_count == 1
     if invalid:
-        assert [name for name, _ in result] == ["meta", "error"]
-        assert result[-1][1] == {"code": "ai_provider_unavailable", "retryable": True}
+        assert [name for name, _ in result] == ["meta", "delta", "error"]
+        assert result[-1][1] == {"code": "translation_invalid", "retryable": True}
+        assert result[1][1]["provisional"] is True
+        if invalid == "class":
+            assert "private-untrusted-class" in result[1][1]["text"]
         assert not snapshot(client)["entry_ai_artifacts"]
-        assert "private-untrusted-class" not in json.dumps(result)
         assert ("invalid_html" if invalid == "malformed" else "structure_changed") in caplog.text
         assert result[0][1]["request_id"] in caplog.text
         assert "private-untrusted-class" not in caplog.text
     else:
-        assert [name for name, _ in result] == ["meta", "delta", "done"]
-        assert result[1][1]["text"] == fixture["expected"]
+        assert [name for name, _ in result] == ["meta", "delta", "verified", "done"]
+        assert result[1][1]["provisional"] is True
+        assert result[2][1]["html"] == fixture["expected"]
         with closing(database(client).connect()) as db:
             saved, = db.execute("SELECT * FROM entry_ai_artifacts").fetchall()
             assert saved["body"] == fixture["expected"]
@@ -236,6 +239,69 @@ def test_empty_class_translation_finishes_with_artifact_or_finite_error(
         response = client.post(URL, json=payload("translation"), headers=headers)
         assert response.status_code == 200 and '"cache": "runtime"' in response.text
         assert method.await_count == 1 and len(rows(database(client))) == 1
+
+
+def test_translation_first_provider_delta_reaches_sse_before_fragment_validation(client, sdk):
+    headers = configure(client)
+    release = asyncio.Event()
+
+    async def stream():
+        yield chat_delta("<p>首个上游delta")
+        await release.wait()
+        yield chat_delta("完成校验</p>")
+        yield {"choices": [{"delta": {}, "finish_reason": "stop"}]}
+        yield {"choices": [], "usage": {"prompt_tokens": 11, "completion_tokens": 7}}
+
+    sdk.acompletion.return_value = stream()
+
+    async def run():
+        connection = Connection(client, headers, payload("translation")).start()
+        await connection.wait_event("delta")
+        before_validation = connection.events
+        assert [name for name, _ in before_validation] == ["meta", "delta"]
+        assert before_validation[1][1] == {
+            "text": "<p>首个上游delta", "provisional": True,
+        }
+        assert rows(database(client)) == []
+        assert not snapshot(client)["entry_ai_artifacts"]
+        release.set()
+        return await connection.finish()
+
+    result = client.portal.call(run)
+    assert [name for name, _ in result] == ["meta", "delta", "delta", "verified", "done"]
+    assert result[-2][1]["html"] == "<p>首个上游delta完成校验</p>"
+    record, = rows(database(client))
+    assert record["status"] == "completed" and record["usage_quality"] == "provider"
+    assert (record["input_tokens"], record["output_tokens"]) == (11, 7)
+    with closing(database(client).connect()) as db:
+        saved = db.execute("SELECT body FROM entry_ai_artifacts").fetchone()[0]
+    assert saved == result[-2][1]["html"]
+
+
+def test_translation_validation_failure_sends_error_after_provisional_delta_and_never_commits(
+    client, sdk,
+):
+    headers = configure(client)
+
+    async def stream():
+        yield chat_delta("<p>临时译文")
+        yield chat_delta("</div>")
+        yield {"choices": [{"delta": {}, "finish_reason": "stop"}]}
+        yield {"choices": [], "usage": {"prompt_tokens": 10, "completion_tokens": 5}}
+
+    sdk.acompletion.return_value = stream()
+    result = client.portal.call(lambda: Connection(
+        client, headers, payload("translation"),
+    ).start().finish())
+
+    assert [name for name, _ in result] == ["meta", "delta", "delta", "error"]
+    assert all(data["provisional"] is True for name, data in result if name == "delta")
+    assert result[-1][1] == {"code": "translation_invalid", "retryable": True}
+    assert not any(name == "verified" for name, _ in result)
+    assert not snapshot(client)["entry_ai_artifacts"]
+    record, = rows(database(client))
+    assert record["status"] == "completed" and record["usage_quality"] == "provider"
+    assert (record["input_tokens"], record["output_tokens"]) == (10, 5)
 
 
 @pytest.mark.parametrize("initiator_leaves", [False, True])
@@ -460,7 +526,7 @@ def test_incomplete_or_failed_streams_never_commit_artifacts_or_leak_errors(clie
 
 
 @pytest.mark.parametrize("mode", ["complete", "invalid", "abort"])
-def test_translation_broadcasts_validated_chunks_and_keeps_partial_results_out_of_cache(
+def test_translation_streams_provisional_chunks_and_keeps_partial_results_out_of_cache(
     client, sdk, mode,
 ):
     headers = configure(client)
@@ -479,7 +545,7 @@ def test_translation_broadcasts_validated_chunks_and_keeps_partial_results_out_o
         async def complete(**kwargs):
             nonlocal count
             count += 1
-            assert kwargs.get("stream")  # Provider text stays internal until fragment validation.
+            assert kwargs.get("stream")
             source = kwargs["messages"][-1]["content"]
             if count == 2:
                 if mode == "invalid":
@@ -518,20 +584,25 @@ def test_translation_broadcasts_validated_chunks_and_keeps_partial_results_out_o
     assert [r["call_index"] for r in records] == list(range(len(records)))
     assert all(r["user_id"] == headers["X-Reader-Subject"] for r in records)
     streamed = "".join(data["text"] for name, data in result if name == "delta")
-    assert "private-invalid" not in streamed
+    assert all(data["provisional"] is True for name, data in result if name == "delta")
     if mode == "complete":
         assert result[-1][0] == "done"
         assert len(snapshot(client)["entry_ai_artifacts"]) == 1
         with closing(database(client).connect()) as db:
             saved = db.execute("SELECT body FROM entry_ai_artifacts").fetchone()[0]
-        assert saved == streamed == item.content.replace("Read the guide.", "读指南。")
+        verified = next(data["html"] for name, data in result if name == "verified")
+        assert saved == verified == item.content.replace("Read the guide.", "读指南。")
+        assert "读指南。" in streamed
         assert all(r["status"] == "completed" for r in records)
     else:
         assert not snapshot(client)["entry_ai_artifacts"]
-        assert not any(name == "done" for name, _ in result)
+        assert not any(name in {"verified", "done"} for name, _ in result)
         assert records[-1]["status"] == ("aborted" if mode == "abort" else "completed")
         if mode == "invalid":
-            assert result[-1][0] == "error"
+            assert result[-1] == ("error", {
+                "code": "translation_invalid", "retryable": True,
+            })
+            assert "private-invalid-translation" in streamed
     assert store.published_item("fixture-guid") == item
 
 

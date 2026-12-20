@@ -245,7 +245,9 @@ export function mountReaderAI(options) {
       resultContent.replaceChildren();
       translationState.hidden = true;
       translationError.hidden = false;
-      translationError.querySelector("p").textContent = error.message;
+      const message = error.message.includes("临时预览已清除")
+        ? error.message : `${error.message} 临时预览已清除。`;
+      translationError.querySelector("p").textContent = message;
     }
   }
   async function request(entry, kind, requestId, controller) {
@@ -274,8 +276,8 @@ export function mountReaderAI(options) {
         else translationState.textContent = "正在翻译全文…";
       } else if (event.event === "delta" && typeof event.data?.text === "string") {
         if (!meta) throw new Error("生成结果不完整，请重试。");
-        accumulated.push(event.data.text);
         if (kind === "summary") {
+          accumulated.push(event.data.text);
           summaryWaiting.hidden = true;
           summaryCopy.hidden = false;
           summaryCopy.textContent += event.data.text;
@@ -396,10 +398,10 @@ export function mountReaderAI(options) {
       summaryCancel.hidden = true;
     } else {
       translationState.hidden = false;
-      translationState.textContent = "翻译已取消 · 原文仍可继续阅读";
+      translationState.textContent = "翻译已取消 · 临时预览已清除";
       resultContent.replaceChildren();
       translationError.hidden = false;
-      translationError.querySelector("p").textContent = "已取消翻译。原文仍可继续阅读。";
+      translationError.querySelector("p").textContent = "已取消翻译。临时预览已清除，原文仍可继续阅读。";
       translationCancel.hidden = true;
     }
   }

@@ -361,9 +361,15 @@ def test_reader_translation_stream_records_content_free_provider_spans(sdk, capl
 
     sdk.acompletion.return_value = stream()
     clients = AIClients({"CHAT_API_KEY": "fixture-key"})
+    deltas = []
+
+    async def collect_delta(text):
+        deltas.append(text)
+
     with caplog.at_level("INFO", logger="rss_pipeline.ai_runtime.streaming"):
         result = asyncio.run(clients.translate_stream(
             ResolvedAI(provider, provider.models[0].id), source, "中文",
+            on_delta=collect_delta,
         ))
 
     events = [
@@ -372,6 +378,7 @@ def test_reader_translation_stream_records_content_free_provider_spans(sdk, capl
         if record.getMessage().startswith("reader_ai_provider_span ")
     ]
     assert result == translated_body
+    assert deltas == ["<p>PRIVATE_", "TRANSLATION_MARKER</p>"]
     assert sdk.acompletion.call_args.kwargs["stream"] is True
     assert [event["event"] for event in events] == [
         "provider_call_start", "first_delta", "delta_count", "done",
@@ -382,6 +389,46 @@ def test_reader_translation_stream_records_content_free_provider_spans(sdk, capl
     assert events[-1]["status"] == "completed"
     assert "PRIVATE_SOURCE_MARKER" not in caplog.text
     assert "PRIVATE_TRANSLATION_MARKER" not in caplog.text
+
+
+def test_reader_translation_stream_forwards_delimited_provider_deltas_before_completion(sdk):
+    provider = config(TECH).ai.providers[1]
+    first = "<p>first|"
+    second = "|second</p>"
+    release_second = asyncio.Event()
+    first_forwarded = asyncio.Event()
+    deltas = []
+
+    async def stream():
+        yield {"choices": [{"delta": {"content": first}, "finish_reason": None}]}
+        await release_second.wait()
+        yield {"choices": [{"delta": {"content": second}, "finish_reason": None}]}
+        yield {"choices": [{"delta": {}, "finish_reason": "stop"}]}
+        yield {"choices": [], "usage": {"prompt_tokens": 8, "completion_tokens": 4}}
+
+    async def on_delta(text):
+        deltas.append(text)
+        if len(deltas) == 1:
+            first_forwarded.set()
+
+    sdk.acompletion.return_value = stream()
+    clients = AIClients({"CHAT_API_KEY": "fixture-key"})
+
+    async def run():
+        generation = asyncio.create_task(clients.translate_stream(
+            ResolvedAI(provider, provider.models[0].id), "<p>source</p>", "中文",
+            on_delta=on_delta,
+        ))
+        await asyncio.wait_for(first_forwarded.wait(), timeout=1)
+        assert deltas == [first]
+        assert not generation.done()
+        release_second.set()
+        return await generation
+
+    result = asyncio.run(run())
+
+    assert deltas == [first, second]
+    assert result == first + second
 
 
 @pytest.mark.parametrize("source,response", [

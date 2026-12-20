@@ -137,6 +137,23 @@ def cached_summary():
 
 
 def streaming_response(kind, parts):
+    parts = list(parts)
+    if kind == "translation":
+        for part in parts:
+            if part["frame"].startswith("event: delta"):
+                data = json.loads(part["frame"].split("data: ", 1)[1].splitlines()[0])
+                data["provisional"] = True
+                part["frame"] = event("delta", data, part["delay"])["frame"]
+    if kind == "translation" and not any(part["frame"].startswith("event: verified")
+                                         for part in parts):
+        done_index = next((index for index, part in enumerate(parts)
+                           if part["frame"].startswith("event: done")), None)
+        if done_index is not None:
+            html = "".join(
+                json.loads(part["frame"].split("data: ", 1)[1].splitlines()[0]).get("text", "")
+                for part in parts if part["frame"].startswith("event: delta")
+            )
+            parts.insert(done_index, event("verified", {"html": html}))
     return {"parts": [
         event("meta", {"request_id": f"fixture-{kind}-2", "cache": "miss", "kind": kind}, 180),
         *parts,
@@ -455,9 +472,25 @@ def signed_in_flow(browser, base, output, width, theme):
     open_menu(page)
     page.locator("#reader-ai-resume-translation").click()
     page.locator("#reader-ai-translation-cancel").click()
-    expect(page.locator("#reader-ai-translation-state")).to_have_text("翻译已取消 · 原文仍可继续阅读")
+    expect(page.locator("#reader-ai-translation-state")).to_have_text("翻译已取消 · 临时预览已清除")
     assert translation_request in page.evaluate("window.__readerAIAborts")
     expect(page.locator("#reader-ai-result-content")).not_to_contain_text("不会迟到覆盖的译文")
+
+    # A failed structure validation clears the text-only provisional view.
+    set_mock(page, streaming_response("translation", [
+        event("delta", {"text": "<p>临时预览内容"}, 80),
+        event("error", {"code": "translation_invalid", "retryable": True}, 500),
+    ]))
+    page.locator("#reader-ai-translation-close").click()
+    open_menu(page)
+    page.locator("#reader-ai-translation-action").click()
+    expect(page.locator("#reader-ai-result-content")).to_contain_text("临时预览内容", timeout=5000)
+    assert page.locator("#reader-ai-result-content").evaluate(
+        "e => [...e.childNodes].every(node => node.nodeType === Node.TEXT_NODE)"
+    )
+    expect(page.locator("#reader-ai-translation-error")).to_contain_text("临时预览已清除")
+    expect(page.locator("#reader-ai-result-content")).to_be_empty()
+    check_request(page, 6, "translation")
 
     # Escape closes only the active AI surface and returns focus to its entry.
     page.keyboard.press("Escape")
@@ -467,7 +500,7 @@ def signed_in_flow(browser, base, output, width, theme):
     assert page.locator("#article-view").evaluate("e => e.scrollTop") == scroll_top
     assert not errors, errors
     context.close()
-    return {"viewport": [width, height], "theme": theme, "requests": 6,
+    return {"viewport": [width, height], "theme": theme, "requests": 7,
             "summary_bounds": summary_box, "article_bounds": article_box,
             "translation_layout": "columns" if width >= 768 else "stacked_with_priority_switch",
             "translation_axes": translation_axes,
