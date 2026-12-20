@@ -196,6 +196,26 @@ def open_social_entry(page, base, signed_in=True):
     expect(page.locator("#reader-ai")).to_be_visible()
 
 
+def open_notification_entry(page, base, signed_in=True):
+    page.goto(base + "/reader")
+    expect(page.locator("#reader-account")).to_have_attribute("aria-label", "账户菜单" if signed_in else "登录")
+    if page.viewport_size["width"] < 768:
+        page.locator("#mobile-more-trigger").click()
+        page.locator('#mobile-more [data-view="notification"]').click()
+    else:
+        page.locator('#view-rail [data-view="notification"]').click()
+    expect(page.locator(".notification-list .entry")).to_have_count(2)
+    entry = page.locator(".notification-list .entry").first
+    expect(entry).to_be_visible()
+    if page.viewport_size["width"] < 768:
+        entry.tap()
+    else:
+        entry.click()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    expect(page.locator("#reader-loading")).to_be_hidden()
+    expect(page.locator("#reader-ai")).to_be_visible()
+
+
 def activate_reader_control(page, selector):
     control = page.locator(selector)
     expect(control).to_be_visible()
@@ -579,6 +599,72 @@ def social_ai_flow(browser, base, output, width, signed_in):
             "javascript_errors": errors}
 
 
+def notification_ai_flow(browser, base, output, width, signed_in):
+    height = 844 if width < 768 else 900
+    context = authenticated_context(browser, width, height, "light", signed_in=signed_in)
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
+    open_notification_entry(page, base, signed_in=signed_in)
+    original_html = page.locator("#article-content").inner_html()
+    original_text = page.locator("#article-content").inner_text()
+    title = page.locator("#article-title").inner_text()
+    expect(page.locator("#reader-ai-panel-title")).to_have_text("通知总结")
+    expect(page.locator("#reader-ai-panel-caption")).to_have_text("只对当前通知生成")
+    assert page.evaluate("window.__readerAIRequests.length") == 0
+
+    set_mock(page, streaming_response("summary", [
+        event("delta", {"text": "通知总结第一段。"}),
+        event("delta", {"text": "\n这是点击后流式生成的第二段。"}, 500),
+        event("done", {"artifact_id": "notification-summary", "kind": "summary", "language": "zh",
+                        "origin": "realtime", "usage": {"estimated": False}}),
+    ]))
+    activate_reader_control(page, "#reader-ai")
+    expect(page.locator("#reader-ai-menu")).to_be_visible()
+    assert page.evaluate("window.__readerAIRequests.length") == 0
+    activate_reader_control(page, "#reader-ai-summary")
+    expect(page.locator("#reader-ai-summary-copy")).to_contain_text("通知总结第一段。")
+    expect(page.locator("#reader-ai-summary-copy")).not_to_contain_text("第二段")
+    expect(page.locator("#reader-ai-summary-copy")).to_contain_text("这是点击后流式生成的第二段。")
+    expect(page.locator("#reader-ai-summary-status")).to_have_text("总结已完成 · 原文未被改写")
+    summary_request = check_request(page, 0, "summary", signed_in=signed_in)
+    assert summary_request["body"]["feed_id"] == "software-updates"
+    assert page.locator("#article-content").inner_html() == original_html
+    assert "通知总结第一段。" not in page.locator("#article-content").inner_text()
+    capture(page, output, f"notification-{width}-summary.png")
+
+    set_mock(page, streaming_response("translation", [
+        event("delta", {"text": "<p>通知更新全文译文。</p>"}),
+        event("done", {"artifact_id": "notification-translation", "kind": "translation", "language": "zh",
+                        "origin": "realtime", "usage": {"estimated": False}}),
+    ]))
+    activate_reader_control(page, "#reader-ai-panel-close")
+    activate_reader_control(page, "#reader-ai")
+    expect(page.locator("#reader-ai-menu")).to_be_visible()
+    activate_reader_control(page, "#reader-ai-translation-action")
+    expect(page.locator("#reader-ai-translation-state")).to_have_text("翻译完成 · 原文未被改写")
+    expect(page.locator("#reader-ai-translation-heading")).to_have_text(title)
+    assert page.locator("#reader-ai-source-content").inner_text() == original_text
+    expect(page.locator("#reader-ai-result-content")).to_contain_text("通知更新全文译文")
+    translation_request = check_request(page, 1, "translation", signed_in=signed_in)
+    assert translation_request["body"]["feed_id"] == summary_request["body"]["feed_id"]
+    assert translation_request["body"]["guid"] == summary_request["body"]["guid"]
+    assert page.locator("#article-content").inner_html() == original_html
+    assert page.locator("#article-title").inner_text() == title
+    assert page.evaluate("window.__readerAIRequests.length") == 2
+    no_overflow(page)
+    capture(page, output, f"notification-{width}-translation.png")
+    assert not errors, errors
+    context.close()
+    return {"viewport": [width, height], "identity": "signed-in" if signed_in else "anonymous",
+            "view": "notification", "feed_id": summary_request["body"]["feed_id"],
+            "summary_on_click_only": True, "summary_streamed": True, "translation_streamed": True,
+            "same_endpoint_contract": True, "body_unchanged": True,
+            "input_method": "touch tap" if width < 768 else "desktop click",
+            "javascript_errors": errors}
+
+
 def parser_contract(page):
     result = page.evaluate("""async () => {
       const {createSSEParser} = await import('/reader/assets/reader-ai.js');
@@ -848,11 +934,14 @@ def main():
                              for width in (1440, 390) for theme in ("light", "dark")]
                     social = [social_ai_flow(browser, base, output, 1440, signed_in=True),
                               social_ai_flow(browser, base, output, 390, signed_in=False)]
+                    notification = [notification_ai_flow(browser, base, output, 1440, signed_in=True),
+                                    notification_ai_flow(browser, base, output, 390, signed_in=False)]
                     recovery = recovery_and_keyboard_flow(browser, base, output)
                     browser.close()
                 results = {"fixture": "isolated SQLite + synthetic RSS + contract-shaped in-browser SSE mocks",
                            "chromium": browser_version,
                            "matrix": matrix, "guest": guest, "social": social,
+                           "notification": notification,
                            "recovery_and_keyboard": recovery}
                 (output / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2))
                 print(json.dumps(results, ensure_ascii=False, indent=2))

@@ -19,6 +19,7 @@ from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 SOCIAL_GUID = 'urn:rss-pipeline:' + hashlib.sha256(b'social-ai-post').hexdigest()
+NOTIFICATION_GUID = 'urn:rss-pipeline:' + hashlib.sha256(b'notification-ai-entry').hexdigest()
 
 
 def serve(state, port):
@@ -47,11 +48,15 @@ def serve(state, port):
          'sources': [{'id': 'current', 'url': 'https://fixture.invalid/rss.xml'}]},
         {'id': 'social-feed', 'interval': '1d', 'enabled': False,
          'sources': [{'id': 'current', 'url': 'https://fixture.invalid/social.xml'}]},
+        {'id': 'notification-feed', 'interval': '1d', 'enabled': False,
+         'sources': [{'id': 'current', 'url': 'https://fixture.invalid/notification.xml'}]},
     ], subscriptions=[
         {'id': 'stream-feed', 'workflow_id': 'stream-feed', 'title': 'Reader fixture',
          'view': 'article'},
         {'id': 'social-feed', 'workflow_id': 'social-feed', 'title': 'Social fixture',
          'view': 'social'},
+        {'id': 'notification-feed', 'workflow_id': 'notification-feed',
+         'title': 'Notification fixture', 'view': 'notification'},
     ])
     calls = []
 
@@ -59,8 +64,15 @@ def serve(state, port):
         async def acompletion(self, **kwargs):
             calls.append({'stream': kwargs.get('stream', False)})
             if kwargs.get('stream'):
+                translating = kwargs['messages'][0]['content'].startswith(
+                    'Faithfully translate the supplied HTML fragment'
+                )
+                fragments = (
+                    (kwargs['messages'][-1]['content'].replace('Read the guide.', '读指南。'),)
+                    if translating else ('实时中文 😀', '第二段\n\nevent: error')
+                )
                 async def chunks():
-                    for text in ('实时中文 😀', '第二段\n\nevent: error'):
+                    for text in fragments:
                         yield {'choices': [{'delta': {'content': text}, 'finish_reason': None}]}
                         await asyncio.sleep(0.3)
                     yield {'choices': [{'delta': {}, 'finish_reason': 'stop'}]}
@@ -93,6 +105,12 @@ def serve(state, port):
                 guid=SOCIAL_GUID, title='漫读社媒 AI 验收帖子', source='Social fixture',
                 link='https://fixture.invalid/social-ai-post', published=None, summary='',
                 content='<p>Read the guide.</p>' * 3,
+            )], {}, [])
+            notification_store = app.state.pollers['notification-feed'].store
+            notification_store.ingest('current', [Item(
+                guid=NOTIFICATION_GUID, title='漫读通知 AI 验收更新', source='Notification fixture',
+                link='https://fixture.invalid/notification-ai-entry', published=None, summary='',
+                content='<p>Read the guide.</p>',
             )], {}, [])
             yield
 
@@ -204,6 +222,9 @@ def social_guest_flow(browser, base, output):
     cached = context.request.get(base + '/fixture/status').json()
     assert cached['calls'] == after_translation['calls']
     assert len(cached['usage']) == len(after_translation['usage'])
+    cached_replay_calls = cached['calls'] - after_translation['calls']
+    cached_replay_usage = len(cached['usage']) - len(after_translation['usage'])
+    assert cached_replay_calls == cached_replay_usage == 0
     assert len(ai_requests) == len(ai_responses) == 4
     assert all(request['url'].endswith('/reader/api/ai/generate')
                and request['body']['feed_id'] == 'social-feed'
@@ -219,6 +240,110 @@ def social_guest_flow(browser, base, output):
             'identity': 'anonymous', 'real_touch_taps': True, 'actual_http_sse': True,
             'summary_and_translation': True, 'same_endpoint_and_feed_guid': True,
             'model_invocations_for_two_generations': 2, 'cached_requests_without_new_usage': 2,
+            'body_unchanged': True, 'javascript_errors': errors,
+            'requests': ai_requests, 'responses': ai_responses}
+
+
+def notification_guest_flow(browser, base, output):
+    from playwright.sync_api import expect
+
+    width, height, theme = 390, 844, 'light'
+    context = browser.new_context(viewport={'width': width, 'height': height},
+                                 has_touch=True, color_scheme=theme, service_workers='block')
+    page = context.new_page()
+    ai_requests, ai_responses, errors = [], [], []
+    page.on('request', lambda request: ai_requests.append({
+        'url': request.url, 'body': request.post_data_json,
+        'reader_subject': request.headers.get('x-reader-subject'),
+    }) if '/reader/api/ai/' in request.url else None)
+    page.on('response', lambda response: ai_responses.append({
+        'status': response.status, 'content_type': response.headers.get('content-type'),
+        'cache_control': response.headers.get('cache-control'),
+    }) if '/reader/api/ai/' in response.url else None)
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.on('console', lambda message: errors.append(message.text) if message.type == 'error' else None)
+    page.goto(base + '/reader')
+    expect(page.locator('#reader-account')).to_have_attribute('aria-label', '登录')
+    page.locator('#mobile-more-trigger').tap()
+    page.locator('#mobile-more [data-view="notification"]').tap()
+    expect(page.locator('.notification-list .entry')).to_have_count(1)
+    page.locator('.notification-list .entry').first.tap()
+    expect(page.locator('#reader-ai')).to_be_visible()
+    expect(page.locator('#reader-ai-panel-title')).to_have_text('通知总结')
+    expect(page.locator('#reader-ai-panel-caption')).to_have_text('只对当前通知生成')
+    assert not ai_requests, ai_requests
+    before = context.request.get(base + '/fixture/status').json()
+    original_html = page.locator('#article-content').inner_html()
+    original_text = page.locator('#article-content').inner_text()
+    title = page.locator('#article-title').inner_text()
+
+    page.locator('#reader-ai').tap()
+    expect(page.locator('#reader-ai-menu')).to_be_visible()
+    assert not ai_requests, ai_requests
+    page.locator('#reader-ai-summary').tap()
+    expect(page.locator('#reader-ai-summary-copy')).to_contain_text('实时中文')
+    expect(page.locator('#reader-ai-summary-status')).to_contain_text('已完成')
+    assert page.locator('#article-content').inner_html() == original_html
+    assert '实时中文' not in page.locator('#article-content').inner_text()
+    page.screenshot(path=str(output / 'notification-mobile-guest-summary.png'))
+    after_summary = context.request.get(base + '/fixture/status').json()
+    assert after_summary['calls'] == before['calls'] + 1
+    assert len(after_summary['usage']) == len(before['usage']) + 1
+    summary_usage = after_summary['usage'][-1]
+    assert summary_usage['kind'] == 'summary' and summary_usage['status'] == 'completed'
+    assert summary_usage['actor_kind'] == 'system' and summary_usage['user_id'] is None
+
+    page.locator('#reader-ai-panel-close').tap()
+    page.locator('#reader-ai').tap()
+    expect(page.locator('#reader-ai-menu')).to_be_visible()
+    page.locator('#reader-ai-translation-action').tap()
+    expect(page.locator('#reader-ai-translation-state')).to_contain_text('翻译完成', timeout=10000)
+    expect(page.locator('#reader-ai-translation-heading')).to_have_text(title)
+    assert page.locator('#reader-ai-source-content').inner_text() == original_text
+    expect(page.locator('#reader-ai-result-content')).to_contain_text('读指南。')
+    assert page.locator('#article-content').inner_html() == original_html
+    assert page.locator('#article-title').inner_text() == title
+    assert ai_requests[0]['body'] == {
+        'feed_id': 'notification-feed', 'guid': NOTIFICATION_GUID,
+        'kind': 'summary', 'language': 'zh',
+    }
+    assert ai_requests[1]['body'] == {
+        'feed_id': 'notification-feed', 'guid': NOTIFICATION_GUID,
+        'kind': 'translation', 'language': 'zh',
+    }
+    assert all(request['reader_subject'] is None for request in ai_requests)
+    page.screenshot(path=str(output / 'notification-mobile-guest-translation.png'))
+    after_translation = context.request.get(base + '/fixture/status').json()
+    assert after_translation['calls'] == before['calls'] + 2
+    new_usage = after_translation['usage'][len(before['usage']):]
+    assert {row['kind'] for row in new_usage} == {'summary', 'translation'}
+    assert all(row['status'] == 'completed' and row['actor_kind'] == 'system'
+               and row['user_id'] is None for row in new_usage)
+
+    page.locator('#reader-ai-translation-close').tap()
+    page.locator('#reader-ai').tap()
+    page.locator('#reader-ai-summary').tap()
+    expect(page.locator('#reader-ai-summary-status')).to_contain_text('已完成')
+    cached = context.request.get(base + '/fixture/status').json()
+    assert cached['calls'] == after_translation['calls']
+    assert len(cached['usage']) == len(after_translation['usage'])
+    cached_replay_calls = cached['calls'] - after_translation['calls']
+    cached_replay_usage = len(cached['usage']) - len(after_translation['usage'])
+    assert cached_replay_calls == cached_replay_usage == 0
+    assert len(ai_requests) == len(ai_responses) == 3
+    assert all(response['status'] == 200
+               and response['content_type'].startswith('text/event-stream')
+               and response['cache_control'] == 'no-store' for response in ai_responses)
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    assert not errors, errors
+    context.close()
+    return {'viewport': [width, height], 'theme': theme, 'view': 'notification',
+            'identity': 'anonymous', 'real_touch_taps': True, 'actual_http_sse': True,
+            'summary_and_translation': True, 'feed_id': 'notification-feed',
+            'guid': NOTIFICATION_GUID, 'only_actual_generations_charged': True,
+            'generated_requests': 2, 'usage_records_added': len(new_usage),
+            'cached_replay_requests': 1, 'cached_replay_model_calls': cached_replay_calls,
+            'cached_replay_usage_records': cached_replay_usage,
             'body_unchanged': True, 'javascript_errors': errors,
             'requests': ai_requests, 'responses': ai_responses}
 
@@ -256,7 +381,7 @@ def check_browser(base, output):
                 pages.append(page)
                 identities.append(identity)
             before = contexts[0].request.get(base + '/fixture/status').json()
-            assert before['stream_calls'] == 2 * len(results)  # Two prior sessions used one summary each.
+            assert before['stream_calls'] == sum(result['stream_calls'] for result in results)
             assert before['calls'] == len(before['usage'])
             assert before['artifacts'] == 4 * len(results)
             assert not requests, requests
@@ -314,6 +439,7 @@ def check_browser(base, output):
             after = contexts[0].request.get(base + '/fixture/status').json()
             assert after['active_flights'] == 0
             assert after['calls'] == len(after['usage'])
+            assert after['stream_calls'] > state['stream_calls']
             assert len(requests) == len(responses) == 5
             assert all(response['status'] == 200
                        and response['content_type'].startswith('text/event-stream')
@@ -352,6 +478,7 @@ def check_browser(base, output):
                 guest_name.encode()).hexdigest()
             guest_state = guest.request.get(base + '/fixture/status').json()
             assert guest_state['calls'] == after['calls'] + 1
+            assert guest_state['stream_calls'] == after['stream_calls'] + 1
             assert guest_state['usage'][-1]['actor_kind'] == 'system'
             assert guest_state['usage'][-1]['user_id'] is None
             page.locator('#reader-ai-panel-close').click()
@@ -369,6 +496,7 @@ def check_browser(base, output):
                        and row['cache_control'] == 'no-store' for row in ai_responses)
             final_guest_state = guest.request.get(base + '/fixture/status').json()
             assert final_guest_state['calls'] > guest_state['calls']
+            assert final_guest_state['stream_calls'] > guest_state['stream_calls']
             new_usage = final_guest_state['usage'][len(guest_state['usage']):]
             assert len(new_usage) == final_guest_state['calls'] - guest_state['calls']
             assert all(row['actor_kind'] == 'system' and row['user_id'] is None
@@ -386,13 +514,28 @@ def check_browser(base, output):
                             'actual_fetch_bytewise_parser': parser_result,
                             'page_load_ai_requests': 0, 'requests': requests, 'responses': responses,
                             'translation_paragraphs': 500, 'title_original': True,
-                            'javascript_errors': errors, 'ledger': after})
+                            'javascript_errors': errors, 'ledger': after,
+                            'stream_calls': final_guest_state['stream_calls'] - before['stream_calls']})
             for context in contexts:
                 context.close()
         social = social_guest_flow(browser, base, output)
+        notification = notification_guest_flow(browser, base, output)
         result = {'browser': browser.version, 'source_root': str(ROOT),
                   'fixture': 'isolated SQLite + synthetic LiteLLM boundary, actual /generate and reader UI',
-                  'matrix': results, 'social_ai': social}
+                  'matrix': results, 'social_ai': social, 'notification_ai': notification}
+        browser.close()
+    return result
+
+
+def check_notification_browser(base, output):
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        notification = notification_guest_flow(browser, base, output)
+        result = {'browser': browser.version, 'source_root': str(ROOT),
+                  'fixture': 'isolated SQLite + synthetic LiteLLM boundary, actual /generate and reader UI',
+                  'notification_ai': notification}
         browser.close()
     return result
 
@@ -403,6 +546,7 @@ def main():
     parser.add_argument('--state', type=Path)
     parser.add_argument('--port', type=int)
     parser.add_argument('--artifacts', type=Path)
+    parser.add_argument('--notification-only', action='store_true')
     args = parser.parse_args()
     if args.serve:
         serve(args.state, args.port)
@@ -433,7 +577,8 @@ def main():
                         time.sleep(.1)
                 else:
                     raise RuntimeError('fixture server did not start')
-                result = check_browser(base, output)
+                result = (check_notification_browser(base, output) if args.notification_only
+                          else check_browser(base, output))
                 (output / 'browser-results.json').write_text(json.dumps(result, ensure_ascii=False, indent=2))
                 print(json.dumps(result, ensure_ascii=False, indent=2))
             finally:
