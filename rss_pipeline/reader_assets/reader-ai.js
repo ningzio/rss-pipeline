@@ -8,6 +8,7 @@ function describeError(code, status) {
   if (code === "ai_model_unconfigured") return "在线生成服务尚未配置，请稍后再试。";
   if (status === 422 || ["invalid_request", "unsupported_language"].includes(code)) return "暂时无法处理这次请求，请重新打开文章后重试。";
   if (status === 503 || code === "ai_provider_unavailable") return "生成服务暂时不可用，请稍后重试。";
+  if (code === "translation_invalid") return "译文未通过结构校验，临时预览已清除，请重试。";
   if (status === 504 || code === "ai_timeout") return "生成超时，请重试。";
   if (status === 429 || code === "quota_exceeded") return "暂时无法发起请求，请稍后重试。";
   return "网络连接中断，暂时没有收到结果。";
@@ -56,6 +57,33 @@ export function createSSEParser(onEvent) {
       buffer = "";
     },
   };
+}
+
+function provisionalHTMLText(markup) {
+  let inTag = false;
+  let quote = "";
+  let text = "";
+  for (let index = 0; index < markup.length; index++) {
+    const character = markup[index];
+    if (inTag) {
+      if (quote) {
+        if (character === quote) quote = "";
+      } else if (character === "\"" || character === "'") {
+        quote = character;
+      } else if (character === ">") {
+        inTag = false;
+      }
+      continue;
+    }
+    if (character === "<" && /[A-Za-z/!?]/u.test(markup[index + 1] || "")) {
+      inTag = true;
+      continue;
+    }
+    text += character;
+  }
+  // Decode references in an inert document. The result is always inserted as
+  // a text node, even when a reference decodes to angle brackets or markup.
+  return new DOMParser().parseFromString(text, "text/html").body.textContent || "";
 }
 
 export function mountReaderAI(options) {
@@ -214,6 +242,7 @@ export function mountReaderAI(options) {
       summaryError.querySelector("p").textContent = error.message;
       summaryStatus.textContent = "生成失败";
     } else {
+      resultContent.replaceChildren();
       translationState.hidden = true;
       translationError.hidden = false;
       translationError.querySelector("p").textContent = error.message;
@@ -225,6 +254,7 @@ export function mountReaderAI(options) {
     let sawDone = false;
     let sawError = false;
     let meta = null;
+    let verifiedTranslation = false;
     let reader;
     let timedOut = false;
     // Safari versions without AbortSignal.any/timeout still support an ordinary
@@ -252,13 +282,32 @@ export function mountReaderAI(options) {
           summaryStatus.textContent = "正在生成总结…";
         } else {
           translationState.textContent = "正在翻译全文…";
-          renderTranslatedHTML(accumulated.join(""), resultContent, entry.baseURL);
+          if (meta.cache === "miss") {
+            if (event.data.provisional !== true) throw new Error("生成结果不完整，请重试。");
+            accumulated.push(event.data.text);
+            renderTranslatedHTML(
+              "", resultContent, entry.baseURL,
+              provisionalHTMLText(accumulated.join("")),
+            );
+          } else {
+            if (event.data.provisional === true) throw new Error("生成结果不完整，请重试。");
+            accumulated.push(event.data.text);
+            renderTranslatedHTML(accumulated.join(""), resultContent, entry.baseURL);
+          }
         }
+      } else if (event.event === "verified") {
+        if (!meta || kind !== "translation" || meta.cache !== "miss"
+            || typeof event.data?.html !== "string" || verifiedTranslation) {
+          throw new Error("生成结果不完整，请重试。");
+        }
+        verifiedTranslation = true;
+        renderTranslatedHTML(event.data.html, resultContent, entry.baseURL);
       } else if (event.event === "done") {
         if (!meta || event.data?.kind !== kind || event.data.language !== language
             || typeof event.data.artifact_id !== "string"
             || !["preprocess", "realtime"].includes(event.data.origin)
-            || typeof event.data.usage?.estimated !== "boolean") {
+            || typeof event.data.usage?.estimated !== "boolean"
+            || kind === "translation" && meta.cache === "miss" && !verifiedTranslation) {
           throw new Error("生成结果不完整，请重试。");
         }
         sawDone = true;
@@ -348,6 +397,7 @@ export function mountReaderAI(options) {
     } else {
       translationState.hidden = false;
       translationState.textContent = "翻译已取消 · 原文仍可继续阅读";
+      resultContent.replaceChildren();
       translationError.hidden = false;
       translationError.querySelector("p").textContent = "已取消翻译。原文仍可继续阅读。";
       translationCancel.hidden = true;

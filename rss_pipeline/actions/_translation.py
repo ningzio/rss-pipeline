@@ -421,15 +421,24 @@ def _has_prose(node: str | _Element) -> bool:
 
 
 async def _fragment(
-    source: str, language: str, context: ActionContext, translate_fn=None,
+    source: str, language: str, context: ActionContext, translate_fn=None, on_delta=None,
 ) -> str:
     original = _HTML(source).root
     if not _has_prose(original):
         return source
-    translate = translate_fn or context.ai.translate
-    translated = _strip_model_padding(
-        await translate(context.ai_config, source, language)
-    )
+    if translate_fn is not None:
+        translate = translate_fn
+    elif on_delta is not None:
+        translate = getattr(context.ai, "translate_stream", context.ai.translate)
+    else:
+        translate = context.ai.translate
+    if on_delta is None:
+        response = await translate(context.ai_config, source, language)
+    else:
+        response = await translate(
+            context.ai_config, source, language, on_delta=on_delta,
+        )
+    translated = _strip_model_padding(response)
     try:
         result = _HTML(translated).root
     except ValueError:
@@ -468,18 +477,18 @@ def _split_text(text: str, max_chunk_chars: int = MAX_CHUNK_CHARS):
 
 async def _node(
     node: str | _Element, language: str, context: ActionContext,
-    max_chunk_chars: int, translate_fn=None,
+    max_chunk_chars: int, translate_fn=None, on_delta=None,
 ):
     source = _render(node)
     if not _has_prose(node):
         yield source
         return
     if len(source) <= max_chunk_chars:
-        yield await _fragment(source, language, context, translate_fn)
+        yield await _fragment(source, language, context, translate_fn, on_delta)
         return
     if isinstance(node, str):
         for chunk in _split_text(node, max_chunk_chars):
-            yield await _fragment(chunk, language, context, translate_fn)
+            yield await _fragment(chunk, language, context, translate_fn, on_delta)
         return
 
     # Prefer complete block siblings; recurse into an oversized block instead of
@@ -490,31 +499,31 @@ async def _node(
     for child in node.children:
         rendered = _render(child)
         if pending and len(pending) + len(rendered) > max_chunk_chars:
-            yield await _fragment(pending, language, context, translate_fn)
+            yield await _fragment(pending, language, context, translate_fn, on_delta)
             pending = ""
         if len(rendered) > max_chunk_chars:
             async for part in _node(
-                child, language, context, max_chunk_chars, translate_fn,
+                child, language, context, max_chunk_chars, translate_fn, on_delta,
             ):
                 yield part
         else:
             pending += rendered
     if pending:
-        yield await _fragment(pending, language, context, translate_fn)
+        yield await _fragment(pending, language, context, translate_fn, on_delta)
     if node.end:
         yield node.end
 
 
 async def iter_translate_html(
     source: str, language: str, context: ActionContext, *,
-    max_chunk_chars: int | None = None, translate_fn=None,
+    max_chunk_chars: int | None = None, translate_fn=None, on_delta=None,
 ):
     """Yield only validated model fragments and original, trusted wrappers."""
     chunk_chars = configured_max_chunk_chars() if max_chunk_chars is None else (
         _validate_chunk_chars(max_chunk_chars)
     )
     async for part in _node(
-        _HTML(source).root, language, context, chunk_chars, translate_fn,
+        _HTML(source).root, language, context, chunk_chars, translate_fn, on_delta,
     ):
         yield part
 

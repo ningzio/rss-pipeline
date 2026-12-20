@@ -145,12 +145,18 @@ async def produce(prepared, store, flight, *, limiter: GenerationLimiter | None,
                     translate_stream = getattr(
                         prepared.models.clients, "translate_stream", None,
                     )
+
+                    async def preview_delta(text):
+                        # The browser renders these bytes as text only. Full HTML
+                        # remains provisional until the fragment validators pass.
+                        flight.emit("delta", {"text": text, "provisional": True})
+
                     async for part in iter_translate_html(
                         prepared.item.body, context.language, action,
                         translate_fn=translate_stream,
+                        on_delta=preview_delta,
                     ):
                         parts.append(part)
-                        await flight.delta(part)
                     body = "".join(parts)
 
         def save(db):
@@ -162,6 +168,10 @@ async def produce(prepared, store, flight, *, limiter: GenerationLimiter | None,
 
         artifact = await pending.commit(save)
         committed = True
+        if context.kind == "translation":
+            # This contains only restored fragments that passed structural
+            # validation. The browser replaces its text-only provisional view.
+            flight.emit("verified", {"html": body})
         flight.emit("done", done_data(artifact, any(
             record["usage_quality"] != "provider" for record in pending.records
         )))
@@ -176,7 +186,7 @@ async def produce(prepared, store, flight, *, limiter: GenerationLimiter | None,
         # Record only our fixed reason, never article/model text or attributes.
         logger.warning("Reader AI translation rejected (request_id=%s, reason=%s, details=%s)",
                        flight.request_id, exc.reason, exc.details)
-        failure = {"code": "ai_provider_unavailable", "retryable": True}
+        failure = {"code": "translation_invalid", "retryable": True}
     except Exception as exc:
         # The finalizer below persists every real call even when artifact
         # validation/storage failed. Never relay upstream exception messages.
