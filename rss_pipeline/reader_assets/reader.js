@@ -54,7 +54,8 @@ const VIEWS = [
   { id: "notification", title: "通知", icon: icon('<path d="M8 17h4M10 2v2m-6 9 1-2V8a5 5 0 0 1 10 0v3l1 2v2H4Z"/>') },
   { id: "podcast", title: "播客", icon: icon('<path d="M3 12V9a7 7 0 0 1 14 0v3M3 10H1v7h5v-7Zm14 0h2v7h-5v-7Z"/>') },
 ];
-const TODAY_FILTER_VIEWS = new Set(["article", "social", "picture", "video", "podcast"]);
+// Keep the local-calendar-day predicate consistent across all six reader views.
+const TODAY_FILTER_VIEWS = new Set(["article", "social", "picture", "video", "podcast", "notification"]);
 const state = {
   feeds: [],
   entries: [],
@@ -1478,6 +1479,7 @@ function renderTimeline() {
     invalid: "订阅失效：聚合已删除。已有内容仍可阅读，可在设置中移除此订阅。",
   }[source?.status];
   $("timeline-title").textContent = document.body.classList.contains("continuity") && source ? source.title : view.title;
+  $("reader-topbar-view").textContent = view.title;
   $("list-title").textContent = source?.title || "全部" + view.title;
   $("list-keyboard-hint").textContent = state.activeView === "social"
     ? "Enter 打开帖子　J / K 切换帖子" : state.activeView === "notification"
@@ -1562,7 +1564,7 @@ function renderTimeline() {
     && TODAY_FILTER_VIEWS.has(state.activeView) && countKnown(state.activeView)
     && !entries.length && !state.loading && !noSources;
   if (todayEmpty) {
-    const todayNoun = { social: "帖子", picture: "图文", video: "视频", podcast: "播客节目" }[state.activeView] || "文章";
+    const todayNoun = { social: "帖子", picture: "图文", video: "视频", podcast: "播客节目", notification: "通知" }[state.activeView] || "文章";
     $("empty-title").textContent = state.activeView === "podcast"
       ? "今天没有符合筛选的" + todayNoun
       : state.unreadOnly ? "今天没有符合条件的未读" + todayNoun
@@ -1571,7 +1573,7 @@ function renderTimeline() {
   }
   $("empty-action").hidden = !todayEmpty && !unreadEmpty && (failed || (!noSources && !source)
     || (noSources && state.activeView === "article"));
-  $("empty-action").textContent = todayEmpty ? "查看全部历史" + ({ social: "帖子", picture: "图文", video: "视频", podcast: "播客节目" }[state.activeView] || "文章")
+  $("empty-action").textContent = todayEmpty ? "查看全部历史" + ({ social: "帖子", picture: "图文", video: "视频", podcast: "播客节目", notification: "通知" }[state.activeView] || "文章")
     : unreadEmpty ? "查看全部" + unreadNoun : noSources ? "查看文章" : "查看全部" + view.title;
   $("empty-action").dataset.action = todayEmpty || unreadEmpty ? "all-entries" : noSources ? "articles" : "all-sources";
   restoreListPosition();
@@ -2374,6 +2376,7 @@ for (const control of document.querySelectorAll(".rail-settings, .mobile-setting
 }
 
 $("continuity-refresh").addEventListener("click", () => $("refresh").click());
+$("reader-topbar-refresh")?.addEventListener("click", () => $("refresh").click());
 $("continuity-source-back").addEventListener("click", () => history.back());
 $("continuity-source-list").addEventListener("click", event => {
   const row = event.target.closest("[data-source]");

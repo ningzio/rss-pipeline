@@ -36,6 +36,10 @@
     </aside>
     <div id="source-resizer" class="source-resizer" role="separator" tabindex="0" aria-label="调整来源栏宽度" aria-orientation="vertical" aria-valuemin="200" aria-valuemax="360" aria-valuenow="248"></div>
     <section id="timeline-view" class="list-pane" aria-labelledby="timeline-heading">
+      <header id="reader-topbar" class="reader-topbar" aria-label="当前位置">
+        <div class="reader-topbar-crumb"><span>漫读</span><span aria-hidden="true">/</span><strong id="reader-topbar-view">文章</strong></div>
+        <div class="reader-topbar-tools"><button id="reader-topbar-refresh" class="text-button" type="button" aria-label="刷新订阅"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 7a6.5 6.5 0 0 0-11-2L3 7m0-4v4h4m-3 6a6.5 6.5 0 0 0 11 2l2-2m0 4v-4h-4"/></svg><span>刷新</span></button></div>
+      </header>
       <div id="timeline-scroll" class="list-scroll" tabindex="0" aria-label="条目列表">
       <header class="list-header">
         <div class="list-heading"><button id="expand-sources" class="icon" type="button" aria-label="展开来源栏" aria-expanded="false" aria-controls="workflow-navigation"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h14v14H3zM7 3v14m3-11 4 4-4 4"/></svg></button><h1 id="timeline-heading" tabindex="-1"><button id="continuity-views" type="button" aria-label="选择阅读视图" aria-describedby="continuity-summary" aria-expanded="false" aria-controls="view-bottom"><span class="continuity-view-label"><span id="timeline-title">文章</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7 5 5 5-5"/></svg></span><span id="continuity-summary" class="continuity-only continuity-summary"></span></button></h1></div>

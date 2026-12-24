@@ -247,13 +247,44 @@ def verify_content_views(page, base, output, width, theme):
         if width == 390:
             page.screenshot(path=str(output / f"{view}-390-{theme}-today.jpg"), type="jpeg", quality=90)
 
-    # Notifications keep their established all/unread counters and never inherit
-    # the date predicate, even when the shared date state is active elsewhere.
+    # Notifications use the same local-calendar-day predicate as the other five
+    # content views. Their all/unread counters and source intersection remain
+    # independent of the date predicate.
     select_view(page, "notification")
-    expect(page.locator("#today-filter")).to_be_hidden()
+    expect(page.locator("#today-filter")).to_be_visible()
+    expect(page.locator("#today-filter")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".entry")).to_have_count(3)
+    notification_titles = visible_titles(page)
+    assert all(any(f"notification-{source}-{variant}" in title for title in notification_titles)
+               for source, variant in (("a", "after"), ("a", "offset"), ("b", "after"))), notification_titles
+    assert not any("missing" in title or "invalid" in title or "before" in title for title in notification_titles), notification_titles
+    expect(page.locator("#unread-summary")).to_have_text("3 条通知 · 3 条未读")
+    page.locator("#today-filter").click()
+    expect(page.locator("#today-filter")).to_have_attribute("aria-pressed", "false")
     expect(page.locator(".entry")).to_have_count(8)
     expect(page.locator("#unread-summary")).to_have_text("8 条通知 · 8 条未读")
+    page.locator("#today-filter").click()
+    expect(page.locator("#today-filter")).to_have_attribute("aria-pressed", "true")
+    pick_source(page, "notification 来源 A")
+    expect(page.locator(".entry")).to_have_count(2)
+    page.locator('[data-read-filter="unread"]').click()
+    expect(page.locator(".entry")).to_have_count(2)
+    page.locator(".entry").filter(has_text="notification-a-after").click()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    page.locator("#back-to-list").click()
+    expect(page.locator("#reader-layer")).to_be_hidden()
+    page.locator(".entry").filter(has_text="notification-a-offset").click()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    page.locator("#back-to-list").click()
+    expect(page.locator("#reader-layer")).to_be_hidden()
+    expect(page.locator("#empty-title")).to_have_text("今天没有符合条件的未读通知")
+    expect(page.locator("#empty-action")).to_have_text("查看全部历史通知")
+    page.locator("#empty-action").click()
+    expect(page.locator("#today-filter")).to_have_attribute("aria-pressed", "false")
+    expect(page.locator(".entry")).to_have_count(6)
     select_view(page, "social")
+    expect(page.locator("#today-filter")).to_have_attribute("aria-pressed", "false")
+    page.locator("#today-filter").click()
     expect(page.locator("#today-filter")).to_have_attribute("aria-pressed", "true")
     pick_source(page, "social 来源 A")
     expect(page.locator(".entry")).to_have_count(2)
@@ -278,8 +309,8 @@ def verify_content_views(page, base, output, width, theme):
     expect(page.locator(".entry")).to_have_count(6)
     assert not errors, errors
     return {"viewport": [width, 844 if width == 390 else 900], "theme": theme,
-            "today_filter_views": ["article", "social", "picture", "video", "podcast"],
-            "notification_scope_unchanged": True,
+            "today_filter_views": list(VIEWS),
+            "notification_today_filter": True,
             "unread_source_today_intersection": True, "empty_state_action": True,
             "filter_geometry": assert_filter_geometry(page), "javascript_errors": errors}
 
@@ -295,7 +326,7 @@ def verify_before_midnight(browser, base):
     page.locator("#today-filter").click()
     expect(page.locator(".entry")).to_have_count(1)
     expect(page.locator(".entry")).to_contain_text("article-a-before")
-    for view in ("social", "picture", "video", "podcast"):
+    for view in ("social", "picture", "video", "podcast", "notification"):
         select_view(page, view)
         entry_selector = ".podcast-entry" if view == "podcast" else ".entry"
         expect(page.locator(entry_selector)).to_have_count(1)
