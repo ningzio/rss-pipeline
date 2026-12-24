@@ -1565,7 +1565,7 @@ function renderTimeline() {
     && TODAY_FILTER_VIEWS.has(state.activeView) && countKnown(state.activeView)
     && !entries.length && !state.loading && !noSources;
   if (todayEmpty) {
-    const todayNoun = { social: "帖子", picture: "图文", video: "视频", podcast: "播客节目" }[state.activeView] || "文章";
+    const todayNoun = { social: "帖子", picture: "图文", video: "视频", podcast: "播客节目", notification: "通知" }[state.activeView] || "文章";
     $("empty-title").textContent = state.activeView === "podcast"
       ? "今天没有符合筛选的" + todayNoun
       : state.unreadOnly ? "今天没有符合条件的未读" + todayNoun
@@ -1574,7 +1574,7 @@ function renderTimeline() {
   }
   $("empty-action").hidden = !todayEmpty && !unreadEmpty && (failed || (!noSources && !source)
     || (noSources && state.activeView === "article"));
-  $("empty-action").textContent = todayEmpty ? "查看全部历史" + ({ social: "帖子", picture: "图文", video: "视频", podcast: "播客节目" }[state.activeView] || "文章")
+  $("empty-action").textContent = todayEmpty ? "查看全部历史" + ({ social: "帖子", picture: "图文", video: "视频", podcast: "播客节目", notification: "通知" }[state.activeView] || "文章")
     : unreadEmpty ? "查看全部" + unreadNoun : noSources ? "查看文章" : "查看全部" + view.title;
   $("empty-action").dataset.action = todayEmpty || unreadEmpty ? "all-entries" : noSources ? "articles" : "all-sources";
   restoreListPosition();
