@@ -54,7 +54,10 @@ const VIEWS = [
   { id: "notification", title: "通知", icon: icon('<path d="M8 17h4M10 2v2m-6 9 1-2V8a5 5 0 0 1 10 0v3l1 2v2H4Z"/>') },
   { id: "podcast", title: "播客", icon: icon('<path d="M3 12V9a7 7 0 0 1 14 0v3M3 10H1v7h5v-7Zm14 0h2v7h-5v-7Z"/>') },
 ];
-const TODAY_FILTER_VIEWS = new Set(["article", "social", "picture", "video", "podcast"]);
+// Every reader view shares the same local-calendar-day predicate. Keeping the
+// set explicit makes the six-view contract auditable and prevents a new view
+// from silently inheriting a different date interpretation.
+const TODAY_FILTER_VIEWS = new Set(["article", "social", "picture", "video", "podcast", "notification"]);
 const state = {
   feeds: [],
   entries: [],

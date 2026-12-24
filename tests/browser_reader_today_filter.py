@@ -220,7 +220,7 @@ def verify_content_views(page, base, output, width, theme):
     if width == 390:
         page.screenshot(path=str(output / f"social-390-{theme}-today.jpg"), type="jpeg", quality=90)
 
-    for view in ("picture", "video", "podcast"):
+    for view in ("picture", "video", "podcast", "notification"):
         select_view(page, view)
         expect(page.locator("#today-filter")).to_be_visible()
         expect(page.locator("#today-filter")).to_have_attribute("aria-pressed", "true")
@@ -247,13 +247,25 @@ def verify_content_views(page, base, output, width, theme):
         if width == 390:
             page.screenshot(path=str(output / f"{view}-390-{theme}-today.jpg"), type="jpeg", quality=90)
 
-    # Notifications keep their established all/unread counters and never inherit
-    # the date predicate, even when the shared date state is active elsewhere.
+    # Notifications use the same local-calendar-day predicate as the other five
+    # content views. Their all/unread counters and source intersection remain
+    # independent of the date predicate.
     select_view(page, "notification")
-    expect(page.locator("#today-filter")).to_be_hidden()
+    expect(page.locator("#today-filter")).to_be_visible()
+    expect(page.locator("#today-filter")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".entry")).to_have_count(3)
+    notification_titles = visible_titles(page)
+    assert all(any(f"notification-{source}-{variant}" in title for title in notification_titles)
+               for source, variant in (("a", "after"), ("a", "offset"), ("b", "after"))), notification_titles
+    assert not any("missing" in title or "invalid" in title or "before" in title for title in notification_titles), notification_titles
+    expect(page.locator("#unread-summary")).to_have_text("3 条通知 · 3 条未读")
+    page.locator("#today-filter").click()
+    expect(page.locator("#today-filter")).to_have_attribute("aria-pressed", "false")
     expect(page.locator(".entry")).to_have_count(8)
     expect(page.locator("#unread-summary")).to_have_text("8 条通知 · 8 条未读")
     select_view(page, "social")
+    expect(page.locator("#today-filter")).to_have_attribute("aria-pressed", "false")
+    page.locator("#today-filter").click()
     expect(page.locator("#today-filter")).to_have_attribute("aria-pressed", "true")
     pick_source(page, "social 来源 A")
     expect(page.locator(".entry")).to_have_count(2)
@@ -278,8 +290,8 @@ def verify_content_views(page, base, output, width, theme):
     expect(page.locator(".entry")).to_have_count(6)
     assert not errors, errors
     return {"viewport": [width, 844 if width == 390 else 900], "theme": theme,
-            "today_filter_views": ["article", "social", "picture", "video", "podcast"],
-            "notification_scope_unchanged": True,
+            "today_filter_views": list(VIEWS),
+            "notification_today_filter": True,
             "unread_source_today_intersection": True, "empty_state_action": True,
             "filter_geometry": assert_filter_geometry(page), "javascript_errors": errors}
 
