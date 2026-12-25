@@ -183,6 +183,65 @@ def assert_filter_geometry(page):
     return result
 
 
+def capture_view_layout(page, output, width, theme):
+    results = {}
+    for view in VIEWS:
+        select_view(page, view)
+        cards = page.locator(".podcast-entry" if view == "podcast" else ".entry")
+        expect(cards).to_have_count(8)
+        geometry = page.evaluate("""() => {
+          const box = el => {
+            const {x, y, width, height} = el.getBoundingClientRect();
+            return {x, y, width, height};
+          };
+          const title = document.querySelector('#timeline-title');
+          const brand = document.querySelector('.reader-brand-mark');
+          const today = document.querySelector('#today-filter');
+          const nav = [...document.querySelectorAll('#view-rail button')].map(el => ({
+            ...box(el), axis: getComputedStyle(el).flexDirection,
+            active: el.matches('[aria-pressed="true"]'),
+            background: getComputedStyle(el).backgroundColor,
+            icon: box(el.children[0]), label: box(el.children[1]), count: box(el.children[2]),
+          }));
+          return {title: box(title), today: box(today),
+                  brand: {...box(brand), color: getComputedStyle(brand).backgroundColor,
+                          book: brand.querySelector('path').getAttribute('d')},
+                  rail: box(document.querySelector('.rail')),
+                  sources: box(document.querySelector('.sources')), nav,
+                  overflow: document.documentElement.scrollWidth > innerWidth};
+        }""")
+        assert not geometry["overflow"], geometry
+        assert geometry["brand"]["book"].startswith("M4 4h6a2"), geometry
+        assert geometry["brand"]["color"] == ("rgb(184, 50, 36)" if theme == "light"
+                                                 else "rgb(255, 114, 95)"), geometry
+        assert_filter_geometry(page)
+        if width == 1440:
+            assert 92 <= geometry["title"]["y"] <= 96, geometry
+            assert 179 <= geometry["today"]["y"] <= 184, geometry
+            assert len(geometry["nav"]) == 6, geometry
+            for item in geometry["nav"]:
+                assert item["axis"] == "row" and item["height"] >= 44, geometry
+                assert item["icon"]["x"] < item["label"]["x"] < item["count"]["x"], geometry
+                for child in (item["icon"], item["label"], item["count"]):
+                    assert item["y"] <= child["y"], geometry
+                    assert child["y"] + child["height"] <= item["y"] + item["height"], geometry
+            assert geometry["sources"]["y"] >= geometry["nav"][-1]["y"] + 44, geometry
+            selected, = [item for item in geometry["nav"] if item["active"]]
+            assert selected["background"] != "rgba(0, 0, 0, 0)", geometry
+        else:
+            assert 59 <= geometry["title"]["y"] <= 64, geometry
+            assert 101 <= geometry["today"]["y"] <= 106, geometry
+            assert geometry["rail"]["height"] == 52, geometry
+        geometry["cards"] = cards.count()
+        geometry["first_card"] = cards.first.bounding_box()
+        results[view] = geometry
+        page.mouse.move(0, 0)
+        page.screenshot(path=str(output / f"{view}-{width}-{theme}-layout.jpg"),
+                        type="jpeg", quality=75)
+    select_view(page, "article")
+    return results
+
+
 def visible_titles(page):
     return page.locator(".entry, .podcast-entry").all_text_contents()
 
@@ -196,6 +255,7 @@ def verify_content_views(page, base, output, width, theme):
     expect(page.locator(".entry")).to_have_count(8)
     expect(page.locator("#unread-summary")).to_have_text("8 篇未读")
 
+    layout = capture_view_layout(page, output, width, theme)
     date = page.locator("#today-filter")
     expect(date).to_be_visible()
     date.click()
@@ -312,7 +372,8 @@ def verify_content_views(page, base, output, width, theme):
             "today_filter_views": list(VIEWS),
             "notification_today_filter": True,
             "unread_source_today_intersection": True, "empty_state_action": True,
-            "filter_geometry": assert_filter_geometry(page), "javascript_errors": errors}
+            "filter_geometry": assert_filter_geometry(page), "javascript_errors": errors,
+            "populated_layout": layout}
 
 
 def verify_before_midnight(browser, base):
@@ -392,11 +453,23 @@ def main():
                             color_scheme=theme, timezone_id="America/Los_Angeles",
                             service_workers="block", has_touch=width == 390, device_scale_factor=1,
                         )
+                        outside = []
+
+                        def local_only(route):
+                            if route.request.url.startswith(base + "/"):
+                                route.continue_()
+                            else:
+                                outside.append(route.request.url)
+                                route.abort()
+
+                        context.route("**/*", local_only)
                         freeze_clock(context, "2026-12-17T08:00:01Z")
                         page = context.new_page()
                         result["matrix"][f"{width}-{theme}"] = verify_content_views(
                             page, base, output, width, theme,
                         )
+                        assert not outside, outside
+                        result["matrix"][f"{width}-{theme}"]["outside_requests"] = outside
                         context.close()
                     result["before_midnight"] = verify_before_midnight(browser, base)
                     browser.close()

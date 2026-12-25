@@ -241,11 +241,12 @@ def test_page_favicons_share_reader_brand_asset(tmp_path):
     app = create_app(config(TECH), tmp_path, fetcher=SourceResponses(**{TECH: []}), ai=UnusedAI())
     with TestClient(app) as client:
         reader = fromstring(client.get("/reader").text)
-        logo_url, = reader.xpath('//img[@class="brand-icon"]/@src')
+        logo_url, = reader.xpath('//link[@rel="icon"]/@href')
         assert "?v=" in logo_url
         brand, = reader.xpath('//a[@class="rail-brand"]')
-        assert len(brand.xpath('./img')) == 1
-        assert not brand.xpath('.//*[local-name()="svg"]')
+        mark, = brand.xpath('./span[@class="reader-brand-mark"]')
+        assert mark.get("aria-hidden") == "true"
+        assert mark.xpath('.//*[local-name()="svg"]/*[local-name()="path"]')
         assert reader.xpath('//span[@class="mobile-brand-label"]/img/@src') == [logo_url]
         for path in ("/reader", "/reader/", "/reader/settings", "/admin", "/admin/"):
             page = client.get(path)
