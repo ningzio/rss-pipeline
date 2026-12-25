@@ -770,12 +770,12 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
 .continuity .audio-cover-large { width:200px; height:200px; font-size:44px; }
 .continuity[data-view="podcast"] .audio-more > summary { min-height:44px; padding-inline:var(--signal-space-2); border-radius:var(--signal-radius-sm); color:var(--signal-muted); font:var(--signal-type-xs)/1.4 var(--signal-font-ui); }
 .continuity[data-view="podcast"] .audio-more > summary:hover { background:var(--signal-surface-raised); color:var(--signal-ink); }
-.continuity[data-view="podcast"] .podcast-filters { min-width:0; padding:var(--signal-space-2) 0 var(--signal-space-3); gap:var(--signal-space-2) var(--signal-space-3); border-bottom:1px solid var(--signal-line); }
-.continuity[data-view="podcast"] .podcast-quick-filter { display:flex; flex-wrap:wrap; gap:var(--signal-space-2); }
-.continuity[data-view="podcast"] .podcast-quick-filter .text-button { min-height:44px; padding-inline:var(--signal-space-3); border:1px solid transparent; border-radius:var(--signal-radius-sm); background:transparent; color:var(--signal-muted); font:var(--signal-type-sm)/1.35 var(--signal-font-ui); }
+.continuity[data-view="podcast"] .podcast-filters { padding:0; }
+.continuity[data-view="podcast"] .podcast-quick-filter { display:flex; }
+.continuity[data-view="podcast"] .podcast-quick-filter .text-button { min-width:85px; min-height:44px; padding-inline:var(--signal-space-3); border:1px solid transparent; border-radius:var(--signal-radius-sm); background:transparent; color:var(--signal-muted); font:12px/1.35 var(--signal-font-ui); }
 .continuity[data-view="podcast"] .podcast-quick-filter .text-button[aria-pressed="true"] { border-color:var(--signal-line-strong); background:var(--signal-surface-raised); color:var(--signal-ink); }
 .continuity[data-view="podcast"] .podcast-quick-filter .text-button:hover { border-color:var(--signal-line-strong); color:var(--signal-ink); }
-.continuity[data-view="podcast"] .podcast-options { position:relative; margin-left:auto; }
+.continuity[data-view="podcast"] .podcast-options { position:absolute; right:0; top:4px; }
 .continuity[data-view="podcast"] .podcast-options > summary { display:flex; align-items:center; min-height:44px; padding-inline:var(--signal-space-3); border:1px solid var(--signal-line); border-radius:var(--signal-radius-sm); background:var(--signal-surface); color:var(--signal-muted); font:var(--signal-type-sm)/1.35 var(--signal-font-ui); list-style:none; cursor:pointer; }
 .continuity[data-view="podcast"] .podcast-options[open] > summary { border-color:var(--signal-line-strong); color:var(--signal-ink); }
 .continuity .podcast-options > summary::-webkit-details-marker { display:none; }
@@ -922,7 +922,6 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
   .continuity[data-view="podcast"] .podcast-title { font-size:var(--signal-type-base); line-height:1.5; }
   .continuity[data-view="podcast"] .podcast-meta { gap:var(--signal-space-1) var(--signal-space-2); }
   .continuity[data-view="podcast"] .podcast-actions { flex-direction:column; align-items:center; gap:0; }
-  .continuity[data-view="podcast"] .podcast-filters { gap:var(--signal-space-1) var(--signal-space-2); }
   .continuity[data-view="podcast"] .audio-type-filter { flex-wrap:wrap; }
   .continuity[data-view="podcast"] .podcast-options-content { right:0; width:min(320px,calc(100vw - 2 * var(--list-gutter))); }
   .continuity .audio-bar { display:grid; grid-template-columns:40px minmax(0,1fr) repeat(3,44px); gap:6px 8px; padding:10px 20px calc(10px + var(--safe-bottom)); min-height:122px; }
@@ -1020,9 +1019,9 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
   .continuity #continuity-summary { display:none!important; }
   .continuity .header-bottom {
     display:grid;
-    grid-template-columns:74px 70px minmax(0,1fr);
+    grid-template-columns:auto minmax(0,1fr) auto;
     grid-template-rows:44px 44px;
-    grid-template-areas:"summary source filters" "action action sort";
+    grid-template-areas:"filters summary source" "action sort sort";
     align-items:center;
     gap:0 4px;
     min-height:91px;
@@ -1055,7 +1054,7 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
   .continuity #source-picker-name { max-width:52px; }
   .continuity .entry-filters {
     grid-area:filters;
-    justify-content:flex-end;
+    justify-content:flex-start;
     min-width:0;
     gap:0;
   }
@@ -1307,11 +1306,27 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
 .continuity .header-tools #refresh { display:none!important; }
 .continuity .sync-status { position:static!important; max-width:none; margin-left:auto; font-size:12px; }
 .continuity .list-meta, .continuity .list-meta.is-collapsed { display:block; opacity:1; }
-.continuity .header-bottom { min-height:52px; margin:0 0 18px; padding:0; border:0; }
+.continuity .header-bottom { justify-content:flex-start; min-height:52px; margin:0 0 18px; padding:0; border:0; }
 .continuity .source-picker { min-height:44px; padding:0 12px; border:1px solid var(--line); border-radius:9px; background:var(--paper); font-size:12px; }
-.continuity .entry-filters { display:flex; gap:4px; padding:3px; border:1px solid var(--line); border-radius:10px; background:var(--paper); }
-.continuity .entry-filters button { min-width:64px; min-height:44px; padding:0 12px; border-radius:7px; font-size:12px; }
+/* The date toggle follows the active status group, independent of the source
+   name and whether the current results have a batch action. */
+.continuity .entry-filters { display:flex; align-items:center; gap:10px; flex:none; }
+.continuity .entry-filters [role=radiogroup],
+.continuity[data-view="podcast"] .podcast-quick-filter {
+  gap:0;
+  flex-wrap:nowrap;
+  padding:3px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:var(--paper);
+}
+.continuity .entry-filters [data-read-filter] { min-width:67px; min-height:44px; padding:0 12px; border-radius:7px; font-size:12px; }
 .continuity .entry-filters button[aria-checked=true] { background:var(--ink); color:var(--page); }
+.continuity #today-filter { display:inline-flex; font-size:12px; padding:0 12px; align-items:center; justify-content:center; gap:7px; min-width:72px; white-space:nowrap; }
+.continuity #today-filter svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; }
+@media(min-width:768px) {
+  .continuity[data-view="podcast"] .header-bottom { padding-right:90px; }
+}
 .continuity #mark-workflow-read { min-height:44px; margin-left:auto; padding:0 8px; font-size:12px; }
 .continuity .article-list { width:min(1052px,100%); max-width:none; margin:0 auto; padding:0 44px 50px; }
 .continuity .article-list > .entry-with-audio,
@@ -1383,8 +1398,17 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
   .continuity .header-tools { display:none; }
   .continuity .header-bottom { grid-template-rows:52px auto; gap:0 4px; min-height:52px; margin:0 0 12px; padding:0; }
   .continuity .source-picker { max-width:55%; min-height:44px; }
-  .continuity .entry-filters { margin-left:auto; }
-  .continuity .entry-filters button { min-width:44px; padding:0 6px; }
+  .continuity .entry-filters { gap:5px; }
+  .continuity .entry-filters [role=radiogroup],
+  .continuity[data-view="podcast"] .podcast-quick-filter { padding:2px; border:0; border-radius:8px; }
+  .continuity #today-filter { gap:4px; min-width:59px; padding:0 8px; }
+  .continuity #today-filter svg { width:15px; height:15px; }
+  .continuity[data-view="podcast"] .podcast-quick-filter .text-button { min-width:0; padding:0 10px; border:0; }
+  .continuity[data-view="podcast"] .podcast-options { top:52px; }
+  .continuity[data-view="podcast"] .header-bottom { grid-template-areas:"filters summary source" "sort . ."; }
+  .continuity[data-view="podcast"] .mobile-sort-label { justify-content:flex-start; }
+  .continuity .list-summary { justify-self:end; max-width:100%; }
+  .continuity .entry-filters [data-read-filter] { min-width:44px; padding:0 6px; }
   .continuity #mark-workflow-read { order:3; width:100%; justify-content:flex-start; margin-left:0; }
   .continuity .article-list,
   .continuity .picture-list,

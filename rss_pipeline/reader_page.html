@@ -47,9 +47,17 @@
         <div id="list-meta" class="list-meta" aria-hidden="false">
           <div class="list-meta-clip">
             <div class="header-bottom">
+              <div class="continuity-only entry-filters" aria-label="筛选条目">
+                <div role="radiogroup" aria-label="条目状态">
+                  <button type="button" role="radio" data-read-filter="all" aria-checked="true" tabindex="0">全部</button>
+                  <button type="button" role="radio" data-read-filter="unread" aria-checked="false" tabindex="-1">未读</button>
+                </div>
+                <button id="today-filter" type="button" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></svg>今天
+                </button>
+              </div>
               <span class="list-summary"><span id="list-title">全部文章</span> / <span id="unread-summary"></span></span>
               <button id="toggle-workflows" class="source-picker" type="button" aria-label="选择来源：全部，0 篇未读" aria-expanded="false" aria-controls="workflow-navigation"><span id="source-picker-name">全部</span><span id="source-picker-count">0</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7 5 5 5-5"/></svg></button>
-              <div class="continuity-only entry-filters" aria-label="筛选条目"><button id="today-filter" type="button" aria-pressed="false">今天</button><div role="radiogroup" aria-label="条目状态"><button type="button" role="radio" data-read-filter="all" aria-checked="true" tabindex="0">全部</button><button type="button" role="radio" data-read-filter="unread" aria-checked="false" tabindex="-1">未读</button></div></div>
               <button id="mark-workflow-read" class="text-button" type="button" hidden>全部标为已读</button>
               <span class="mobile-sort-label">按发布时间排序</span>
             </div>

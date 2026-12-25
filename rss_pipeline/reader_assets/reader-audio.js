@@ -85,7 +85,7 @@ export function createAudioController(hooks) {
   const filters = node("div", "podcast-filters");
   filters.id = "podcast-filters";
   filters.hidden = true;
-  $("list-meta").after(filters);
+  $("today-filter").before(filters);
 
   function closeMenus(except = null) {
     document.querySelectorAll(".audio-more[open],.podcast-options[open]").forEach(menu => {
