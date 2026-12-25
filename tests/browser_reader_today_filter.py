@@ -169,7 +169,8 @@ def pick_source(page, title):
 
 def assert_filter_geometry(page):
     result = page.evaluate("""() => {
-      const selectors=['#toggle-workflows','#today-filter','.entry-filters [data-read-filter]'];
+      const selectors=['#toggle-workflows','#today-filter','.entry-filters [data-read-filter]',
+                       '.podcast-quick-filter button', '#podcast-options summary'];
       const values=selectors.flatMap(s=>[...document.querySelectorAll(s)]
         .filter(e=>!e.hidden && e.getClientRects().length && getComputedStyle(e).display!=='none').map(e=>{
           const r=e.getBoundingClientRect();return {selector:s,x:r.x,y:r.y,w:r.width,h:r.height,right:r.right};
@@ -183,12 +184,24 @@ def assert_filter_geometry(page):
     return result
 
 
+def assert_today_position(box, width, view):
+    # Notifications follow the same two read-status buttons as articles.
+    x, y, size = (113, 103.5, 59) if width == 390 else (472.25, 181.53125, 72)
+    if view == "podcast":
+        x += 36  # 全部节目 / 未听完
+    expected = {"x": x, "y": y, "width": size, "height": 44}
+    for key, value in expected.items():
+        assert abs(box[key] - value) <= 2, (view, width, key, expected, box)
+    return expected
+
+
 def capture_view_layout(page, output, width, theme):
     results = {}
     for view in VIEWS:
         select_view(page, view)
         cards = page.locator(".podcast-entry" if view == "podcast" else ".entry")
         expect(cards).to_have_count(8)
+        page.evaluate("document.fonts.ready")
         geometry = page.evaluate("""() => {
           const box = el => {
             const {x, y, width, height} = el.getBoundingClientRect();
@@ -208,29 +221,34 @@ def capture_view_layout(page, output, width, theme):
                           book: brand.querySelector('path').getAttribute('d')},
                   rail: box(document.querySelector('.rail')),
                   sources: box(document.querySelector('.sources')), nav,
+                  listOverflow: document.querySelector('#timeline-scroll').scrollWidth
+                      - document.querySelector('#timeline-scroll').clientWidth,
                   overflow: document.documentElement.scrollWidth > innerWidth};
         }""")
-        assert not geometry["overflow"], geometry
+        assert not geometry["overflow"] and geometry["listOverflow"] <= 0, geometry
+        geometry["expectedToday"] = assert_today_position(geometry["today"], width, view)
+        title_x, title_y = (18, 61.59375) if width == 390 else (320, 94)
+        assert abs(geometry["title"]["x"] - title_x) <= 2, geometry
+        assert abs(geometry["title"]["y"] - title_y) <= 2, geometry
         assert geometry["brand"]["book"].startswith("M4 4h6a2"), geometry
         assert geometry["brand"]["color"] == ("rgb(184, 50, 36)" if theme == "light"
                                                  else "rgb(255, 114, 95)"), geometry
-        assert_filter_geometry(page)
+        geometry["controls"] = assert_filter_geometry(page)
         if width == 1440:
-            assert 92 <= geometry["title"]["y"] <= 96, geometry
-            assert 179 <= geometry["today"]["y"] <= 184, geometry
+            assert geometry["rail"]["y"] + geometry["rail"]["height"] <= 900, geometry
             assert len(geometry["nav"]) == 6, geometry
             for item in geometry["nav"]:
                 assert item["axis"] == "row" and item["height"] >= 44, geometry
                 assert item["icon"]["x"] < item["label"]["x"] < item["count"]["x"], geometry
                 for child in (item["icon"], item["label"], item["count"]):
+                    assert item["x"] <= child["x"], geometry
+                    assert child["x"] + child["width"] <= item["x"] + item["width"], geometry
                     assert item["y"] <= child["y"], geometry
                     assert child["y"] + child["height"] <= item["y"] + item["height"], geometry
             assert geometry["sources"]["y"] >= geometry["nav"][-1]["y"] + 44, geometry
             selected, = [item for item in geometry["nav"] if item["active"]]
             assert selected["background"] != "rgba(0, 0, 0, 0)", geometry
         else:
-            assert 59 <= geometry["title"]["y"] <= 64, geometry
-            assert 101 <= geometry["today"]["y"] <= 106, geometry
             assert geometry["rail"]["height"] == 52, geometry
         geometry["cards"] = cards.count()
         geometry["first_card"] = cards.first.bounding_box()
@@ -238,6 +256,30 @@ def capture_view_layout(page, output, width, theme):
         page.mouse.move(0, 0)
         page.screenshot(path=str(output / f"{view}-{width}-{theme}-layout.jpg"),
                         type="jpeg", quality=75)
+        date = page.locator("#today-filter")
+        date.click()
+        expect(date).to_have_attribute("aria-pressed", "true")
+        expect(cards).to_have_count(3)
+        geometry["pressedToday"] = date.bounding_box()
+        assert_today_position(geometry["pressedToday"], width, view)
+        date.click()
+        expect(date).to_have_attribute("aria-pressed", "false")
+        expect(cards).to_have_count(8)
+        if view == "video":
+            # Removing the batch action used to send Today to the opposite edge.
+            batch = page.locator("#mark-workflow-read")
+            batch.click()
+            expect(batch).to_be_hidden()
+            geometry["allReadToday"] = date.bounding_box()
+            assert_today_position(geometry["allReadToday"], width, view)
+            page.locator("#undo-read").click()
+            expect(batch).to_be_visible()
+        if view == "podcast":
+            page.locator("#podcast-options summary").click()
+            menu = page.locator(".podcast-options-content")
+            expect(menu).to_be_in_viewport(ratio=1)
+            page.keyboard.press("Escape")
+            expect(menu).to_be_hidden()
     select_view(page, "article")
     return results
 
