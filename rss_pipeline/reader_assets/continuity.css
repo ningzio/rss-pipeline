@@ -987,7 +987,6 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
   .continuity .reader-byline .social-avatar { width:36px; height:36px; }
 }
 
-.continuity .mobile-sort-label { display:none; }
 @media(max-width:767px) {
   .continuity .list-header {
     z-index:14;
@@ -1020,13 +1019,14 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
   .continuity .header-bottom {
     display:grid;
     grid-template-columns:auto minmax(0,1fr) auto;
-    grid-template-rows:44px 44px;
-    grid-template-areas:"filters summary source" "action sort sort";
+    grid-template-rows:52px;
+    grid-template-areas:"filters summary source";
     align-items:center;
     gap:0 4px;
-    min-height:91px;
+    min-height:52px;
     margin:0;
-    padding:0 0 3px;
+    padding:0;
+    position:static;
     flex-wrap:initial;
   }
   .continuity .list-summary {
@@ -1059,25 +1059,6 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
     gap:0;
   }
   .continuity .entry-filters button { min-width:44px; padding:8px; font-size:12px; }
-  .continuity #mark-workflow-read {
-    grid-area:action;
-    min-height:44px;
-    justify-content:flex-start;
-    margin:0;
-    padding:0;
-    font-size:12px;
-    flex:0 1 auto;
-  }
-  .continuity .mobile-sort-label {
-    display:flex;
-    grid-area:sort;
-    align-items:center;
-    justify-content:flex-end;
-    min-height:44px;
-    color:var(--muted);
-    font:11px/1.4 var(--ui);
-    white-space:nowrap;
-  }
   .continuity .date-label { display:none!important; }
 }
 @media(max-width:359px) {
@@ -1328,6 +1309,7 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
   .continuity[data-view="podcast"] .header-bottom { padding-right:90px; }
 }
 .continuity #mark-workflow-read { min-height:44px; margin-left:auto; padding:0 8px; font-size:12px; }
+.continuity .batch-read-icon { display:none; }
 .continuity .article-list { width:min(1052px,100%); max-width:none; margin:0 auto; padding:0 44px 50px; }
 .continuity .article-list > .entry-with-audio,
 .continuity .article-list > .continuity-entry-row {
@@ -1392,11 +1374,11 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
   .continuity .reader-topbar { display:none; }
   .continuity .list-scroll { padding:0 0 calc(82px + var(--safe-bottom)); }
   .continuity .list-header { width:100%; min-height:0; padding:0 16px; }
-  .continuity .list-heading { position:static; min-height:48px; padding:0 2px; margin:0; overflow:visible; clip:auto; white-space:normal; }
+  .continuity .list-heading { position:static; min-height:48px; padding:0 48px 0 2px; margin:0; overflow:visible; clip:auto; white-space:normal; }
   .continuity #timeline-heading { font-size:24px; }
   .continuity #continuity-views { min-height:44px; }
   .continuity .header-tools { display:none; }
-  .continuity .header-bottom { grid-template-rows:52px auto; gap:0 4px; min-height:52px; margin:0 0 12px; padding:0; }
+  .continuity .header-bottom { margin:0; }
   .continuity .source-picker { max-width:55%; min-height:44px; }
   .continuity .entry-filters { gap:5px; }
   .continuity .entry-filters [role=radiogroup],
@@ -1404,17 +1386,37 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
   .continuity #today-filter { gap:4px; min-width:59px; padding:0 8px; }
   .continuity #today-filter svg { width:15px; height:15px; }
   .continuity[data-view="podcast"] .podcast-quick-filter .text-button { min-width:0; padding:0 10px; border:0; }
-  .continuity[data-view="podcast"] .podcast-options { top:52px; }
-  .continuity[data-view="podcast"] .header-bottom { grid-template-areas:"filters summary source" "sort . ."; }
-  .continuity[data-view="podcast"] .mobile-sort-label { justify-content:flex-start; }
+  /* The title row hosts one action. The static filter grid leaves the
+     list header as the containing block for both variants. */
+  .continuity[data-view="podcast"] .list-heading { padding-right:88px; }
+  .continuity[data-view="podcast"] .podcast-options,
+  .continuity #mark-workflow-read { position:absolute; top:2px; right:16px; }
+  .continuity #mark-workflow-read {
+    width:44px;
+    height:44px;
+    justify-content:center;
+    margin:0;
+    padding:0;
+    border-radius:9px;
+  }
+  .continuity .batch-read-icon {
+    display:block;
+    width:20px;
+    height:20px;
+    fill:none;
+    stroke:currentColor;
+    stroke-width:1.75;
+    stroke-linecap:round;
+    stroke-linejoin:round;
+  }
+  .continuity .batch-read-label { display:none; }
   .continuity .list-summary { justify-self:end; max-width:100%; }
   .continuity .entry-filters [data-read-filter] { min-width:44px; padding:0 6px; }
-  .continuity #mark-workflow-read { order:3; width:100%; justify-content:flex-start; margin-left:0; }
   .continuity .article-list,
   .continuity .picture-list,
   .continuity .video-list,
-  .continuity .notification-list,
-  .continuity[data-view="podcast"] .podcast-list { width:100%; padding:0 16px calc(90px + var(--safe-bottom)); }
+  .continuity[data-view="notification"] #article-list.notification-list,
+  .continuity[data-view="podcast"] #article-list.podcast-list { width:100%; padding:0 16px calc(90px + var(--safe-bottom)); }
   .continuity .article-list > .entry-with-audio,
   .continuity .article-list > .continuity-entry-row { border-radius:0; }
   .continuity .article-list > :first-child { border-radius:14px 14px 0 0; }

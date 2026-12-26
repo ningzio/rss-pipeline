@@ -1488,7 +1488,6 @@ function renderTimeline() {
   $("list-keyboard-hint").hidden = state.activeView === "podcast";
   const unread = unreadCount(entries);
   $("mark-workflow-read").hidden = state.activeView === "podcast" || unread === 0;
-  $("mark-workflow-read").textContent = "将当前结果标为已读";
   $("today-filter").hidden = state.sourceIndex || !TODAY_FILTER_VIEWS.has(state.activeView);
   $("today-filter").setAttribute("aria-pressed", String(state.todayOnly));
   $("today-filter").classList.toggle("active", state.todayOnly);

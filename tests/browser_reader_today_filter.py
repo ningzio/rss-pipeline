@@ -201,6 +201,8 @@ def capture_view_layout(page, output, width, theme):
         select_view(page, view)
         cards = page.locator(".podcast-entry" if view == "podcast" else ".entry")
         expect(cards).to_have_count(8)
+        expect(page.locator("#article-list")).to_have_attribute("aria-busy", "false")
+        expect(page.locator("#feed-status")).to_be_hidden()
         page.evaluate("document.fonts.ready")
         geometry = page.evaluate("""() => {
           const box = el => {
@@ -217,6 +219,14 @@ def capture_view_layout(page, output, width, theme):
             icon: box(el.children[0]), label: box(el.children[1]), count: box(el.children[2]),
           }));
           return {title: box(title), today: box(today),
+                  toolbar: box(document.querySelector('.header-bottom')),
+                  toolbarBottom: document.querySelector('.header-bottom').getBoundingClientRect().bottom,
+                  heading: box(document.querySelector('.list-heading')),
+                  font: getComputedStyle(title).fontFamily,
+                  firstRow: box(document.querySelector('#article-list > :first-child')),
+                  batchRead: box(document.querySelector('#mark-workflow-read')),
+                  batchReadLabel: document.querySelector('#mark-workflow-read').getAttribute('aria-label'),
+                  batchReadIconVisible: getComputedStyle(document.querySelector('.batch-read-icon')).display !== 'none',
                   brand: {...box(brand), color: getComputedStyle(brand).backgroundColor,
                           book: brand.querySelector('path').getAttribute('d')},
                   rail: box(document.querySelector('.rail')),
@@ -252,6 +262,22 @@ def capture_view_layout(page, output, width, theme):
             assert geometry["rail"]["height"] == 52, geometry
         geometry["cards"] = cards.count()
         geometry["first_card"] = cards.first.bounding_box()
+        if width == 390:
+            assert geometry["heading"]["height"] == 48, geometry
+            assert geometry["toolbar"]["height"] == 52 and geometry["toolbarBottom"] == 152, geometry
+            assert geometry["firstRow"]["y"] >= geometry["toolbarBottom"], geometry
+            assert geometry["first_card"]["y"] <= 156, geometry
+            assert geometry["batchReadLabel"] == "将当前结果标为已读", geometry
+            if view == "podcast":
+                assert geometry["batchRead"]["width"] == geometry["batchRead"]["height"] == 0, geometry
+            else:
+                assert geometry["batchRead"]["width"] == geometry["batchRead"]["height"] == 44, geometry
+                assert geometry["batchReadIconVisible"], geometry
+            action = "#podcast-options summary" if view == "podcast" else "#mark-workflow-read"
+            rect = page.locator(action).bounding_box()
+            assert 52 <= rect["y"] and rect["y"] + rect["height"] <= 100, geometry
+        else:
+            assert abs(geometry["toolbarBottom"] - 229.53125) <= 1, geometry
         results[view] = geometry
         page.mouse.move(0, 0)
         page.screenshot(path=str(output / f"{view}-{width}-{theme}-layout.jpg"),
