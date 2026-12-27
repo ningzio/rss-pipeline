@@ -15,7 +15,6 @@ import { mountReaderAI } from "./reader-ai.js?v=20261220.001";
 
 const STORAGE_PREFIX = "rss-reader:read:v1:";
 const NAV_PREFERENCE_KEY = "rss-reader:mobile-nav:v1";
-const DEFAULT_MOBILE_VIEWS = ["article", "social", "picture", "video", "podcast", "notification"];
 const READ_UNDO_MS = 6000;
 let pendingReadUndo = null;
 let readUndoTimer;
@@ -51,9 +50,10 @@ const VIEWS = [
   { id: "social", title: "社媒", icon: icon('<path d="M3 3h14v11H8l-5 4V3Zm3 4h8m-8 3h5"/>') },
   { id: "picture", title: "图片", icon: icon('<path d="M2 3h16v14H2zM2 14l5-5 4 4 3-3 4 4"/><circle cx="13" cy="7" r="1"/>') },
   { id: "video", title: "视频", icon: icon('<path d="M2 3h16v14H2zM8 6l5 4-5 4Z"/>') },
-  { id: "notification", title: "通知", icon: icon('<path d="M8 17h4M10 2v2m-6 9 1-2V8a5 5 0 0 1 10 0v3l1 2v2H4Z"/>') },
   { id: "podcast", title: "播客", icon: icon('<path d="M3 12V9a7 7 0 0 1 14 0v3M3 10H1v7h5v-7Zm14 0h2v7h-5v-7Z"/>') },
+  { id: "notification", title: "通知", icon: icon('<path d="M8 17h4M10 2v2m-6 9 1-2V8a5 5 0 0 1 10 0v3l1 2v2H4Z"/>') },
 ];
+const DEFAULT_MOBILE_VIEWS = VIEWS.map(view => view.id);
 // Keep the local-calendar-day predicate consistent across all six reader views.
 const TODAY_FILTER_VIEWS = new Set(["article", "social", "picture", "video", "podcast", "notification"]);
 const state = {
@@ -2386,6 +2386,12 @@ async function refreshFeeds({ directory = true, force = true } = {}) {
   }
 }
 
+// Keep the single settings trigger next to the visible refresh button in tab order.
+function placeSettingsTrigger() {
+  const refresh = $(desktop.matches ? "reader-topbar-refresh" : "continuity-refresh");
+  refresh.after(document.querySelector(".rail-settings"));
+}
+placeSettingsTrigger();
 for (const control of document.querySelectorAll(".rail-settings, .mobile-settings")) {
   control.addEventListener("click", () => void openSettings());
 }
@@ -2710,6 +2716,7 @@ document.addEventListener("keydown", (event) => {
   }
 });
 desktop.addEventListener("change", () => {
+  placeSettingsTrigger();
   closeViewPicker();
   if (state.readerOpen && state.filtersOpen) syncSourceDrawer(false);
   syncReaderPresentation();

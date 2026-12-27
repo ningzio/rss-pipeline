@@ -357,12 +357,6 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 .continuity .reader-ai-translation-actions { display:flex; align-items:center; gap:6px; flex:none; }
 .continuity .reader-ai-translation-actions .reader-ai-action { min-height:44px; padding:8px 10px; white-space:nowrap; }
 @media(max-width:767px) {
-  .continuity #shell-root .bottom-nav { position:fixed; inset:auto 0 0; z-index:25; display:flex!important; flex-direction:row; align-items:stretch; justify-content:space-around; width:100%; max-width:none; height:calc(64px + var(--safe-bottom)); max-height:none; padding:0 4px var(--safe-bottom); overflow:hidden; border:0; border-top:1px solid var(--line); border-radius:0; background:var(--paper); }
-  .continuity #shell-root .bottom-nav .bottom-link { display:flex; flex:1 1 20%; flex-direction:column; justify-content:center; align-items:center; gap:4px; width:auto; min-width:0; height:64px; padding:4px 2px; font:11px/1.3 var(--ui); text-align:center; }
-  .continuity #shell-root .bottom-nav .bottom-link[hidden] { display:none!important; }
-  .continuity #shell-root .bottom-nav .bottom-link svg { width:19px; height:19px; }
-  .continuity #shell-root .bottom-nav .bottom-link .count { margin:0; font-size:10px; line-height:12px; }
-  .continuity #shell-root .bottom-nav #mobile-more-trigger { flex:1 1 20%; }
   .continuity.reading-active #shell-root .bottom-nav { visibility:hidden; }
   .continuity .entry-filters { gap:0; }
   .continuity .entry-filters [role=radiogroup] { display:flex; gap:0; }
@@ -767,7 +761,7 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
   .continuity[data-view="podcast"] .podcast-options-content { right:0; width:min(320px,calc(100vw - 2 * var(--list-gutter))); }
   .continuity .audio-bar { display:grid; grid-template-columns:40px minmax(0,1fr) repeat(3,44px); gap:6px 8px; padding:10px 20px calc(10px + var(--safe-bottom)); min-height:122px; }
   .continuity.has-audio-player #audio-bar {
-    bottom:calc(64px + var(--safe-bottom));
+    bottom:var(--bottom-nav-height);
     min-height:76px;
     padding:4px 15px 3px;
     row-gap:0;
@@ -782,7 +776,7 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
   .continuity .audio-bar .audio-seek { min-width:0; }
   .continuity .audio-cover-large { width:168px; height:168px; }
   .continuity .audio-panel { border-radius:0; }
-  .continuity.has-audio-player .list-scroll { padding-bottom:calc(140px + var(--safe-bottom)); }
+  .continuity.has-audio-player .list-scroll { padding-bottom:calc(var(--bottom-nav-height) + 76px); }
   .continuity-viewer .lightbox-toolbar { height:calc(60px + var(--safe-top)); padding-inline:16px; }
   .continuity-viewer .lightbox-stage { padding:72px 12px 96px; }
   .continuity-viewer[data-entry-view="picture"] .lightbox-stage { padding:0; }
@@ -1094,7 +1088,7 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
   font-size:12px;
 }
 .continuity .rail-account:hover { background:var(--surface); }
-.continuity .rail-settings { position:absolute; right:16px; bottom:8px; width:44px; height:44px; min-height:44px; }
+.continuity .rail-settings { border-radius:var(--signal-radius-sm); }
 .continuity .list-pane { grid-column:2; grid-row:1; min-width:0; height:100svh; background:var(--page); }
 .continuity .reader-topbar {
   display:flex;
@@ -1370,7 +1364,6 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
     justify-content:center;
     gap:0;
   }
-  .continuity .rail-settings { position:static; width:44px; height:44px; margin:0; }
   .continuity .sources { display:none!important; }
   .continuity .list-pane { display:flex; flex-direction:column; height:calc(100svh - var(--list-rail-height)); }
   .continuity .reader-topbar { display:none; }
@@ -1467,13 +1460,43 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
   .continuity .notification-list .entry-excerpt { -webkit-line-clamp:2; }
   .continuity .notification-list .entry-read-mark { width:14px; height:24px; }
   .continuity .entry-read-mark svg { width:14px; height:14px; }
-  .continuity .bottom-nav { position:fixed!important; z-index:20; right:0; bottom:0; left:0; display:flex!important; height:calc(64px + var(--safe-bottom)); align-items:flex-start; padding:0 6px var(--safe-bottom); border-top:1px solid var(--line); background:var(--paper); }
-  .continuity .bottom-link { display:flex; flex:1 1 0; min-width:0; height:64px; min-height:64px; align-items:center; justify-content:center; gap:4px; padding:0; border-radius:0; font-size:11px; }
-  .continuity .bottom-link svg { display:block; }
-  .continuity .bottom-link .count { margin-left:0; font-size:10px; }
-  .continuity .bottom-link.active { background:none; color:var(--accent); }
-  .continuity .bottom-link.active::before { content:''; position:absolute; top:4px; width:32px; height:3px; border-radius:3px; background:var(--accent); }
-  .continuity .bottom-link { position:relative; }
+  .continuity { --bottom-nav-height:calc(72px + var(--safe-bottom)); }
+  .continuity #shell-root .bottom-nav {
+    position:fixed;
+    inset:auto 0 0;
+    z-index:25;
+    display:grid!important;
+    grid-template-columns:repeat(5,minmax(0,1fr));
+    gap:4px;
+    width:100%;
+    max-width:none;
+    height:var(--bottom-nav-height);
+    max-height:none;
+    padding:5px 9px calc(9px + var(--safe-bottom));
+    border:0;
+    border-top:1px solid var(--line);
+    border-radius:0;
+    background:var(--paper);
+  }
+  .continuity .bottom-link {
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    gap:2px;
+    min-width:0;
+    height:100%;
+    padding:0;
+    border-radius:var(--signal-radius-sm);
+    font:11px/1.3 var(--ui);
+  }
+  .continuity .bottom-link[hidden] { display:none!important; }
+  .continuity .bottom-link svg { display:block; width:20px; height:20px; }
+  .continuity .bottom-link .count { margin:0; font-size:10px; line-height:12px; }
+  .continuity .bottom-link.active { background:#f9eae6; color:var(--accent); }
+  @media(prefers-color-scheme:dark) {
+    .continuity .bottom-link.active { background:#402c24; }
+  }
   .continuity .feed-status, .continuity .loading-state { width:100%; padding:16px; }
   .continuity .date-label { width:100%; padding:0 16px 10px; }
 }
