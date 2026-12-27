@@ -234,6 +234,8 @@ def check_reading_layout(page, width):
     assert abs(title["y"] - (76 if width == 390 else 106)) <= 8, title
     assert title["y"] >= header["y"] + header["height"], (header, title)
     if width == 1440:
+        for box in (title, body):
+            assert abs(box["x"] - 400) <= 8, box
         assert abs(body["width"] - 720) <= 720 * .02, body
     else:
         tools = page.locator("#reader-tools").bounding_box()
@@ -321,7 +323,13 @@ def capture_view_layout(page, output, width, theme):
             assert geometry["heading"]["height"] == 48, geometry
             assert geometry["toolbar"]["height"] == 52 and geometry["toolbarBottom"] == 152, geometry
             assert geometry["firstRow"]["y"] >= geometry["toolbarBottom"], geometry
-            assert 152 <= geometry["first_card"]["y"] <= 153, geometry
+            # Card grids have a gutter below the toolbar in the approved mobile frame.
+            first_y = geometry["first_card"]["y"]
+            if view in ("social", "picture", "video"):
+                expected_y = 164 if view == "social" else 168
+                assert abs(first_y - expected_y) <= 8, (view, first_y, expected_y)
+            else:
+                assert 152 <= first_y <= 153, geometry
             # Both the row and its clickable card must reach the approved edges.
             if view in ("article", "notification", "social", "podcast"):
                 gutter = 0 if view in ("article", "notification") else 12
