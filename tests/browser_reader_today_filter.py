@@ -239,6 +239,7 @@ def check_reading_layout(page, width):
     title = page.locator("#article-title").bounding_box()
     body = page.locator("#article-content").bounding_box()
     header = page.locator("#reader-bar").bounding_box()
+    expect(page.locator("#article-author")).to_be_hidden()
     meta = page.locator("#reading-meta").bounding_box()
     origin = page.locator("#article-origin").bounding_box()
     date = page.locator("#article-date").bounding_box()
@@ -253,7 +254,8 @@ def check_reading_layout(page, width):
         };
         const style = getComputedStyle(document.querySelector('#article-title'));
         return {title: first('#article-title'), body: first('#article-content p'),
-                weight: style.fontWeight, lineHeight: parseFloat(style.lineHeight)};
+                weight: style.fontWeight, synthesis: style.fontSynthesisWeight,
+                lineHeight: parseFloat(style.lineHeight)};
     }""")
     mobile = width == 390
     x, title_y, body_y = (18, 76, 238.03125) if mobile else (400, 106, 342.03125)
@@ -265,7 +267,7 @@ def check_reading_layout(page, width):
         assert abs(box["width"] - expected) <= expected * .02, box
     assert abs(title["y"] - title_y) <= 8, title
     assert abs(title["height"] - (87.03125 if mobile else 151.03125)) <= 8, title
-    assert lines["weight"] == "700", lines
+    assert lines["weight"] == "700" and lines["synthesis"] == "auto", lines
     assert abs(lines["lineHeight"] - (43.52 if mobile else 75.52)) < .1, lines
     assert abs(lines["title"]["y"] - (78 if mobile else 107)) <= 8, lines
     assert abs(meta["height"] - 33) <= 8, meta

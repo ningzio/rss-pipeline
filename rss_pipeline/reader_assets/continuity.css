@@ -178,11 +178,13 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 .continuity-reader .reader-scroller { position:absolute; inset:0; width:100%; height:100%; min-height:0; padding:var(--chrome-height) 0 0; overflow:auto; scroll-padding-top:calc(var(--chrome-height) + 24px); overscroll-behavior-y:contain; }
 .continuity-reader .reader-article { width:min(calc(100% - 48px),720px); max-width:none; margin:0 auto; padding:34px 0 160px; text-align:left; }
 .continuity-reader .article-origin { display:flex; align-items:center; gap:inherit; max-width:100%; min-height:33px; overflow-wrap:anywhere; }
-.continuity-reader #article-source { min-width:0; color:var(--signal-ink); font:600 var(--signal-type-sm)/1.55 var(--ui); }
+.continuity-reader #article-author:empty { display:none; }
+.continuity-reader #article-source { min-width:0; font-synthesis:weight; color:var(--signal-ink); font:600 var(--signal-type-sm)/1.55 var(--ui); }
 .continuity-reader .source-monogram { display:grid; place-items:center; flex:none; width:28px; height:28px; border-radius:var(--signal-radius-sm); background:var(--signal-surface-raised); color:var(--signal-ink); font:700 11px/1 var(--ui); overflow:hidden; }
 .continuity-reader #article-title {
   font:700 clamp(42px,5vw,64px)/1.18 ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
-  letter-spacing:-.035em; margin:0 0 22px; overflow-wrap:anywhere; text-wrap:balance;
+  /* Allow the requested bold weight when the CJK fallback has only a regular face. */
+  font-synthesis:weight; letter-spacing:-.035em; margin:0 0 22px; overflow-wrap:anywhere; text-wrap:balance;
 }
 .continuity-reader .reading-meta {
   display:flex; align-items:center; justify-content:flex-start; flex-wrap:wrap; gap:10px;

@@ -1908,6 +1908,7 @@ function showArticle(entry) {
   const source = $("article-source");
   source.textContent = sourceLabel(entry);
   $("article-origin").replaceChildren(sourceMonogram(source.textContent, entry.sourceImageURL), source);
+  $("article-author").textContent = entry.author && entry.author !== source.textContent ? entry.author : "";
   $("article-date").textContent = !$("reader-layer").classList.contains("continuity-reader") ? exactTime(entry.published) : Number.isFinite(Date.parse(entry.published))
     ? new Date(entry.published).toLocaleString("zh-CN", { month:"numeric", day:"numeric", hour:"2-digit", minute:"2-digit" }) : "时间未知";
   $("article-date").title = exactTime(entry.published);
