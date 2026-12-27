@@ -59,6 +59,38 @@ def install(context, base):
     context.route("**/picture-precision/*.svg", photo)
 
 
+def check_list(page, width):
+    cards = page.locator(".picture-entry")
+    first = cards.first
+    preview = first.locator(".picture-preview")
+    title = first.locator(".picture-title")
+    expect(first).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    expect(first).to_have_css("border-width", "0px")
+    expect(preview.locator("img")).to_have_css("object-fit", "cover")
+    assert title.locator("button").bounding_box()["height"] >= 44
+    if width not in (390, 1440):
+        return
+    # Both portrait and landscape previews use the approved gallery crop.
+    mobile = width == 390
+    card = first.bounding_box()
+    second = cards.nth(1).locator(".picture-title").bounding_box()
+    grid = page.locator(".picture-list").evaluate("""e => {
+        const s = getComputedStyle(e);
+        return e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+    }""")
+    column = 354 if mobile else 1052
+    assert abs(grid / column - 1) <= .02, grid
+    assert abs(card["width"] / (354 if mobile else 338.66) - 1) <= .02, card
+    assert abs(card["x"] - (18 if mobile else 320)) <= 8, card
+    assert abs(card["y"] - (168 if mobile else 247.53)) <= 8, card
+    assert abs(card["height"] - (305.5 if mobile else 325.5)) <= 8, card
+    assert abs(preview.bounding_box()["height"] - (222 if mobile else 234)) <= 8
+    assert abs(title.bounding_box()["height"] - 44) <= 8
+    assert abs(title.bounding_box()["y"] - (396 if mobile else 494.53)) <= 8
+    assert abs(second["x"] - (18 if mobile else 676.66)) <= 8, second
+    assert abs(second["y"] - (727.5 if mobile else 494.53)) <= 8, second
+
+
 def geometry(page):
     return page.evaluate("""() => {
       const selectors=['#lightbox-image','.lightbox-toolbar','.lightbox-footer',
@@ -85,7 +117,7 @@ def swipe(page, session, x, y, dx=0, dy=-42):
 
 def matrix(browser, base, output, width, theme, baseline):
     context = browser.new_context(
-        viewport={"width": width, "height": 844 if width < 768 else 1000},
+        viewport={"width": width, "height": 844 if width < 768 else 900},
         color_scheme=theme, has_touch=True, device_scale_factor=2, service_workers="block")
     install(context, base)
     if baseline:
@@ -103,6 +135,7 @@ def matrix(browser, base, output, width, theme, baseline):
     expect(page.locator(".picture-entry")).to_have_count(2)
     expect(page.locator("#refresh")).to_be_enabled()
     page.evaluate("document.fonts.ready")
+    check_list(page, width)
     page.locator("#toggle-workflows").click()
     expect(page.locator(".source-index-detail")).to_have_text(["2 篇图文", "2 篇图文"])
     page.locator("#continuity-source-back").click()
