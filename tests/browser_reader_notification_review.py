@@ -44,6 +44,8 @@ def install(context, base, mode="normal"):
             title = ("很长的更新标题：保留换行与完整可访问名称 " + "LongUnbrokenReleaseTitle" * 6
                      if index == 0 else f"更新说明 {index + 1}.0")
             body = "" if index == 1 else "<p>更新内容与变更说明，保留通知的完整正文。</p>" * 90
+            if index == 2:
+                body = "<p>更新内容与变更说明。</p>"
             if index == 0:
                 body += f'<img src="{base}/fixtures/notification-body.jpg?feed={key}" alt="通知正文插图">'
             source_offset = 60 if key == "updates-b" else 0
@@ -90,7 +92,7 @@ def geometry(page):
          'whiteSpace','webkitLineClamp','objectFit'].map(k=>[k,s[k]]))};
       const selectors=['.entry-source','.source-monogram','.source-monogram img',
         '.entry-source-label','.entry-content','.entry-title','.entry-excerpt','.entry-end',
-        '.entry-time','.read-label'];
+        '.entry-time','.read-label','.entry-meta','.entry-event','.entry-read-mark'];
       const range=e=>{const r=new Range();r.selectNodeContents(e);return box(r)};
       return {key:row.dataset.entry,box:box(row),style:style(row),
         border:style(row.parentElement),baseline:{source:range(row.querySelector('.entry-source-label')),
@@ -114,35 +116,42 @@ def capture(page, output, name, detail=False):
 def presentation(page, output, label, width):
     rows = page.locator(".entry")
     title = rows.first.locator(".entry-title")
-    expect(title).to_have_css("font-size", "16px")
-    expect(title).to_have_css("font-weight", "650")
+    expect(title).to_have_css("font-size", "15px" if width < 768 else "18px")
+    expect(title).to_have_css("font-weight", "620")
     for image in page.locator(".source-monogram img").all():
         image.evaluate("e=>e.decode()")
     measured = geometry(page)
+    bell = page.locator('#view-rail [data-view="notification"] svg path').first.get_attribute("d")
+    assert rows.locator(".entry-event[aria-hidden=true] svg path").evaluate_all(
+        "paths=>paths.map(p=>p.getAttribute('d'))") == [bell] * TOTAL
     for row in measured:
         assert row["elements"][".entry-time"]["style"]["fontSize"] == "11px", row
-        assert row["border"]["borderBottom"].startswith("0px none"), row
-        assert row["style"]["border"].startswith("1px"), row
-        assert row["style"]["borderRadius"] == "14px", row
-        assert row["style"]["backgroundColor"] != "rgba(0, 0, 0, 0)", row
+        assert row["border"]["borderBottom"].startswith("1px solid"), row
+        assert row["style"]["border"].startswith("0px none"), row
         assert row["style"]["boxShadow"] == "none", row
+        event = row["elements"][".entry-event"]["box"]
+        assert event["w"] == event["h"] == (32 if width < 768 else 38), row
+        meta = row["elements"][".entry-meta"]["box"]
+        badge = row["elements"][".read-label"]["box"]
+        assert badge["w"] > 0 and badge["x"] + badge["w"] <= meta["x"] + meta["w"] + .1
         content = row["elements"][".entry-content"]["box"]
         title_box = row["elements"][".entry-title"]["box"]
         title_style = row["elements"][".entry-title"]["style"]
-        assert title_style["webkitLineClamp"] == "2", row
-        assert title_box["h"] <= float(title_style["lineHeight"].removesuffix("px")) * 2 + .1, row
-        assert title_box["x"] >= content["x"] and title_box["w"] <= content["w"] + .1, row
-        source = row["elements"][".entry-source"]["box"]
-        assert source["x"] >= row["box"]["x"], row
-        if width >= 768:
-            assert content["x"] > source["x"], row
-        else:
-            assert abs(content["x"] - source["x"]) < .1, row
+        assert 44 <= title_box["h"] <= float(title_style["lineHeight"].removesuffix("px")) * 2 + .1, row
+        assert title_box["x"] == content["x"] == meta["x"] and title_box["w"] == content["w"]
+        assert abs(title_box["x"] - (62 if width < 768 else 407)) <= 8, row
+        assert event["x"] + event["w"] < meta["x"] and meta["y"] + meta["h"] < title_box["y"]
+        assert abs(row["baseline"]["time"]["y"] - row["baseline"]["source"]["y"]) <= 1
         excerpt = row["elements"][".entry-excerpt"]
         if excerpt:
             assert excerpt["box"]["y"] >= title_box["y"] + title_box["h"] + 3.9, row
-            assert excerpt["style"]["webkitLineClamp"] == "1", row
+            assert excerpt["style"]["webkitLineClamp"] == ("2" if width < 768 else "1"), row
         assert row["elements"][".source-monogram img"]["style"]["objectFit"] == "cover", row
+    # Short one-line title and excerpt match the approved first notice.
+    short = measured[2]
+    assert short["elements"][".entry-excerpt"]
+    assert abs(short["box"]["h"] - (135.30 if width < 768 else 141.94)) <= 8, short
+    expect(rows.first.locator(".read-label")).to_have_text("未读")
     capture(page, output, label + "-list", detail=True)
     expect(page.locator("#list-keyboard-hint")).to_have_text("Enter 打开通知　J / K 切换通知")
     # Native button and complete accessible label keep wrapped titles operable.
@@ -157,6 +166,8 @@ def presentation(page, output, label, width):
     page.locator("#back-to-list").click()
     expect(page.locator("#reader-layer")).to_be_hidden()
     expect(page.locator(".entry.read")).to_have_count(1)
+    expect(page.locator(".entry.read .read-label")).to_be_hidden()
+    expect(page.locator(".entry.read .entry-read-mark svg")).to_be_visible()
     expect(page.locator(".entry.read .entry-title")).to_have_css("font-weight", "450")
     expect(page.locator("#unread-summary")).to_have_text("24 条通知 · 23 条未读")
     expect(page.locator('#view-rail [data-view="notification"] .count')).to_have_text("23")
