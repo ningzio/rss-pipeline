@@ -1896,8 +1896,6 @@ function showArticle(entry) {
   lockShell();
   syncReaderPresentation();
   const isSocial = entry.view === "social";
-  $("article-origin").hidden = isSocial;
-  $("article-origin").replaceChildren(sourceMonogram(sourceLabel(entry), entry.sourceImageURL), sourceLabel(entry));
   $("reader-context").textContent = (VIEWS.find(view => view.id === state.activeView)?.title || "文章") + " / " + (sourcesForView().find(source => source.id === state.activeSource)?.title || sourceLabel(entry));
   markRead(entry);
   const info = isSocial ? social.model(entry) : null;
@@ -1907,7 +1905,10 @@ function showArticle(entry) {
   $("article-title").classList.toggle("social-accessible-title", isSocial && !info.title);
   $("article-title").classList.toggle("community-reader-title", isSocial && Boolean(info.title));
   $("article-title").textContent = isSocial ? info.title || (info.author || "作者未提供") + "的帖子" : displayTitle(entry);
-  $("article-source").textContent = sourceLabel(entry);
+  const source = $("article-source");
+  source.textContent = sourceLabel(entry);
+  $("article-origin").replaceChildren(sourceMonogram(source.textContent, entry.sourceImageURL), source);
+  $("article-author").textContent = entry.author && entry.author !== source.textContent ? entry.author : "";
   $("article-date").textContent = !$("reader-layer").classList.contains("continuity-reader") ? exactTime(entry.published) : Number.isFinite(Date.parse(entry.published))
     ? new Date(entry.published).toLocaleString("zh-CN", { month:"numeric", day:"numeric", hour:"2-digit", minute:"2-digit" }) : "时间未知";
   $("article-date").title = exactTime(entry.published);
@@ -2123,7 +2124,6 @@ function unavailableEntry(malformed) {
     $("retry-entry").hidden = state.loading || !state.loaded;
     $("reading-meta").hidden = true;
     $("article-body-empty").hidden = true;
-    $("article-origin").hidden = true;
     $("article-content").replaceChildren();
     chrome.reset();
     $("article-title").focus({ preventScroll: true });
