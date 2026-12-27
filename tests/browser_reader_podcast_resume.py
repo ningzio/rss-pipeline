@@ -10,14 +10,16 @@ from browser_reader_audio import row, wait_media
 from browser_reader_today_filter import select_view
 from playwright.sync_api import expect, sync_playwright
 
+TITLE = "从奉贤到市区：城市是如何连接起来的"
 
-def long_episode(page, base, audio):
+
+def install_long_episode(page, base, audio):
     """Supply a seekable 42:18 file in place of the fixture's 20-second tone."""
     def catalog(route):
         response = route.fetch()
         data = response.json()
         for asset in data["assets"]:
-            if asset["title"] == "从奉贤到市区：城市是如何连接起来的":
+            if asset["title"] == TITLE:
                 asset.update(duration=2538, media_url=base + "/long.mp3")
         route.fulfill(response=response, json=data)
 
@@ -38,16 +40,18 @@ def check_layout(page, first, mobile):
     box = first.bounding_box()
     near(box["x"], 12 if mobile else 321)
     assert abs(box["width"] / (366 if mobile else 898) - 1) <= .02
-    # The staging title may take a second line, unlike the short approved title.
-    line = 21 if mobile else 22.5
-    extra = first.locator(".podcast-title").bounding_box()["height"] - line
-    assert min(abs(extra), abs(extra - line)) < 1
-    near(box["height"], (81 if mobile else 83) + extra)
-    near(first.locator(".podcast-info").bounding_box()["height"], line + 22.05 + extra)
+    near(box["height"], 81 if mobile else 83)
+    near(first.locator(".podcast-info").bounding_box()["height"], 43.05 if mobile else 44.55)
+    second = page.locator("#article-list > .podcast-entry").nth(1).bounding_box()
+    near(second["y"] - box["y"], 81 if mobile else 83)
     near(first.locator(".podcast-actions").bounding_box()["height"], 44)
     for selector in ("[data-audio-row-toggle]", "summary"):
         bounds = first.locator(selector).bounding_box()
         assert min(bounds["width"], bounds["height"]) >= 44
+        assert first.locator(selector).evaluate("""e => {
+            const r = e.getBoundingClientRect();
+            return e.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2));
+        }""")
     bar = page.locator("#audio-bar").bounding_box()
     near(bar["x"], 0 if mobile else 252)
     near(bar["y"], 696 if mobile else 812)
@@ -60,8 +64,7 @@ def check_resume(page, base, mobile):
     page.goto(base + "/reader")
     expect(page.locator("#refresh")).to_be_enabled()
     select_view(page, "podcast")
-    title = "从奉贤到市区：城市是如何连接起来的"
-    episode = row(page, title)
+    episode = row(page, TITLE)
     card = page.locator("#continue-listening")
     expect(episode).to_be_visible()
     expect(card).to_have_count(0)
@@ -78,11 +81,12 @@ def check_resume(page, base, mobile):
     expect(card.locator("progress")).to_have_js_property("value", 6)
 
     page.reload()
-    expect(card.locator("h2")).to_have_text(title)
+    expect(card.locator("h2")).to_have_text(TITLE)
     expect(card.locator("progress")).to_have_js_property("value", 6)
     assert not page.locator("audio").get_attribute("src")
     first = page.locator("#article-list > .continue-listening + .podcast-entry")
     expect(first).to_be_visible()
+    page.evaluate("document.fonts.ready")
     check_layout(page, first, mobile)
     y = first.bounding_box()["y"]
     card_y = card.bounding_box()["y"]
@@ -104,12 +108,12 @@ def check_resume(page, base, mobile):
     expect(resume).to_have_accessible_name("继续收听")
 
     # Keep the short seek/reload case above, then restore the approved saved position.
-    page.evaluate("""() => {
-        const key = 'rss-reader:audio:v1:guest:progress';
-        const saved = JSON.parse(localStorage.getItem(key));
-        saved[document.querySelector('#continue-listening').dataset.resumeId].position = 964;
-        localStorage.setItem(key, JSON.stringify(saved));
-    }""")
+    page.add_init_script("""
+        const key = 'rss-reader:audio:v1:guest:';
+        const saved = JSON.parse(localStorage.getItem(key + 'progress'));
+        saved[JSON.parse(localStorage.getItem(key + 'current'))].position = 964;
+        localStorage.setItem(key + 'progress', JSON.stringify(saved));
+    """)
     page.reload()
     expect(card.locator("progress")).to_have_js_property("value", 964)
     expect(card.locator("progress")).to_have_js_property("max", 2538)
@@ -147,10 +151,10 @@ def check_resume(page, base, mobile):
     expect(card).to_have_count(0)
     options.get_by_role("button", name="全部音频", exact=True).click()
     page.keyboard.press("Escape")
-    expect(card.locator("h2")).to_have_text(title)
+    expect(card.locator("h2")).to_have_text(TITLE)
     page.locator("#audio-bar [data-audio-dismiss]").click()
     expect(page.locator("#audio-bar")).to_be_hidden()
-    expect(card.locator("h2")).to_have_text(title)
+    expect(card.locator("h2")).to_have_text(TITLE)
     episode.locator("summary").click()
     episode.get_by_role("button", name="标为已听完", exact=True).click()
     expect(card).to_have_count(0)
@@ -179,7 +183,7 @@ def main():
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
-                long_episode(page, base, audio)
+                install_long_episode(page, base, audio)
                 check_resume(page, base, width == 390)
                 assert not errors, errors
                 print(width, height, theme, "passed")
