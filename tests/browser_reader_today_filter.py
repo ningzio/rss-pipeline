@@ -195,6 +195,34 @@ def assert_today_position(box, width, view):
     return expected
 
 
+def assert_desktop_list_geometry(cards, toolbar, view):
+    # Approved T-704 frame at 1440x900. Measure the rendered cards rather
+    # than the outer list box, whose padding can hide a narrow column.
+    expected_x, expected_span = {
+        "article": (321, 1050),
+        "social": (320, 820),
+        "picture": (320, 1052),
+        "video": (320, 1052),
+        "podcast": (321, 898),
+        "notification": (321, 1050),
+    }[view]
+    boxes = cards.evaluate_all("""cards => cards.map(card => {
+      const {x, y, right} = card.getBoundingClientRect();
+      return {x, y, right};
+    })""")
+    first = boxes[0]
+    span = max(box["right"] for box in boxes) - min(box["x"] for box in boxes)
+    assert abs(first["x"] - expected_x) <= 8, (view, first, expected_x)
+    assert abs(span - expected_span) <= expected_span * .02, (view, span, expected_span)
+    # The approved podcast state includes listening history. The seeded
+    # feed does not, so its episode row has a different vertical anchor.
+    if view != "podcast":
+        expected_y = 248.53 if view in ("article", "notification") else 247.53
+        assert abs(first["y"] - expected_y) <= 8, (view, first, expected_y)
+    assert first["y"] >= toolbar, (view, first, toolbar)
+    return {"first": first, "span": span}
+
+
 def capture_view_layout(page, output, width, theme):
     results = {}
     for view in VIEWS:
@@ -278,6 +306,9 @@ def capture_view_layout(page, output, width, theme):
             assert 52 <= rect["y"] and rect["y"] + rect["height"] <= 100, geometry
         else:
             assert abs(geometry["toolbarBottom"] - 229.53125) <= 1, geometry
+            geometry["desktopColumn"] = assert_desktop_list_geometry(
+                cards, geometry["toolbarBottom"], view,
+            )
         results[view] = geometry
         page.mouse.move(0, 0)
         page.screenshot(path=str(output / f"{view}-{width}-{theme}-layout.jpg"),
