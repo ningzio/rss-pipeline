@@ -1598,7 +1598,11 @@ function updateEntryState(button, entry) {
   const label = button.querySelector(".read-label");
   if (label) {
     label.replaceChildren();
-    if (read && entry.view !== "picture" && document.body.classList.contains("continuity")) { const check = document.createElement("span"); check.innerHTML = icon('<path d="m4 10 4 4 8-8"/>'); label.append(check.firstElementChild); }
+    const mark = button.querySelector(".entry-read-mark");
+    mark?.replaceChildren();
+    if (read && entry.view !== "picture" && document.body.classList.contains("continuity")) {
+      (mark || label).innerHTML = icon('<path d="m4 10 4 4 8-8"/>');
+    }
     label.append(read ? "已读" : document.body.classList.contains("continuity") ? "未读" : "");
   }
   if (state.activeArticle?.key === entry.key) button.setAttribute("aria-current", "true");
@@ -1648,16 +1652,23 @@ function renderEntry(entry) {
   meta.className = "entry-meta";
   const source = document.createElement("span");
   source.className = "entry-source";
-  const dot = document.createElement("span");
-  dot.className = "dot";
-  dot.setAttribute("aria-hidden", "true");
+  const notification = entry.view === "notification";
+  if (notification) {
+    // RSS supplies no event subtype. The bell denotes the view only.
+    const event = document.createElement("span");
+    event.className = "entry-event";
+    event.setAttribute("aria-hidden", "true");
+    event.innerHTML = VIEWS.find(view => view.id === entry.view).icon;
+    button.append(event);
+  }
   const sourceName = document.createElement("span");
   sourceName.className = "entry-source-label";
   sourceName.textContent = sourceLabel(entry);
   sourceName.title = sourceName.textContent;
-  source.append(dot, ...(["article", "notification"].includes(entry.view) ? [sourceMonogram(sourceLabel(entry), entry.sourceImageURL)] : []), sourceName);
-  const right = document.createElement("span");
-  right.className = "entry-end";
+  if (!notification || entry.sourceImageURL) {
+    source.append(sourceMonogram(sourceName.textContent, entry.sourceImageURL));
+  }
+  source.append(sourceName);
   const time = document.createElement("time");
   time.className = "entry-time";
   time.dateTime = Number.isFinite(Date.parse(entry.published)) ? new Date(entry.published).toISOString() : "";
@@ -1665,43 +1676,43 @@ function renderEntry(entry) {
   time.title = exactTime(entry.published);
   const read = document.createElement("span");
   read.className = "read-label";
-  right.append(time, read);
-  meta.append(source, right);
+  meta.append(source, time, read);
   const title = document.createElement("span");
   title.className = "entry-title";
-  title.textContent = displayTitle(entry);
-  button.append(meta, title);
+  const text = document.createElement("span");
+  text.textContent = displayTitle(entry);
+  title.append(text);
+  const content = document.createElement("span");
+  content.className = "entry-content";
+  content.append(meta, title);
   if (entry.excerpt) {
     const summary = document.createElement("span");
     summary.className = "entry-excerpt";
     summary.textContent = entry.excerpt;
-    button.append(summary);
+    content.append(summary);
   }
-  if (!["article", "notification"].includes(entry.view) && entry.thumbnail) {
-    button.classList.add("has-thumbnail");
+  button.append(content);
+  if (entry.view === "article" && entry.thumbnail) {
     const image = document.createElement("img");
     image.className = "entry-thumbnail";
-    image.src = entry.thumbnail;
     image.alt = "";
     image.loading = "lazy";
     image.decoding = "async";
-    image.addEventListener("error", () => { image.remove(); button.classList.remove("has-thumbnail"); }, { once: true });
+    image.addEventListener("error", () => image.remove(), { once: true });
+    image.src = entry.thumbnail;
     button.append(image);
   }
+  const mark = document.createElement("span");
+  mark.className = "entry-read-mark";
+  mark.setAttribute("aria-hidden", "true");
+  button.append(mark);
   updateEntryState(button, entry);
-  if (["article", "notification"].includes(entry.view)) {
-    const content = document.createElement("span"); content.className = "entry-content";
-    content.append(title);
-    const excerpt = button.querySelector(".entry-excerpt"); if (excerpt) content.append(excerpt);
-    button.append(content);
-    const wrapper = document.createElement("div");
-    wrapper.className = entry.view === "article" ? "entry-with-audio" : "continuity-entry-row";
-    wrapper.dataset.entry = entry.key;
-    wrapper.tabIndex = -1;
-    wrapper.append(button);
-    return wrapper;
-  }
-  return button;
+  const wrapper = document.createElement("div");
+  wrapper.className = notification ? "continuity-entry-row" : "entry-with-audio";
+  wrapper.dataset.entry = entry.key;
+  wrapper.tabIndex = -1;
+  wrapper.append(button);
+  return wrapper;
 }
 
 let shareToastTimer;
