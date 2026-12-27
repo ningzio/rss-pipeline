@@ -315,6 +315,7 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
     background:var(--page);
   }
   .continuity-reader .reader-tool { flex-shrink:1; }
+  .continuity-reader .reader-tool .tooltip { top:calc(100% + 8px); right:0; transform:none; }
   .continuity-reader :is(#share-article, #original-link) { width:60px; }
   .continuity-reader #reader-ai { width:75px; }
   .continuity-reader .share-toast { bottom:calc(16px + var(--safe-bottom)); right:80px; max-width:calc(100% - 96px); }

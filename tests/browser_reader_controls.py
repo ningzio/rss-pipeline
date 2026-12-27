@@ -134,6 +134,17 @@ def check_reading_focus(page, output):
             parseFloat(s.outlineWidth) >= 2 && s.outlineColor !== s.backgroundColor &&
             s.outlineColor !== 'rgba(0, 0, 0, 0)';
         }"""), selector
+        # A pointer-transparent tooltip can still obscure a neighboring control.
+        tip = button.get_by_role("tooltip")
+        expect(tip).to_be_visible()
+        assert tip.evaluate("""tip => {
+          const t = tip.getBoundingClientRect();
+          return t.left >= 0 && t.right <= innerWidth && t.top >= 0 && t.bottom <= innerHeight &&
+            [...document.querySelectorAll('.reader-tool:not([hidden])')].every(node => {
+              const r = node.getBoundingClientRect();
+              return t.right <= r.left || t.left >= r.right || t.bottom <= r.top || t.top >= r.bottom;
+            });
+        }"""), selector
         if selector == "#reader-ai":
             page.screenshot(path=output)
 
