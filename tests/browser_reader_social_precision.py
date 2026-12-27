@@ -10,7 +10,6 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from browser_reader_social import feed_xml, install_routes, item, row
-from browser_reader_today_filter import select_view
 from playwright.sync_api import expect, sync_playwright
 from reader_views_fixture import fixture_guid
 
@@ -25,6 +24,18 @@ def counts(context, entries, feed="x-subscriptions"):
         for entry in entries]}
     context.route("**/reader/api/view-counts", lambda route: route.fulfill(
         json={"subject": None, "views": views}))
+
+
+def open_social(page, base, count):
+    page.goto(base + "/reader")
+    # Fresh profiles pin Social. Wait for navigation to render before clicking it.
+    nav = "#view-bottom" if page.viewport_size["width"] < 768 else "#view-rail"
+    page.locator(nav + ' [data-view="social"]').click()
+    expect(page.locator("#timeline-title")).to_have_text("社媒")
+    expect(page.locator(".social-entry")).to_have_count(count)
+    # A later source may replace the timeline after the first feed arrives.
+    expect(page.locator("#refresh")).to_be_enabled()
+    page.evaluate("document.fonts.ready")
 
 
 def card_layout(browser, base, output, width, height, theme):
@@ -47,12 +58,7 @@ def card_layout(browser, base, output, width, height, theme):
     page = context.new_page()
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.goto(base + "/reader")
-    expect(page.locator("#refresh")).to_be_enabled()
-    select_view(page, "social")
-    expect(page.locator(".social-entry")).to_have_count(2)
-    expect(page.locator("#refresh")).to_be_enabled()
-    page.evaluate("document.fonts.ready")
+    open_social(page, base, 2)
     card = row(page, "photo", "community")
     card.locator(".social-media img").evaluate("img => img.decode()")
     mobile = width < 768
@@ -68,7 +74,9 @@ def card_layout(browser, base, output, width, height, theme):
                                ("quote", "media", 16), ("media", "post-footer", 15)):
         assert abs(boxes[after]["y"] - boxes[before]["y"] - boxes[before]["height"] - gap) < .02, boxes
     assert abs(card.bounding_box()["height"] - (520.92 if mobile else 550.16)) <= 8, boxes
-    expect(row(page, "no-link", "community").locator(".social-post-link")).to_have_count(0)
+    unlinked = row(page, "no-link", "community")
+    expect(unlinked.locator(".social-post-link")).to_have_count(0)
+    expect(unlinked.locator(".social-post-footer")).to_be_hidden()
     page.screenshot(path=output / f"{width}-{theme}-card.png")
     assert not errors, errors
     context.unroute_all(behavior="wait")
@@ -101,11 +109,7 @@ def line_budget(browser, base, output, width, height, theme):
     page = context.new_page()
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.goto(base + "/reader")
-    expect(page.locator("#refresh")).to_be_enabled()
-    select_view(page, "social")
-    expect(page.locator(".social-entry")).to_have_count(2)
-    expect(page.locator("#refresh")).to_be_enabled()
+    open_social(page, base, 2)
     label = f"{width}-{theme}"
     measured = {}
     for identity, total in (("six-lines", 6), ("seven-lines", 7)):
@@ -193,11 +197,7 @@ def media_stability(browser, base, output, width, height, theme):
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("response", lambda response: http.append(response.status)
                 if response.status >= 400 else None)
-        page.goto(base + "/reader")
-        expect(page.locator("#refresh")).to_be_enabled()
-        select_view(page, "social")
-        expect(page.locator(".social-entry")).to_have_count(2)
-        expect(page.locator("#refresh")).to_be_enabled()
+        open_social(page, base, 2)
         entry = row(page, "media")
         button = entry.locator(".social-image")
         expect(button).to_be_visible()
@@ -306,14 +306,7 @@ def quote_layout(browser, base, output, width, height, theme):
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("console", lambda message: console.append(message.text) if message.type == "error" else None)
     page.on("response", lambda response: http.append(response.status) if response.status >= 400 else None)
-    page.goto(base + "/reader")
-    expect(page.locator("#refresh")).to_be_enabled()
-    select_view(page, "social")
-    expect(page.locator(".social-entry")).to_have_count(len(data))
-    # Other source workers can still replace the timeline after the first
-    # social feed arrives. Measure only after the whole refresh has finished.
-    expect(page.locator("#refresh")).to_be_enabled()
-    page.evaluate("document.fonts.ready")
+    open_social(page, base, len(data))
     measured = {}
     for kind in ("video", "image"):
         entry = row(page, "quote-" + kind)
