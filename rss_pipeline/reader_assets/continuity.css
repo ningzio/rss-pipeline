@@ -201,7 +201,8 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 .continuity-reader .prose th, .continuity-reader .prose td { padding:14px 16px; }
 .continuity-reader .prose .content-label { font:600 14px/1.5 var(--ui); color:var(--accent); }
 .continuity-reader .reader-tools { position:absolute; right:32px; bottom:32px; z-index:20; display:flex; flex-direction:column; gap:8px; padding:0; border:0; background:none; }
-.continuity-reader .reader-tool { display:grid; place-items:center; width:48px; min-height:48px; height:48px; border:1px solid var(--line); border-radius:6px; background:var(--surface); color:var(--muted); }
+.continuity-reader .reader-tool { display:grid; place-items:center; width:48px; min-width:48px; min-height:48px; height:48px; border:1px solid var(--line); border-radius:6px; background:var(--surface); color:var(--muted); }
+.continuity-reader .reader-tool:focus-visible { outline:2px solid var(--ring); outline-offset:-3px; }
 /* Reserve the top button's slot so availability never shifts the chrome. */
 .continuity-reader #back-to-top[hidden] { display:grid!important; visibility:hidden; }
 /* Prose links remain reachable through the reserved slot and gaps between tools. */
@@ -210,7 +211,7 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 .continuity-reader.loading .reader-tools { display:none; }
 .continuity-reader .reader-bar, .continuity-reader .reader-tools { will-change:transform,opacity; transition:none!important; }
 .continuity-reader .share-toast { bottom:32px; right:96px; border-radius:6px; background:var(--paper); font-size:13px; }
-.continuity-reader .reader-tool .tooltip { right:60px; left:auto; bottom:auto; font:13px/1.5 var(--ui); padding:6px 10px; background:var(--ink); color:var(--page); border-radius:4px; }
+.continuity-reader .reader-tool .tooltip { right:calc(100% + 12px); left:auto; bottom:auto; font:13px/1.5 var(--ui); padding:6px 10px; background:var(--ink); color:var(--page); border-radius:4px; }
 
 .has-audio-player .continuity-reader .reader-scroller { padding:var(--chrome-height) 0 0; }
 .has-audio-player .continuity-reader .reader-article { padding-bottom:240px; }
@@ -221,6 +222,12 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
   .continuity :is(.entry-with-audio,.continuity-entry-row) .entry:hover, .continuity .entry-filters button:hover { background:var(--surface); }
   .continuity .rail-link.active:hover { background:var(--selected); }
   .continuity-reader .reader-tool:hover { background:var(--selected); color:var(--ink); }
+}
+/* Widen the rail only where the full heading leaves room beside it. */
+@media(min-width:1440px) {
+  body:not(.reader-ai-panel-open) .continuity-reader .reader-tools { align-items:flex-end; }
+  body:not(.reader-ai-panel-open) .continuity-reader :is(#share-article, #original-link) { width:81px; }
+  body:not(.reader-ai-panel-open) .continuity-reader #reader-ai { width:98px; }
 }
 @media(min-width:1101px) {
   /* The desktop reading column starts 40px right of its centered position. */
@@ -302,10 +309,15 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
   .continuity-reader .prose blockquote { font-size:17px; padding:16px 20px; }
   .continuity-reader .reader-tools {
     position:static; grid-area:1 / 2; flex-direction:row; align-items:center;
-    gap:4px; padding:var(--safe-top) 12px 0 0; border-bottom:1px solid var(--line);
+    /* Leave room for return and pin even with the back-to-top slot reserved. */
+    max-width:calc(100vw - 108px);
+    gap:2px; padding:var(--safe-top) 6px 0 0; border-bottom:1px solid var(--line);
     background:var(--page);
   }
-  .continuity-reader .reader-tool { width:44px; height:44px; min-height:44px; }
+  .continuity-reader .reader-tool { flex-shrink:1; }
+  .continuity-reader .reader-tool .tooltip { top:calc(100% + 8px); right:0; transform:none; }
+  .continuity-reader :is(#share-article, #original-link) { width:60px; }
+  .continuity-reader #reader-ai { width:75px; }
   .continuity-reader .share-toast { bottom:calc(16px + var(--safe-bottom)); right:80px; max-width:calc(100% - 96px); }
   .has-audio-player .continuity-reader .reader-article { padding-bottom:240px; }
 }
