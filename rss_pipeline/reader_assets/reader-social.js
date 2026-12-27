@@ -244,8 +244,6 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
     if (Number.isSafeInteger(width) && width > 0 && width <= 2147483647
       && Number.isSafeInteger(height) && height > 0 && height <= 2147483647) {
       button.classList.add("known-size");
-      button.style.setProperty("--social-image-width", width + "px");
-      button.style.setProperty("--social-image-ratio", width / height);
     }
     button.setAttribute("aria-haspopup", "dialog");
     button.setAttribute("aria-label", (image.alt || "帖子图片，第 " + (image.index + 1) + " 张") + "，查看大图，共 " + count + " 张");
@@ -290,7 +288,6 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
     row.tabIndex = 0;
     const content = element("div", "social-post-content");
     if (info.title) content.append(element("h2", "social-title", info.title));
-    const more = moreButton("social-more", "阅读全文");
     let quoteIndex = 0;
     for (const segment of info.segments) {
       if (segment.type === "text") {
@@ -353,7 +350,17 @@ export function createSocialRenderer({ safeFragment, displayTitle, relativeTime,
       }
     }
     if (!info.segments.length) content.append(element("div", "social-body-empty", "这条帖子没有正文，可以前往原文继续阅读。"));
-    content.append(more);
+    const footer = element("footer", "social-post-footer");
+    if (entry.link) {
+      const original = element("a", "social-post-link", "查看原帖");
+      original.href = entry.link;
+      original.target = "_blank";
+      original.rel = "noopener noreferrer";
+      original.append(smallIcon("M11 3h6v6m0-6-9 9M8 4H3v13h13v-5"));
+      footer.append(original);
+    }
+    footer.append(moreButton("social-more", "阅读全文"));
+    content.append(footer);
     row.append(byline(entry), content);
     return row;
   }

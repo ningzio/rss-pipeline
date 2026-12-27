@@ -10,21 +10,78 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from browser_reader_social import feed_xml, install_routes, item, row
-from browser_reader_social_review import choose
 from playwright.sync_api import expect, sync_playwright
 from reader_views_fixture import fixture_guid
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def counts(context, entries):
+def counts(context, entries, feed="x-subscriptions"):
     views = {view: {"total": 0, "unread": 0, "entries": []}
              for view in ("article", "social", "picture", "video", "notification", "podcast")}
     views["social"] = {"total": len(entries), "unread": len(entries), "entries": [
-        {"feed_id": "x-subscriptions", "guid": fixture_guid(entry["id"]), "read": False}
+        {"feed_id": feed, "guid": fixture_guid(entry["id"]), "read": False}
         for entry in entries]}
     context.route("**/reader/api/view-counts", lambda route: route.fulfill(
         json={"subject": None, "views": views}))
+
+
+def open_social(page, base, count):
+    page.goto(base + "/reader")
+    # Fresh profiles pin Social. Wait for navigation to render before clicking it.
+    nav = "#view-bottom" if page.viewport_size["width"] < 768 else "#view-rail"
+    page.locator(nav + ' [data-view="social"]').click()
+    expect(page.locator("#timeline-title")).to_have_text("社媒")
+    expect(page.locator(".social-entry")).to_have_count(count)
+    # A later source may replace the timeline after the first feed arrives.
+    expect(page.locator("#refresh")).to_be_enabled()
+    page.evaluate("document.fonts.ready")
+
+
+def card_layout(browser, base, output, width, height, theme):
+    context = browser.new_context(
+        viewport={"width": width, "height": height}, color_scheme=theme,
+        has_touch=width < 768, service_workers="block")
+    install_routes(context, base)
+    body = ('<p>清早的山间还笼罩着薄雾，太阳升起时，远处的雪峰和树影都渐渐清晰了。</p>'
+            '<div class="rsshub-quote"><p class="rsshub-quote-author">同行者</p>'
+            '<p>在这里停一停，听一会儿林间的鸟鸣。</p></div>'
+            f'<img src="{base}/fixtures/mountain.jpg" width="1050" height="700" alt="山谷">')
+    entries = [item("photo", "清晨从山谷出发，沿着林间小路向前走。", body,
+                    author="旅人", link="https://example.org/photo"),
+               item("no-link", "下一段路", "<p>午后穿过一片松林。</p>")]
+    entries[1]["link"] = ""
+    counts(context, entries, "community")
+    for name, values in (("community", entries), ("x-subscriptions", [])):
+        context.route(f"**/feeds/{name}.xml", lambda route, _request,
+                      xml=feed_xml(values): route.fulfill(content_type="application/rss+xml", body=xml))
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    open_social(page, base, 2)
+    card = row(page, "photo", "community")
+    card.locator(".social-media img").evaluate("img => img.decode()")
+    mobile = width < 768
+    for selector in (".social-title", ".social-body"):
+        expect(card.locator(selector)).to_have_css("font-size", "15px" if mobile else "16px")
+        expect(card.locator(selector)).to_have_css("font-weight", "400")
+    boxes = {name: card.locator(".social-" + name).bounding_box()
+             for name in ("title", "body", "quote", "media", "post-footer")}
+    assert all(box["width"] == (330 if mobile else 774) for box in boxes.values()), boxes
+    assert abs(boxes["title"]["height"] - (27 if mobile else 29.6)) < .02, boxes
+    assert boxes["post-footer"]["height"] == 44, boxes
+    for before, after, gap in (("title", "body", 9), ("body", "quote", 12),
+                               ("quote", "media", 16), ("media", "post-footer", 15)):
+        assert abs(boxes[after]["y"] - boxes[before]["y"] - boxes[before]["height"] - gap) < .02, boxes
+    assert abs(card.bounding_box()["height"] - (520.92 if mobile else 550.16)) <= 8, boxes
+    unlinked = row(page, "no-link", "community")
+    expect(unlinked.locator(".social-post-link")).to_have_count(0)
+    expect(unlinked.locator(".social-post-footer")).to_be_hidden()
+    page.screenshot(path=output / f"{width}-{theme}-card.png")
+    assert not errors, errors
+    context.unroute_all(behavior="wait")
+    context.close()
+    return boxes
 
 
 def line_budget(browser, base, output, width, height, theme):
@@ -52,11 +109,7 @@ def line_budget(browser, base, output, width, height, theme):
     page = context.new_page()
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.goto(base + "/reader")
-    expect(page.locator("#refresh")).to_be_enabled()
-    choose(page)
-    expect(page.locator(".social-entry")).to_have_count(2)
-    expect(page.locator("#refresh")).to_be_enabled()
+    open_social(page, base, 2)
     label = f"{width}-{theme}"
     measured = {}
     for identity, total in (("six-lines", 6), ("seven-lines", 7)):
@@ -78,6 +131,17 @@ def line_budget(browser, base, output, width, height, theme):
         entry.screenshot(path=str(output / f"{label}-{identity}.png"), scale="css")
         entry.locator(".social-post-content").screenshot(
             path=str(output / f"{label}-{identity}-2x.png"), scale="device")
+    footer = row(page, "seven-lines").locator(".social-post-footer")
+    original = footer.get_by_role("link", name="查看原帖")
+    expect(original).to_have_attribute("rel", "noopener noreferrer")
+    context.route("https://x.com/fixture/status/*", lambda route: route.fulfill(
+        content_type="text/html", body="<title>Fixture original</title>"))
+    with page.expect_popup() as popup:
+        original.tap() if width < 768 else original.click()
+    popup.value.wait_for_load_state()
+    assert popup.value.url == "https://x.com/fixture/status/seven-lines"
+    popup.value.close()
+    expect(page.locator("#reader-layer")).to_be_hidden()
     # Re-clamp the same nodes after crossing the responsive line-height boundary.
     page.set_viewport_size({"width": 390 if width >= 768 else 1440, "height": height})
     for identity in ("six-lines", "seven-lines"):
@@ -92,6 +156,7 @@ def line_budget(browser, base, output, width, height, theme):
     expect(page.locator("#article-content")).to_contain_text("Line 7")
     page.keyboard.press("Escape")
     assert not errors, errors
+    context.unroute_all(behavior="wait")
     context.close()
     return {"geometry": measured, "resize_reclamp": True, "full_post": True,
             "pageerrors": errors}
@@ -132,11 +197,7 @@ def media_stability(browser, base, output, width, height, theme):
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("response", lambda response: http.append(response.status)
                 if response.status >= 400 else None)
-        page.goto(base + "/reader")
-        expect(page.locator("#refresh")).to_be_enabled()
-        choose(page)
-        expect(page.locator(".social-entry")).to_have_count(2)
-        expect(page.locator("#refresh")).to_be_enabled()
+        open_social(page, base, 2)
         entry = row(page, "media")
         button = entry.locator(".social-image")
         expect(button).to_be_visible()
@@ -161,12 +222,18 @@ def media_stability(browser, base, output, width, height, theme):
         if capture:
             page.screenshot(path=str(output / (stem + "-loading.png")), scale="css")
         natural_width, natural_height = natural
-        for route in held:
+        # The lightbox may request the original again after preview decoding.
+        image_data = (f'<svg xmlns="http://www.w3.org/2000/svg" '
+                      f'width="{natural_width}" height="{natural_height}">'
+                      '<rect width="100%" height="100%" fill="#38556b"/></svg>')
+
+        def release(route):
             route.fulfill(status=404 if fail else 200, content_type="image/svg+xml",
-                          body="synthetic missing image" if fail else
-                               f'<svg xmlns="http://www.w3.org/2000/svg" '
-                               f'width="{natural_width}" height="{natural_height}">'
-                               '<rect width="100%" height="100%" fill="#38556b"/></svg>')
+                          body="synthetic missing image" if fail else image_data)
+
+        context.route("**/fixtures/held.svg", release)
+        for route in held:
+            release(route)
         if fail:
             expect(entry.locator(".social-image-error")).to_be_visible()
             assert http == [404], http
@@ -174,25 +241,33 @@ def media_stability(browser, base, output, width, height, theme):
             entry.locator(".social-image img").evaluate("e=>e.decode()")
         after = geometry()
         assert before == after, {"before": before, "after": after}
-        if not known:
-            # The canvas uses 3:2 within the existing desktop/mobile height cap.
-            expected_width = 540 if width >= 768 else 284
-            box = button.bounding_box()
-            assert abs(box["width"] - expected_width) < 0.02, box
-            assert abs(box["height"] - expected_width * 2 / 3) < 0.02, box
+        # The preview occupies the same space before and after decoding.
+        # Missing or invalid dimensions retain the uncropped 3:2 fallback.
+        box = button.bounding_box()
+        if known:
+            expected_width, expected_height = (774, 208) if width >= 768 else (330, 178)
+        else:
+            expected_width = 540 if width >= 768 else 330
+            expected_height = expected_width * 2 / 3
+        assert abs(box["width"] - expected_width) < 0.02, box
+        assert abs(box["height"] - expected_height) < 0.02, box
         fit = button.locator("img").evaluate("e=>getComputedStyle(e).objectFit")
-        assert fit == "scale-down", fit
+        assert fit == ("cover" if known else "scale-down"), fit
         if capture:
             page.screenshot(path=str(output / (stem + "-settled.png")), scale="css")
             button.screenshot(path=str(output / (stem + "-2x.png")), scale="device")
         if label == "landscape":
             button.click()
             expect(page.locator("#image-lightbox")).to_be_visible()
+            assert page.locator("#image-lightbox img").first.evaluate(
+                "async img => { await img.decode(); return [img.naturalWidth, img.naturalHeight] }"
+            ) == list(natural)
             page.keyboard.press("Escape")
             expect(button).to_be_focused()
         assert not errors, errors
         results[label] = {"before": before, "after": after, "known": known,
                           "pageerrors": errors, "http": http}
+        context.unroute_all(behavior="wait")
         context.close()
     return results
 
@@ -231,14 +306,7 @@ def quote_layout(browser, base, output, width, height, theme):
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("console", lambda message: console.append(message.text) if message.type == "error" else None)
     page.on("response", lambda response: http.append(response.status) if response.status >= 400 else None)
-    page.goto(base + "/reader")
-    expect(page.locator("#refresh")).to_be_enabled()
-    choose(page)
-    expect(page.locator(".social-entry")).to_have_count(len(data))
-    # Other source workers can still replace the timeline after the first
-    # social feed arrives. Measure only after the whole refresh has finished.
-    expect(page.locator("#refresh")).to_be_enabled()
-    page.evaluate("document.fonts.ready")
+    open_social(page, base, len(data))
     measured = {}
     for kind in ("video", "image"):
         entry = row(page, "quote-" + kind)
@@ -260,7 +328,7 @@ def quote_layout(browser, base, output, width, height, theme):
             assert 44 <= image["rect"]["height"] <= 180, parts
             assert image["fit"] == "scale-down", parts
             if width == 390:
-                assert copy["rect"]["width"] == 258, parts
+                assert copy["rect"]["width"] == 304, parts
         else:
             assert abs(copy["rect"]["width"] - (layout["rect"]["width"] - 102)) < 0.02, parts
             assert media["rect"]["top"] == copy["rect"]["top"], parts
@@ -311,6 +379,7 @@ def quote_layout(browser, base, output, width, height, theme):
         expect(page.locator("#reader-layer")).to_be_hidden()
     assert not errors and not console and not http, (errors, console, http)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    context.unroute_all(behavior="wait")
     context.close()
     return {"geometry": measured, "cover_radii": cover_radii,
             "expand": True, "original_popups": True,
@@ -330,9 +399,11 @@ def main():
     with sync_playwright() as driver:
         browser = driver.chromium.launch()
         results["chromium"] = browser.version
-        for width, height in ((1440, 1000), (390, 844)):
+        for width, height in ((1440, 900), (390, 844)):
             for theme in ("light", "dark"):
                 results[f"{width}-{theme}"] = line_budget(
+                    browser, args.base_url, output, width, height, theme)
+                results[f"{width}-{theme}"]["card"] = card_layout(
                     browser, args.base_url, output, width, height, theme)
                 results[f"{width}-{theme}"]["media_stability"] = media_stability(
                     browser, args.base_url, output, width, height, theme)
