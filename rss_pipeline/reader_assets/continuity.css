@@ -1437,10 +1437,18 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
   .continuity .video-list,
   .continuity[data-view="notification"] #article-list.notification-list,
   .continuity[data-view="podcast"] #article-list.podcast-list { width:100%; padding:0 16px calc(90px + var(--safe-bottom)); }
-  .continuity .article-list > .entry-with-audio,
-  .continuity .article-list > .continuity-entry-row { border-radius:0; }
   .continuity .article-list > :first-child { border-radius:14px 14px 0 0; }
   .continuity .article-list > :last-child { border-radius:0 0 14px 14px; }
+  .continuity[data-view="social"] #article-list.social-list,
+  .continuity[data-view="podcast"] #article-list.podcast-list { padding-inline:12px; }
+  .continuity[data-view="article"] #article-list,
+  .continuity[data-view="notification"] #article-list.notification-list { padding-inline:0; }
+  /* Full-width rows keep their horizontal separators without inset card edges. */
+  .continuity .article-list > :is(.entry-with-audio,.continuity-entry-row),
+  .continuity .article-list > :is(.entry-with-audio,.continuity-entry-row) .entry {
+    border-inline:0;
+    border-radius:0;
+  }
   .continuity .picture-list { display:grid; grid-template-columns:1fr; gap:16px; }
   .continuity .video-list { display:grid; grid-template-columns:1fr; gap:16px; }
   .continuity .notification-list { display:grid; gap:10px; }
