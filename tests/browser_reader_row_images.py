@@ -145,9 +145,7 @@ def verify(values, width, view):
     for value in values:
         assert value["row"]["left"] >= 0 and value["row"]["right"] <= width + .1, value
         if view in {"article", "notification", "social"}:
-            size = {"article": 18 if width < 768 else 20,
-                    "notification": 18 if width < 768 else 20,
-                    "social": 24 if width < 768 else 32}[view]
+            size = 32 if view == "social" else (18 if width < 768 else 20)
             if view == "notification" and value["case"] in {"no-image", "body-only"}:
                 assert value["mark"] is None, value
             else:
@@ -182,14 +180,16 @@ def verify(values, width, view):
                 assert (thumb["width"], thumb["height"]) == (
                     (68, 68) if width < 768 else (106, 80)), value
                 assert thumb["left"] > title["right"], value
+                assert any(image["box"] == thumb and image["fit"] == "cover"
+                           for image in value["images"]), value
             heights.setdefault(title["width"], []).append(value["entry"]["height"])
         for group in heights.values():
             assert max(group) - min(group) < .1, (width, view, group)
         if width in {390, 1440}:
             first = values[0]
             assert abs(first["entry"]["width"] / (390 if width == 390 else 1050) - 1) <= .02
-            expected_x = {"article": (18, 344), "notification": (62, 407)}
-            assert abs(first["title"]["x"] - expected_x[view][width == 1440]) <= 8
+            article_x, notice_x = (18, 62) if width == 390 else (344, 407)
+            assert abs(first["title"]["x"] - (article_x if view == "article" else notice_x)) <= 8
             if view == "article":
                 assert abs(first["title"]["y"] - (198.34 if width == 390 else 297.03)) <= 8
 

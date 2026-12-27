@@ -91,7 +91,7 @@ def geometry(page):
          'border','borderBottom','borderRadius','boxShadow','alignItems','overflow','textOverflow',
          'whiteSpace','webkitLineClamp','objectFit'].map(k=>[k,s[k]]))};
       const selectors=['.entry-source','.source-monogram','.source-monogram img',
-        '.entry-source-label','.entry-content','.entry-title','.entry-excerpt','.entry-end',
+        '.entry-source-label','.entry-content','.entry-title','.entry-excerpt','.entry-title > span',
         '.entry-time','.read-label','.entry-meta','.entry-event','.entry-read-mark'];
       const range=e=>{const r=new Range();r.selectNodeContents(e);return box(r)};
       return {key:row.dataset.entry,box:box(row),style:style(row),
@@ -137,6 +137,7 @@ def presentation(page, output, label, width):
         content = row["elements"][".entry-content"]["box"]
         title_box = row["elements"][".entry-title"]["box"]
         title_style = row["elements"][".entry-title"]["style"]
+        assert row["elements"][".entry-title > span"]["style"]["webkitLineClamp"] == "2", row
         assert 44 <= title_box["h"] <= float(title_style["lineHeight"].removesuffix("px")) * 2 + .1, row
         assert title_box["x"] == content["x"] == meta["x"] and title_box["w"] == content["w"]
         assert abs(title_box["x"] - (62 if width < 768 else 407)) <= 8, row
@@ -148,7 +149,7 @@ def presentation(page, output, label, width):
             assert excerpt["style"]["webkitLineClamp"] == ("2" if width < 768 else "1"), row
         assert row["elements"][".source-monogram img"]["style"]["objectFit"] == "cover", row
     # Short one-line title and excerpt match the approved first notice.
-    short = measured[2]
+    short = next(row for row in measured if json.loads(row["key"])[1] == identity("updates-a2"))
     assert short["elements"][".entry-excerpt"]
     assert abs(short["box"]["h"] - (135.30 if width < 768 else 141.94)) <= 8, short
     expect(rows.first.locator(".read-label")).to_have_text("未读")
