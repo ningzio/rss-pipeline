@@ -326,6 +326,10 @@ export function createAudioController(hooks) {
     return true;
   }
   function progressValue(id) { return progress[id] || {}; }
+  function canResume(asset, saved) {
+    return playable(asset) && !saved.completed && Number.isFinite(saved.position)
+      && saved.position > 0 && (!asset.duration || saved.position < asset.duration);
+  }
   function navigationCount(items) {
     const visible = items.filter(item => {
       if (item.audio_kind === "native") return true;
@@ -452,7 +456,7 @@ export function createAudioController(hooks) {
     progress[id] = value;
     remember(playbackScope + ":progress", progress);
     if (Boolean(old.completed) !== value.completed
-        || (hooks.podcastActive() && Boolean(old.position) !== Boolean(value.position))) hooks.changed();
+        || (hooks.podcastActive() && canResume(current, old) !== canResume(current, value))) hooks.changed();
     if (authenticated && playbackScope === "owner") syncRemoteProgress(id, value);
   }
   async function syncRemoteProgress(id, value) {
@@ -480,7 +484,8 @@ export function createAudioController(hooks) {
     }
   }
   function markCompleted(asset, completed) {
-    const value = { position: progressValue(asset.id).position || 0, completed };
+    const saved = progressValue(asset.id);
+    const value = { position: saved.position || 0, completed, updated_at: saved.updated_at };
     progress[asset.id] = value;
     remember(scope + ":progress", progress);
     if (authenticated) syncRemoteProgress(asset.id, value);
@@ -810,10 +815,12 @@ export function createAudioController(hooks) {
     const meter = card.querySelector("progress");
     meter.hidden = !total;
     if (total) { meter.max = total; meter.value = position; }
-    const left = Math.max(0, total - position);
-    const remaining = left < 60 ? Math.ceil(left) + " 秒" : Math.round(left / 60) + " 分钟";
-    card.querySelector(".continue-listening-status").textContent =
-      "已听 " + clock(position) + (total ? "，还有 " + remaining : "");
+    let statusText = "已听 " + clock(position);
+    if (total) {
+      const left = Math.max(0, total - position);
+      statusText += "，还有 " + (left < 60 ? Math.ceil(left) + " 秒" : Math.round(left / 60) + " 分钟");
+    }
+    card.querySelector(".continue-listening-status").textContent = statusText;
     const control = card.querySelector("button");
     const label = playing ? "暂停收听" : "继续收听";
     if (control.title !== label) {
@@ -829,10 +836,9 @@ export function createAudioController(hooks) {
     let asset;
     for (const row of rows) {
       const candidate = assets.get(row.dataset.audioAsset);
-      if (!playable(candidate)) continue;
+      if (!candidate) continue;
       const saved = progressValue(candidate.id);
-      if (saved.completed || !Number.isFinite(saved.position) || saved.position <= 0
-          || (candidate.duration && saved.position >= candidate.duration)) continue;
+      if (!canResume(candidate, saved)) continue;
       if (candidate.id === current?.id) { asset = candidate; break; }
       if (!asset || saved.updated_at > (progressValue(asset.id).updated_at || 0)) asset = candidate;
     }
@@ -843,6 +849,12 @@ export function createAudioController(hooks) {
     card.setAttribute("aria-label", "继续收听");
     const artwork = cover(asset);
     artwork.setAttribute("aria-hidden", "true");
+    if (!asset.artwork_url) {
+      const icon = node("span", "continue-listening-icon");
+      icon.innerHTML = '<svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/>'
+        + '<path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg>';
+      artwork.replaceChildren(node("span", "continue-listening-show", asset.source || asset.title), icon);
+    }
     const copy = node("div", "continue-listening-copy");
     const { season, episode } = asset.metadata;
     const number = season ? "S" + season + (episode ? " E" + episode : "")

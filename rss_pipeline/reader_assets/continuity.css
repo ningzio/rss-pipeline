@@ -1366,6 +1366,30 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
   color:#202718;
   font:750 15px/1.2 var(--ui);
 }
+.continuity .continue-listening .audio-cover:has(.continue-listening-show) {
+  flex-direction:column;
+  align-items:flex-start;
+  justify-content:space-between;
+  padding:.8em;
+}
+.continuity .continue-listening-show {
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
+  max-width:100%;
+  overflow:hidden;
+  overflow-wrap:anywhere;
+  text-wrap:balance;
+}
+.continuity .continue-listening-icon svg {
+  display:block;
+  width:20px;
+  height:20px;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:1.7;
+  stroke-linecap:round;
+}
 .continuity .continue-listening-copy { min-width:0; }
 .continuity .continue-listening-copy :is(h2,p) { margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .continuity .continue-listening-copy h2 { margin-bottom:7px; font:650 22px/1.55 var(--ui); letter-spacing:-.025em; }
