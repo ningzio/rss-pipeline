@@ -1,11 +1,59 @@
 """Exercise continue listening in Chromium against a fresh local audio_fixture.py."""
 
 import argparse
+import subprocess
+import tempfile
+from pathlib import Path
 from urllib.parse import urlparse
 
 from browser_reader_audio import row, wait_media
 from browser_reader_today_filter import select_view
 from playwright.sync_api import expect, sync_playwright
+
+
+def long_episode(page, base, audio):
+    """Supply a seekable 42:18 file in place of the fixture's 20-second tone."""
+    def catalog(route):
+        response = route.fetch()
+        data = response.json()
+        for asset in data["assets"]:
+            if asset["title"] == "从奉贤到市区：城市是如何连接起来的":
+                asset.update(duration=2538, media_url=base + "/long.mp3")
+        route.fulfill(response=response, json=data)
+
+    def media(route):
+        start = int(route.request.headers.get("range", "bytes=0-").split("=")[1].split("-")[0])
+        route.fulfill(status=206, content_type="audio/mpeg", body=audio[start:], headers={
+            "Accept-Ranges": "bytes", "Content-Range": f"bytes {start}-{len(audio)-1}/{len(audio)}",
+        })
+
+    page.route(base + "/reader/api/audio", catalog)
+    page.route(base + "/long.mp3", media)
+
+
+def check_layout(page, first, mobile):
+    def near(actual, target):
+        assert abs(actual - target) <= 8, (actual, target)
+
+    box = first.bounding_box()
+    near(box["x"], 12 if mobile else 321)
+    assert abs(box["width"] / (366 if mobile else 898) - 1) <= .02
+    # The staging title may take a second line, unlike the short approved title.
+    line = 21 if mobile else 22.5
+    extra = first.locator(".podcast-title").bounding_box()["height"] - line
+    assert min(abs(extra), abs(extra - line)) < 1
+    near(box["height"], (81 if mobile else 83) + extra)
+    near(first.locator(".podcast-info").bounding_box()["height"], line + 22.05 + extra)
+    near(first.locator(".podcast-actions").bounding_box()["height"], 44)
+    for selector in ("[data-audio-row-toggle]", "summary"):
+        bounds = first.locator(selector).bounding_box()
+        assert min(bounds["width"], bounds["height"]) >= 44
+    bar = page.locator("#audio-bar").bounding_box()
+    near(bar["x"], 0 if mobile else 252)
+    near(bar["y"], 696 if mobile else 812)
+    assert abs(bar["width"] / (390 if mobile else 1188) - 1) <= .02
+    near(bar["height"], 76 if mobile else 88)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 def check_resume(page, base, mobile):
@@ -35,7 +83,9 @@ def check_resume(page, base, mobile):
     assert not page.locator("audio").get_attribute("src")
     first = page.locator("#article-list > .continue-listening + .podcast-entry")
     expect(first).to_be_visible()
+    check_layout(page, first, mobile)
     y = first.bounding_box()["y"]
+    card_y = card.bounding_box()["y"]
     resume = card.locator("button")
     expect(resume).to_have_accessible_name("继续收听")
     if mobile:
@@ -52,6 +102,43 @@ def check_resume(page, base, mobile):
     resume.click()
     expect(page.locator("audio")).to_have_js_property("paused", True)
     expect(resume).to_have_accessible_name("继续收听")
+
+    # Keep the short seek/reload case above, then restore the approved saved position.
+    page.evaluate("""() => {
+        const key = 'rss-reader:audio:v1:guest:progress';
+        const saved = JSON.parse(localStorage.getItem(key));
+        saved[document.querySelector('#continue-listening').dataset.resumeId].position = 964;
+        localStorage.setItem(key, JSON.stringify(saved));
+    }""")
+    page.reload()
+    expect(card.locator("progress")).to_have_js_property("value", 964)
+    expect(card.locator("progress")).to_have_js_property("max", 2538)
+    assert not page.locator("audio").get_attribute("src")
+
+    def stable():
+        assert abs(first.bounding_box()["y"] - y) < 1
+        assert abs(card.bounding_box()["y"] - card_y) < 1
+
+    stable()
+    resume.click()
+    wait_media(page, "a=>!a.paused && a.readyState >= 2 && a.currentTime >= 964.05")
+    assert page.locator("audio").evaluate("a=>a.currentTime < 966 && Math.abs(a.duration-2538)<1")
+    expect(resume).to_have_accessible_name("暂停收听")
+    stable()
+    resume.click()
+    expect(page.locator("audio")).to_have_js_property("paused", True)
+    expect(resume).to_have_accessible_name("继续收听")
+    stable()
+    bar = page.locator("#audio-bar")
+    slider = bar.locator("[data-audio-seek]").bounding_box()
+    page.mouse.move(slider["x"] + slider["width"] * .38, slider["y"] + slider["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(slider["x"] + slider["width"] * .65, slider["y"] + slider["height"] / 2, steps=6)
+    page.mouse.up()
+    wait_media(page, "a=>a.paused && a.currentTime > 1500 && a.currentTime < 1800")
+    bar.locator("[data-audio-queue]").click()
+    expect(page.locator(".audio-panel-queue")).to_be_visible()
+    page.locator("#audio-panel").get_by_role("button", name="关闭", exact=True).click()
 
     options = page.locator("#podcast-options")
     options.locator("summary").click()
@@ -75,6 +162,11 @@ def main():
     parser.add_argument("--base-url", required=True)
     base = parser.parse_args().base_url
     assert urlparse(base).hostname in {"127.0.0.1", "localhost"}
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "long.mp3"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=8000:cl=mono",
+                        "-t", "2538", "-b:a", "8k", str(path)], check=True)
+        audio = path.read_bytes()
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         print("Chromium", browser.version)
@@ -87,6 +179,7 @@ def main():
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+                long_episode(page, base, audio)
                 check_resume(page, base, width == 390)
                 assert not errors, errors
                 print(width, height, theme, "passed")
