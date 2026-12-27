@@ -224,7 +224,10 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 }
 @media(min-width:1101px) {
   /* The desktop reading column starts 40px right of its centered position. */
-  .continuity-reader .reader-article { margin-inline-start:calc((100% - 720px) / 2 + 40px); }
+  body:not(.reader-ai-panel-open) .continuity-reader .reader-article {
+    margin-inline-start:calc((100% - 720px) / 2 + 40px);
+  }
+  .continuity-reader #article-title { text-align:start; }
 }
 @media(min-width:768px) and (max-width:1100px) {
   .continuity .rail { padding-inline:24px; gap:4px; }

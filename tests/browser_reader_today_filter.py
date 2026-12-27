@@ -236,6 +236,13 @@ def check_reading_layout(page, width):
     if width == 1440:
         for box in (title, body):
             assert abs(box["x"] - 400) <= 8, box
+        # A centered heading can have the correct box but a misaligned first line.
+        title_start = page.locator("#article-title").evaluate("""el => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            return range.getClientRects()[0].x;
+        }""")
+        assert abs(title_start - body["x"]) <= 8, (title_start, body)
         assert abs(body["width"] - 720) <= 720 * .02, body
     else:
         tools = page.locator("#reader-tools").bounding_box()
