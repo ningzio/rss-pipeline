@@ -1510,7 +1510,11 @@ function renderTimeline() {
     ? ["[data-audio-row-toggle]", ".podcast-title", ".audio-more > summary"]
       .find(selector => document.activeElement?.matches(selector)) : null;
   const scrollTop = $("timeline-scroll").scrollTop;
-  list.replaceChildren(...entries.map(state.activeView === "podcast" ? audio.renderEntry : renderEntry));
+  const resumeFocused = document.activeElement?.closest("#continue-listening");
+  const rows = entries.map(state.activeView === "podcast" ? audio.renderEntry : renderEntry);
+  const continuation = state.activeView === "podcast" ? audio.renderContinuation(rows) : null;
+  if (continuation) rows.unshift(continuation);
+  list.replaceChildren(...rows);
   list.classList.toggle("legacy-list", !["article", "social", "podcast"].includes(state.activeView));
   list.classList.toggle("podcast-list", state.activeView === "podcast");
   list.classList.toggle("social-list", state.activeView === "social");
@@ -1521,6 +1525,7 @@ function renderTimeline() {
     const focusedRow = entryRow(focusedKey);
     (podcastFocus && focusedRow?.querySelector(podcastFocus) || focusedRow)?.focus({ preventScroll: true });
   }
+  if (resumeFocused) (continuation?.querySelector("button") || $("timeline-scroll")).focus({ preventScroll: true });
   $("timeline-scroll").scrollTop = scrollTop;
   list.setAttribute("aria-busy", String(state.loading));
   const audioFailed = state.activeView === "podcast" && audio.catalogError();
