@@ -315,6 +315,7 @@ def capture_view_layout(page, output, width, theme):
             icon: box(el.children[0]), label: box(el.children[1]), count: box(el.children[2]),
           }));
           return {title: box(title), today: box(today),
+                  settings: box(document.querySelector('.rail-settings')),
                   toolbar: box(document.querySelector('.header-bottom')),
                   toolbarBottom: document.querySelector('.header-bottom').getBoundingClientRect().bottom,
                   heading: box(document.querySelector('.list-heading')),
@@ -354,8 +355,25 @@ def capture_view_layout(page, output, width, theme):
             assert geometry["sources"]["y"] >= geometry["nav"][-1]["y"] + 44, geometry
             selected, = [item for item in geometry["nav"] if item["active"]]
             assert selected["background"] != "rgba(0, 0, 0, 0)", geometry
+            assert selected["y"] == 98 + 48 * VIEWS.index(view), geometry
+            assert geometry["settings"] == {"x": 1360, "y": 9.5, "width": 44, "height": 44}
+            batch = geometry["batchRead"]
+            if view == "podcast":
+                assert batch["width"] == batch["height"] == 0, geometry
+            else:
+                assert abs(batch["x"] - 1226) <= 8 and abs(batch["y"] - 103.77) <= 8, geometry
+                assert abs(batch["width"] - 146) <= 8 and batch["height"] == 44, geometry
         else:
             assert geometry["rail"]["height"] == 52, geometry
+            assert geometry["toolbar"]["x"] == 0 and geometry["toolbar"]["width"] == 390
+            assert geometry["settings"] == {"x": 332, "y": 3.5, "width": 44, "height": 44}
+            active = page.locator("#view-bottom .active:visible")
+            if view in ("podcast", "notification"):
+                expect(active).to_have_id("mobile-more-trigger")
+            else:
+                expect(active).to_have_attribute("data-view", view)
+            expect(active).to_have_css("background-color", "rgb(249, 234, 230)" if theme == "light"
+                                       else "rgb(64, 44, 36)")
         geometry["cards"] = cards.count()
         geometry["first_card"] = cards.first.bounding_box()
         if width == 390:

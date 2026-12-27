@@ -1152,9 +1152,10 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
     display:grid;
     grid-template-columns:minmax(0,1fr) auto;
     align-items:center;
-    row-gap:10px;
+    row-gap:20px;
   }
-  .continuity .list-heading { margin:0; }
+  .continuity .list-heading { gap:5px; margin:0; }
+  .continuity .continuity-summary { font-size:13px; line-height:1.55; }
   .continuity .header-tools { position:static; }
   .continuity .list-meta { grid-column:1/-1; }
   .continuity #mark-workflow-read {
