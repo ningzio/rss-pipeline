@@ -192,15 +192,14 @@ export function createMediaRenderer({ safeFragment, imageRoot, title, source, re
     meta.append(node("span", "video-list-source",
       sourceLabel + (sourceNamesProvider ? "" : " · " + (PROVIDERS[descriptor?.provider] || "视频"))));
     if (entry.author?.trim()) meta.append(node("span", "video-list-author", "作者 " + entry.author.trim()));
-    meta.append(time(entry));
+    meta.append(time(entry), node("span", "read-label"));
     const heading = node("h2", "video-list-title");
     const open = node("button", "", title(entry));
     open.type = "button";
     open.dataset.videoDetails = "";
     heading.append(open);
-    copy.append(meta, heading);
+    copy.append(heading, meta);
     if (entry.excerpt) copy.append(node("p", "video-list-excerpt", entry.excerpt));
-    copy.append(node("span", "read-label"));
     if (entry.link) {
       const original = node("a", "video-original", "在原站观看 ↗");
       original.href = entry.link;
