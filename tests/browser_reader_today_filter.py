@@ -223,6 +223,33 @@ def assert_desktop_list_geometry(cards, toolbar, view):
     return {"first": first, "span": span}
 
 
+def check_reading_layout(page, width):
+    page.locator(".entry").first.click()
+    expect(page.locator("#article-title")).to_be_visible()
+    expect(page.locator("#article-content")).to_be_visible()
+    page.evaluate("document.fonts.ready")
+    title = page.locator("#article-title").bounding_box()
+    body = page.locator("#article-content").bounding_box()
+    header = page.locator("#reader-bar").bounding_box()
+    assert abs(title["y"] - (76 if width == 390 else 106)) <= 8, title
+    assert title["y"] >= header["y"] + header["height"], (header, title)
+    if width == 1440:
+        assert abs(body["width"] - 720) <= 720 * .02, body
+    else:
+        tools = page.locator("#reader-tools").bounding_box()
+        scroller = page.locator("#article-view").bounding_box()
+        assert tools["y"] + tools["height"] <= scroller["y"], (tools, scroller)
+        for selector in ("#back-to-list", "[data-reader-pin]", "#share-article",
+                         "#reader-ai", "#original-link"):
+            control = page.locator(selector)
+            control.click(trial=True)
+            box = control.bounding_box()
+            assert min(box["width"], box["height"]) >= 44, (selector, box)
+    page.locator("#back-to-list").click()
+    expect(page.locator("#reader-layer")).to_be_hidden()
+    return {"title": title, "body": body}
+
+
 def capture_view_layout(page, output, width, theme):
     results = {}
     for view in VIEWS:
@@ -343,6 +370,7 @@ def capture_view_layout(page, output, width, theme):
             page.keyboard.press("Escape")
             expect(menu).to_be_hidden()
     select_view(page, "article")
+    results["article"]["reading"] = check_reading_layout(page, width)
     return results
 
 
