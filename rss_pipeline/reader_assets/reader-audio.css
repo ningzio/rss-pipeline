@@ -66,7 +66,7 @@
 @media (min-width: 1280px) {
   .has-docked-audio-queue .shell { margin-right: 306px; }
   .has-docked-audio-queue .audio-panel-queue { width: 306px; }
-  .has-docked-audio-queue.has-audio-player .audio-panel-queue { height: calc(100dvh - 78px); }
+  .has-docked-audio-queue.has-audio-player .audio-panel-queue { height: calc(100dvh - var(--audio-bar-height, 78px)); }
 }
 .audio-auto-next { display: flex; align-items: center; min-height: 44px; gap: 12px; font-size: 13px; }
 .audio-auto-next input { width: 20px; height: 20px; accent-color: var(--accent); }

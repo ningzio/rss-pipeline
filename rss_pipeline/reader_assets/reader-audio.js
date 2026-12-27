@@ -193,6 +193,11 @@ export function createAudioController(hooks) {
     return asset.duration != null ? clock(asset.duration)
       : asset.kind === "tts" && asset.estimated_seconds ? "约 " + Math.ceil(asset.estimated_seconds / 60) + " 分钟" : "时长待获取";
   }
+  function episodeNumber(asset) {
+    const { season, episode } = asset.metadata;
+    return season ? "S" + season + (episode ? " E" + episode : "")
+      : episode ? "第 " + episode + " 期" : "";
+  }
   function cover(asset, large = false) {
     const result = node("div", "audio-cover" + (large ? " audio-cover-large" : ""));
     if (asset.artwork_url) {
@@ -762,11 +767,14 @@ export function createAudioController(hooks) {
     const value = progressValue(asset.id);
     row.dataset.audioAsset = asset.id;
     const meta = node("p", "podcast-meta");
-    meta.append(node("span", "audio-kind", asset.kind === "native" ? "原声" : "AI 朗读"),
-      node("span", "", hooks.source(entry)), node("span", "", duration(asset)));
-    if (asset.metadata.season || asset.metadata.episode) meta.append(node("span", "", (asset.metadata.season ? "S" + asset.metadata.season : "") + (asset.metadata.episode ? " E" + asset.metadata.episode : "")));
-    info.append(meta, node("p", "audio-listen-state", value.completed ? "已听完" : value.position ? "已听 " + clock(value.position) : "尚未收听"),
-      node("p", "audio-source", (asset.kind === "native" ? "说明" : "原文") + (hooks.isRead(entry) ? "已读" : "未读")));
+    const number = episodeNumber(asset);
+    const source = hooks.source(entry);
+    const detail = [number, source === title.textContent ? "" : source].filter(Boolean).join(" · ");
+    if (detail) meta.append(node("span", "podcast-detail", detail));
+    meta.append(node("span", "", duration(asset)),
+      node("span", "audio-kind", asset.kind === "native" ? "原声" : "AI 朗读"),
+      node("span", "audio-listen-state", value.completed ? "已听完" : value.position ? "已听 " + clock(value.position) : "尚未收听"));
+    info.append(meta, node("p", "audio-source", (asset.kind === "native" ? "说明" : "原文") + (hooks.isRead(entry) ? "已读" : "未读")));
     if (asset.state !== "ready" && !["available", "cached"].includes(asset.state)) info.append(node("p", asset.state === "failed" ? "audio-error" : "audio-source", audioState(asset)));
     if (mediaFailures.has(asset.id)) info.append(node("p", "audio-error", "音频连接失败 · 点播放重试，已保留进度"));
     if (asset.duration) {
@@ -856,9 +864,7 @@ export function createAudioController(hooks) {
       artwork.replaceChildren(node("span", "continue-listening-show", asset.source || asset.title), icon);
     }
     const copy = node("div", "continue-listening-copy");
-    const { season, episode } = asset.metadata;
-    const number = season ? "S" + season + (episode ? " E" + episode : "")
-      : episode ? "第 " + episode + " 期" : asset.source;
+    const number = episodeNumber(asset) || asset.source;
     const meta = [number, asset.kind === "native" ? "原声" : "AI 朗读", duration(asset)];
     const meter = node("progress", "audio-continue-track");
     meter.setAttribute("aria-label", "已听进度");
