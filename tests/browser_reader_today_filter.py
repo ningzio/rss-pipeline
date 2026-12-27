@@ -294,7 +294,12 @@ def capture_view_layout(page, output, width, theme):
             assert geometry["heading"]["height"] == 48, geometry
             assert geometry["toolbar"]["height"] == 52 and geometry["toolbarBottom"] == 152, geometry
             assert geometry["firstRow"]["y"] >= geometry["toolbarBottom"], geometry
-            assert geometry["first_card"]["y"] <= 156, geometry
+            assert 152 <= geometry["first_card"]["y"] <= 153, geometry
+            # Both the row and its clickable card must reach the approved edges.
+            if view in ("article", "notification", "social", "podcast"):
+                gutter = 0 if view in ("article", "notification") else 12
+                for box in (geometry["firstRow"], geometry["first_card"]):
+                    assert box["x"] == gutter and box["width"] == width - 2 * gutter, geometry
             assert geometry["batchReadLabel"] == "将当前结果标为已读", geometry
             if view == "podcast":
                 assert geometry["batchRead"]["width"] == geometry["batchRead"]["height"] == 0, geometry
