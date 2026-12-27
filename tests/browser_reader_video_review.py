@@ -96,6 +96,35 @@ def geometry(page):
     })""")
 
 
+def check_list(page, width):
+    first = page.locator(".video-entry").first
+    expect(first).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    expect(first).to_have_css("border-width", "0px")
+    expect(first.locator(".video-list-copy")).to_have_css("padding", "0px")
+    expect(first.locator(".video-list-meta .read-label")).to_be_visible()
+    rows = geometry(page)
+    card, elements = rows[0]["row"], rows[0]["elements"]
+    preview = elements[".video-preview"]["box"]
+    title = elements[".video-list-title"]["box"]
+    target = elements[".video-list-title button"]["box"]
+    meta = elements[".video-list-meta"]["box"]
+    second = rows[1]["elements"][".video-list-title"]["box"]
+    mobile = width == 390
+    column = max(row["row"]["x"] + row["row"]["w"] for row in rows) - card["x"]
+    assert abs(column / (354 if mobile else 1052) - 1) <= .02, column
+    assert abs(card["w"] / (354 if mobile else 514) - 1) <= .02, card
+    assert abs(card["x"] - (18 if mobile else 320)) <= 8, card
+    assert abs(card["y"] - (168 if mobile else 247.53)) <= 8, card
+    assert abs(card["h"] - (335.11 if mobile else 430.11)) <= 8, card
+    assert abs(preview["h"] - (199.13 if mobile else 289.13)) <= 8, preview
+    assert abs(title["y"] - (379.13 if mobile else 552.66)) <= 8, title
+    assert abs(second["x"] - (18 if mobile else 858)) <= 8, second
+    assert abs(second["y"] - (744.23 if mobile else 552.66)) <= 8, second
+    assert target["h"] >= 44 and target["y"] >= preview["y"] + preview["h"]
+    assert target["y"] + target["h"] <= meta["y"]
+    assert meta["y"] + meta["h"] <= elements[".video-list-excerpt"]["box"]["y"]
+
+
 def typography_and_playback(page, output, label, width, theme):
     title = page.locator(".video-list-title").first
     expect(title).to_have_css("font-size", "18px")
@@ -299,6 +328,7 @@ def matrix(browser, base, output, width, theme):
     expect(page.locator(".video-entry")).to_have_count(4)
     label = f"{width}-{theme}"
     capture(page, output, label + "-list")
+    check_list(page, width)
     result = {"unread": unread_filter(page, output, label)}
     assert not errors, errors
     assert not console_errors, console_errors
