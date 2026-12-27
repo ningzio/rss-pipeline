@@ -793,6 +793,13 @@ export function createAudioController(hooks) {
     const summary = node("summary", "text-button", "更多"); summary.setAttribute("aria-label", "更多音频操作");
     prepareMenu(more, summary);
     const menu = node("div", "audio-more-menu");
+    more.addEventListener("toggle", () => {
+      if (!more.open) return;
+      const trigger = summary.getBoundingClientRect();
+      const bottom = bars[0].hidden ? innerHeight : bars[0].getBoundingClientRect().top;
+      menu.classList.toggle("audio-more-above", trigger.bottom + menu.offsetHeight > bottom
+        && trigger.top >= menu.offsetHeight);
+    });
     menu.addEventListener("click", event => {
       if (!event.target.closest("button")) return;
       more.open = false;

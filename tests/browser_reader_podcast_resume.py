@@ -144,6 +144,18 @@ def check_resume(page, base, mobile):
     expect(page.locator(".audio-panel-queue")).to_be_visible()
     page.locator("#audio-panel").get_by_role("button", name="关闭", exact=True).click()
 
+    # The fourth row is near the mini player. Its menu must remain usable.
+    fourth = page.locator("#article-list > .podcast-entry").nth(3)
+    fourth.locator("summary").click()
+    menu = fourth.locator(".audio-more-menu")
+    expect(menu).to_be_visible()
+    expect(menu.get_by_role("button").last).to_be_in_viewport()
+    assert menu.evaluate("""e => [...e.querySelectorAll('button')].every(button => {
+        const r = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2));
+    })""")
+    page.keyboard.press("Escape")
+
     options = page.locator("#podcast-options")
     options.locator("summary").click()
     options.get_by_role("button", name="AI 朗读", exact=True).click()
