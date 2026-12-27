@@ -23,6 +23,8 @@ from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 VIEWS = ("article", "social", "picture", "video", "podcast", "notification")
+READING_TITLE = "把复杂的工具，留给真正需要的人"
+READING_LEAD = "不是每个功能都需要出现在眼前。让重要的事更容易发生，才是工具的意义。"
 PST = timezone(timedelta(hours=-8))
 FETCHED_AT = datetime.fromisoformat("2026-12-17T04:00:00-08:00")
 PUBLICATIONS = (
@@ -93,6 +95,12 @@ def build_app(state, port):
                                   src="https://fixtures.example.invalid/clip.mp4")
             if workflow.view == "video" else None,
         ) for variant, published in PUBLICATIONS]
+        if workflow.id == "article-a":
+            # Keep the calendar cases intact and use the approved two-line heading.
+            items = [
+                item.model_copy(update={"title": READING_TITLE, "content": f"<p>{READING_LEAD}</p>"})
+                if item.title == "article-a-old" else item for item in items
+            ]
         items.append(Item(
             guid=fixture_guid(workflow.id, "missing"),
             title=f"{workflow.id}-missing",
@@ -224,27 +232,49 @@ def assert_desktop_list_geometry(cards, toolbar, view):
 
 
 def check_reading_layout(page, width):
-    page.locator(".entry").first.click()
-    expect(page.locator("#article-title")).to_be_visible()
-    expect(page.locator("#article-content")).to_be_visible()
+    page.locator(".entry").filter(has_text=READING_TITLE).click()
+    expect(page.locator("#article-title")).to_have_text(READING_TITLE)
+    expect(page.locator("#article-content p").first).to_have_text(READING_LEAD)
     page.evaluate("document.fonts.ready")
     title = page.locator("#article-title").bounding_box()
     body = page.locator("#article-content").bounding_box()
     header = page.locator("#reader-bar").bounding_box()
-    assert abs(title["y"] - (76 if width == 390 else 106)) <= 8, title
-    assert title["y"] >= header["y"] + header["height"], (header, title)
-    if width == 1440:
-        for box in (title, body):
-            assert abs(box["x"] - 400) <= 8, box
-        # A centered heading can have the correct box but a misaligned first line.
-        title_start = page.locator("#article-title").evaluate("""el => {
+    meta = page.locator("#reading-meta").bounding_box()
+    origin = page.locator("#article-origin").bounding_box()
+    date = page.locator("#article-date").bounding_box()
+    # Measure rendered text as well as the boxes. Centered or indented text can
+    # otherwise pass even when its first line no longer shares the column edge.
+    lines = page.evaluate("""() => {
+        const first = selector => {
             const range = document.createRange();
-            range.selectNodeContents(el);
-            return range.getClientRects()[0].x;
-        }""")
-        assert abs(title_start - body["x"]) <= 8, (title_start, body)
-        assert abs(body["width"] - 720) <= 720 * .02, body
-    else:
+            range.selectNodeContents(document.querySelector(selector));
+            const {x, y} = [...range.getClientRects()].find(r => r.width && r.height);
+            return {x, y};
+        };
+        const style = getComputedStyle(document.querySelector('#article-title'));
+        return {title: first('#article-title'), body: first('#article-content p'),
+                weight: style.fontWeight, lineHeight: parseFloat(style.lineHeight)};
+    }""")
+    mobile = width == 390
+    x, title_y, body_y = (18, 76, 238.03125) if mobile else (400, 106, 342.03125)
+    title_width, body_width = (354, 354) if mobile else (892, 720)
+    assert title["y"] >= header["y"] + header["height"], (header, title)
+    for box in (title, body, meta, lines["title"], lines["body"]):
+        assert abs(box["x"] - x) <= 8, box
+    for box, expected in ((title, title_width), (body, body_width)):
+        assert abs(box["width"] - expected) <= expected * .02, box
+    assert abs(title["y"] - title_y) <= 8, title
+    assert abs(title["height"] - (87.03125 if mobile else 151.03125)) <= 8, title
+    assert lines["weight"] == "700", lines
+    assert abs(lines["lineHeight"] - (43.52 if mobile else 75.52)) < .1, lines
+    assert abs(lines["title"]["y"] - (78 if mobile else 107)) <= 8, lines
+    assert abs(meta["height"] - 33) <= 8, meta
+    assert abs(origin["y"] + origin["height"] / 2 - date["y"] - date["height"] / 2) <= 1, (origin, date)
+    gap = body["y"] - title["y"] - title["height"]
+    assert abs(gap - (75 if mobile else 85)) <= 8, gap
+    assert abs(body["y"] - body_y) <= 8, body
+    assert abs(lines["body"]["y"] - (body_y + 7)) <= 8, lines
+    if mobile:
         tools = page.locator("#reader-tools").bounding_box()
         scroller = page.locator("#article-view").bounding_box()
         assert tools["y"] + tools["height"] <= scroller["y"], (tools, scroller)
@@ -256,7 +286,7 @@ def check_reading_layout(page, width):
             assert min(box["width"], box["height"]) >= 44, (selector, box)
     page.locator("#back-to-list").click()
     expect(page.locator("#reader-layer")).to_be_hidden()
-    return {"title": title, "body": body}
+    return {"title": title, "body": body, "meta": meta, "lines": lines, "gap": gap}
 
 
 def capture_view_layout(page, output, width, theme):
