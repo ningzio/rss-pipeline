@@ -164,8 +164,21 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 }
 .continuity-reader .continuity-reader-only { display:flex; }
 .continuity-reader .reader-bar { position:absolute; inset:0 0 auto; height:var(--chrome-height); z-index:10; padding:var(--safe-top) 32px 0; border-bottom:1px solid var(--line); background:var(--page); display:flex; align-items:center; justify-content:space-between; gap:16px; }
-.continuity-reader .mobile-return { position:static; display:flex; align-items:center; gap:12px; min-width:44px; min-height:44px; max-width:55%; margin:0; padding:8px 8px 8px 0; border:0; background:none; color:var(--muted); font:14px/1.5 var(--ui); }
-.continuity-reader .mobile-return span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* Align the button in the first 64px (52px on mobile) without moving the article. */
+.continuity-reader .mobile-return {
+  position:static;
+  display:grid;
+  place-items:center;
+  flex:none;
+  width:44px;
+  height:44px;
+  margin:0 0 8px 4px;
+  padding:0;
+  border:0;
+  background:none;
+  color:var(--muted);
+}
+.continuity-reader .mobile-return svg { width:13px; height:13px; }
 .continuity-reader .reader-bar-actions { display:flex; align-items:center; gap:12px; }
 .continuity-reader .reader-pin { font-size:14px; }
 .continuity-reader [data-reader-pin][aria-pressed=true] { color:var(--accent); background:var(--selected); }
@@ -366,7 +379,8 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
     grid-template-rows:var(--chrome-height) 1fr;
   }
   .continuity-reader .reader-bar { position:static; grid-area:1 / 1; padding:var(--safe-top) 4px 0 12px; gap:4px; }
-  .continuity-reader .mobile-return { font-size:13px; max-width:none; gap:8px; }
+  .continuity-reader .mobile-return { margin-left:2px; }
+  .continuity-reader .mobile-return svg { width:20px; height:20px; }
   .continuity-reader .reader-pin span { display:none; }
   .continuity-reader .reader-pin { min-width:44px; padding:8px; }
   .continuity-reader.reader-layer .reader-scroller { top:var(--chrome-height); height:auto; padding-top:0; }
