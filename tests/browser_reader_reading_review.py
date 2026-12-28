@@ -15,9 +15,16 @@ from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE_SIZES = [(1050, 700), (800, 1200), (800, 4000), (2400, 600), (300, 200)]
+AI_FAILURES = []
 
 
 def fixture(page, base):
+    def mock_ai_failure(route):
+        AI_FAILURES.append({'path': route.request.url, 'method': route.request.method})
+        route.fulfill(status=503, content_type='application/json',
+                      body='{"code":"fixture_unavailable"}')
+
+    page.route('**/reader/api/ai/generate', mock_ai_failure)
     short = '<p>短篇正文，保留阅读工具。</p>' * 14
     rich = (
         '<h2>正文排版与横向内容</h2><p>保留<strong>强调</strong>、<em>斜体</em>和'
@@ -108,6 +115,22 @@ def article_layout(page):
         assert full.get_attribute('src') == image.get_attribute('src')
         page.locator('#lightbox-close').click()
         expect(image).to_be_focused()
+    # The error-state AI drawer remains independent of article geometry.
+    page.locator('#article-view').evaluate('e=>e.scrollTop=0')
+    page.mouse.move(0, 0)
+    page.wait_for_timeout(260)
+    article = article_geometry(page)
+    html = body.evaluate('e=>e.innerHTML')
+    scroll = page.locator('#article-view').evaluate('e=>e.scrollTop')
+    page.locator('#reader-ai').click()
+    page.locator('#reader-ai-summary').click()
+    expect(page.locator('#reader-ai-panel')).to_be_visible()
+    expect(page.locator('#reader-ai-summary-error')).to_be_visible()
+    assert article_geometry(page) == article
+    assert body.evaluate('e=>e.innerHTML') == html
+    assert page.locator('#article-view').evaluate('e=>e.scrollTop') == scroll
+    page.locator('#reader-ai-panel-close').click()
+    expect(page.locator('#reader-ai')).to_be_focused()
     geometry = article_geometry(page)
     assert geometry['width'] == geometry['viewport'], geometry
     page.go_back()
@@ -281,6 +304,7 @@ def main():
     assert not out.is_relative_to(ROOT)
     out.mkdir(parents=True, exist_ok=True)
     results, errors, console_errors = {}, [], []
+    expected_ai_console_errors = []
     with sync_playwright() as p:
         browser = p.chromium.launch()
         results['chromium'] = browser.version
@@ -293,12 +317,22 @@ def main():
                                           service_workers='block')
             page = context.new_page()
             page.on('pageerror', lambda e: errors.append(str(e)))
-            page.on('console', lambda e: console_errors.append(e.text) if e.type == 'error' else None)
+            def capture_console_error(message):
+                if message.type != 'error':
+                    return
+                if '503 (Service Unavailable)' in message.text:
+                    expected_ai_console_errors.append(message.text)
+                else:
+                    console_errors.append(message.text)
+
+            page.on('console', capture_console_error)
             results[label] = check(page, context, args.base_url, out, label)
             context.close()
             print(label + ' passed', flush=True)
         browser.close()
     results.update(errors=errors, console_errors=console_errors)
+    results['mock_ai_503_requests'] = list(AI_FAILURES)
+    results['expected_mock_503_console_errors'] = expected_ai_console_errors
     (out / 'reading-review-verification.json').write_text(json.dumps(results, ensure_ascii=False, indent=2))
     assert not errors and not console_errors, (errors, console_errors)
 
