@@ -350,7 +350,7 @@ function returnFromSettings() {
     if (!bookmark.readerOpen && state.readerOpen === false && location.pathname.startsWith("/reader/feeds/")) history.replaceState(history.state, "", baseURL());
     restoreList(bookmark.list);
     if (bookmark.readerOpen) {
-      $("reader-layer").showModal();
+      syncReaderPresentation();
       $("article-view").scrollTop = bookmark.readTop;
     }
     bookmark.focus?.focus({ preventScroll: true });
@@ -1163,6 +1163,7 @@ function reconcileSubscriptions() {
     $("reader-notice").textContent = "订阅的阅读样式已更改，已返回它所属的栏目。";
     $("reader-notice").hidden = false;
   }
+  if (state.readerOpen) syncReaderNavigation();
 }
 
 function viewEntries(view = state.activeView) {
@@ -1860,7 +1861,7 @@ function syncReaderPresentation() {
   syncShell();
   if (!state.readerOpen) return;
   const layer = $("reader-layer");
-  const modal = layer.classList.contains("continuity-reader") || !desktop.matches;
+  const modal = !desktop.matches;
   const top = $("article-view").scrollTop;
   const back = $("back-to-list");
   if (layer.classList.contains("continuity-reader")) {
@@ -1965,6 +1966,7 @@ function showArticle(entry) {
   chrome.ignoreScroll();
   $("article-view").scrollTop = restoreTop;
   audio.updateControls();
+  syncReaderNavigation();
   if (changed) {
     $("article-title").focus({ preventScroll: true });
     chrome.reset();
@@ -1977,11 +1979,25 @@ function navigationEntries() {
   return state.navigationKeys.map((key) => entries.get(key)).filter(Boolean);
 }
 
+function syncReaderNavigation() {
+  const entries = navigationEntries();
+  const index = entries.findIndex((entry) => entry.key === state.activeArticle?.key);
+  $("reader-previous").disabled = index <= 0;
+  $("reader-next").disabled = index < 0 || index >= entries.length - 1;
+  const view = VIEWS.find((candidate) => candidate.id === state.activeView)?.title || "文章";
+  $("reader-dock-position").textContent = index < 0
+    ? "当前阅读集合"
+    : `当前${view}集合 · ${index + 1} / ${entries.length}`;
+}
+
 function switchArticle(offset, keyboard = false) {
   const entries = navigationEntries();
   const index = entries.findIndex((entry) => entry.key === state.activeArticle?.key);
   if (index >= 0 && entries[index + offset]) openEntry(entries[index + offset], keyboard);
 }
+
+$("reader-previous").addEventListener("click", () => switchArticle(-1));
+$("reader-next").addEventListener("click", () => switchArticle(1));
 
 function restoreList(snapshot) {
   readScroll.reset();
@@ -2331,7 +2347,10 @@ async function refreshFeeds({ directory = true, force = true } = {}) {
     state.loaded = true;
     reconcileSourceSelection();
     if (state.restorePending) {
-      if (state.readerOpen) state.navigationKeys = filteredEntries().map((entry) => entry.key);
+      if (state.readerOpen) {
+        state.navigationKeys = filteredEntries().map((entry) => entry.key);
+        syncReaderNavigation();
+      }
       state.restorePending = false;
     }
     renderTimeline();
@@ -2344,7 +2363,10 @@ async function refreshFeeds({ directory = true, force = true } = {}) {
     state.loading = false;
     state.loaded = true;
     if (state.restorePending) {
-      if (state.readerOpen) state.navigationKeys = filteredEntries().map((entry) => entry.key);
+      if (state.readerOpen) {
+        state.navigationKeys = filteredEntries().map((entry) => entry.key);
+        syncReaderNavigation();
+      }
       state.restorePending = false;
     }
     renderTimeline();
@@ -2788,7 +2810,7 @@ configureAccount({
   },
   resume(bookmark) {
     $("shell-root").inert = false;
-    if (bookmark.readerOpen) { $("reader-layer").showModal(); $("article-view").scrollTop = bookmark.top; }
+    if (bookmark.readerOpen) { syncReaderPresentation(); $("article-view").scrollTop = bookmark.top; }
   },
   returnPath: () => state.activeArticle && state.readerOpen ? entryPath(state.activeArticle) || '/reader' : '/reader',
 });

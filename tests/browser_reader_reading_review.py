@@ -79,7 +79,19 @@ def check(page, context, base, out, label):
     scroller = page.locator('#article-view')
     top = page.locator('#back-to-top')
     tools = page.locator('#reader-tools')
-    expect(page.locator('#reader-bottom, #reader-tools-toggle, #article-tail, [data-adjacent]')).to_have_count(0)
+    previous = page.locator('#reader-previous')
+    next_item = page.locator('#reader-next')
+    expect(previous).to_be_visible()
+    expect(next_item).to_be_visible()
+    expect(previous).to_be_disabled()
+    expect(next_item).to_be_enabled()
+    expect(page.locator('#reader-dock-progress')).to_contain_text('1 / 3')
+    first_title = page.locator('#article-title').text_content()
+    next_item.click()
+    expect(page.locator('#article-title')).not_to_have_text(first_title)
+    expect(previous).to_be_enabled()
+    previous.click()
+    expect(page.locator('#article-title')).to_have_text(first_title)
     expect(page.locator('#share-article')).to_be_visible()
     expect(page.locator('#original-link')).to_be_visible()
     expect(top).to_be_hidden()
@@ -171,10 +183,12 @@ def check(page, context, base, out, label):
     assert chrome_state(page)['opacity'] == 1
     bounds = tools.bounding_box()
     assert bounds['x'] >= 0 and bounds['y'] >= 60
-    assert bounds['y'] + bounds['height'] <= 640 - (34 if page.viewport_size['width'] < 768 else 0)
+    assert abs(bounds['y'] + bounds['height'] - 640) < 1
+    actions = page.locator('#reader-dock-actions').bounding_box()
+    assert actions['y'] + actions['height'] <= 640 - (34 if page.viewport_size['width'] < 768 else 0)
     page.screenshot(path=str(out / f'{label}-safe-area.png'))
     hits = []
-    # The reserved top slot and 8px gaps must pass pointer input to prose links.
+    # Prose links above the opaque dock remain reachable through ordinary input.
     if page.viewport_size['width'] < 768:
         page.locator('#back-to-list').click()
         page.locator('.entry', has_text='正文链接：').click()
@@ -182,32 +196,26 @@ def check(page, context, base, out, label):
         expect(top).to_be_hidden()
         hits = page.evaluate("""() => {
           const link=document.querySelector('#article-content a');
-          const rect=id=>document.getElementById(id).getBoundingClientRect();
-          const top=rect('back-to-top'), ai=rect('reader-ai'), original=rect('original-link');
-          const gap={left:ai.left,right:ai.right,top:ai.bottom,bottom:original.top};
-          return [top,gap].map(area=>{
-            for(const line of link.getClientRects()) {
-              const x=Math.max(line.left,area.left)+2, y=Math.max(line.top,area.top)+2;
-              if(x<Math.min(line.right,area.right)&&y<Math.min(line.bottom,area.bottom))
-                return {x,y,target:document.elementFromPoint(x,y)===link};
-            }
-            return null;
-          });
+          const dock=document.getElementById('reader-tools').getBoundingClientRect();
+          const line=[...link.getClientRects()].find(r=>r.top>=60 && r.bottom<dock.top);
+          if(!line)return [];
+          const x=line.left+2,y=line.top+2;
+          return [{x,y,target:document.elementFromPoint(x,y)===link}];
         }""")
-        assert all(hit and hit['target'] for hit in hits), hits
+        assert hits and all(hit['target'] for hit in hits), hits
         for hit in hits:
             with page.expect_popup() as popup:
                 page.mouse.click(hit['x'], hit['y'])
             popup.value.wait_for_load_state()
             assert popup.value.url == 'https://fixtures.example.org/prose-link'
             popup.value.close()
-        page.screenshot(path=str(out / f'{label}-prose-link-through-tools.png'))
+        page.screenshot(path=str(out / f'{label}-prose-link-above-dock.png'))
     return {'short': short, 'short_scroll_range': maximum, 'short_geometry_unchanged': True,
             'rich_content_geometry': geometry, 'top_slot_stable': True,
             'smooth_scroll_samples': len(positions), 'real_clipboard': True,
             'native_share_payload': True, 'original_new_tab_no_opener': True,
             'reduced_motion_top': True, 'safe_bottom_34': True,
-            'prose_links_through_slot_and_gap': hits or 'outside prose'}
+            'prose_links_above_dock': hits or 'outside prose'}
 
 
 def main():

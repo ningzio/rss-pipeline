@@ -8,7 +8,6 @@ use Chromium's real APIs. No production data, keys or external requests are used
 import argparse
 import json
 import os
-import re
 import socket
 import subprocess
 import tempfile
@@ -17,10 +16,10 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
 
-from browser_reader_views import ROOT, capture, load, no_overflow, source, view, wait_reader
+from browser_reader_continuity import wheel
+from browser_reader_today_filter import select_view
+from browser_reader_views import ROOT, capture, load, no_overflow, source, wait_reader
 from playwright.sync_api import expect, sync_playwright
-
-FADED = re.compile(r"\btools-hidden\b")
 
 
 def scroll(page, top):
@@ -32,17 +31,21 @@ def geometry(page):
     panel = page.locator("#reader-layer").bounding_box()
     tools = page.locator("#reader-tools").bounding_box()
     mobile = page.viewport_size["width"] < 768
-    right, bottom = (16, 12) if mobile else (24, 24)
-    assert abs(panel["x"] + panel["width"] - tools["x"] - tools["width"] - right) < 1
-    assert abs(panel["height"] - tools["y"] - tools["height"] - bottom) < 1
-    buttons = page.locator("#reader-tools > .reader-tool:visible")
+    expected_left = 0 if mobile else 252
+    expected_width = page.viewport_size["width"] - expected_left
+    expected_height = 117 if mobile or page.viewport_size["width"] <= 860 else 69
+    assert abs(panel["x"] - expected_left) < 1 and abs(panel["width"] - expected_width) < 1
+    assert abs(tools["x"] - expected_left) < 1 and abs(tools["width"] - expected_width) < 1
+    assert abs(tools["y"] + tools["height"] - page.viewport_size["height"]) < 1
+    assert abs(tools["height"] - expected_height) < 8, tools
+    buttons = page.locator("#reader-tools .reader-dock-actions > .reader-tool:visible")
     boxes = buttons.evaluate_all("nodes => nodes.map(e => {const r = e.getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height};})")
     for box in boxes:
-        assert box["width"] == box["height"] == 44, boxes
-        assert box["x"] == tools["x"], boxes
+        assert box["width"] >= 48 and box["height"] == 48, boxes
+        assert box["x"] >= tools["x"] and box["x"] + box["width"] <= tools["x"] + tools["width"], boxes
     for first, second in zip(boxes, boxes[1:]):
-        assert second["y"] - first["y"] - first["height"] == 10, boxes
-    assert buttons.evaluate_all("nodes => nodes.every(e => getComputedStyle(e).borderRadius === '50%' && !getComputedStyle(e).backgroundColor.includes('rgba'))")
+        assert second["x"] >= first["x"] + first["width"], boxes
+    assert buttons.evaluate_all("nodes => nodes.every(e => getComputedStyle(e).borderRadius === (e.id === 'back-to-top' ? '50%' : '9px') && !getComputedStyle(e).backgroundColor.includes('rgba'))")
     no_overflow(page)
     return {"panel": panel, "tools": tools, "buttons": boxes}
 
@@ -58,46 +61,70 @@ def check_tools(page, context, base, out, width, theme):
     scroller = page.locator("#article-view")
     tools = page.locator("#reader-tools")
     top_button = page.locator("#back-to-top")
-    expect(page.locator("#reader-dock, #dock-hotspot, #wake-tools, #previous-article, #next-article")).to_have_count(0)
+    expect(page.locator("#reader-dock-nav")).to_be_visible()
+    expect(page.locator("#reader-previous")).to_be_visible()
+    expect(page.locator("#reader-next")).to_be_visible()
+    expect(layer).to_have_attribute("aria-modal", "true" if width < 768 else "false")
     assert tools.evaluate("e => Array.from(e.children).map(n => n.id)") == [
-        "share-article", "original-link", "back-to-top",
+        "reader-dock-nav", "reader-dock-actions",
     ]
+    expect(page.locator("#reader-previous")).to_be_enabled()
+    expect(page.locator("#reader-next")).to_be_enabled()
+    expect(page.locator("#reader-dock-progress")).to_contain_text("3 / 18")
+    current_title = page.locator("#article-title").text_content()
+    previous_title = page.locator(".entry").nth(1).locator(".entry-title").text_content()
+    page.locator("#reader-previous").tap() if width < 768 else page.locator("#reader-previous").click()
+    expect(page.locator("#article-title")).to_have_text(previous_title)
+    expect(page.locator("#reader-next")).to_be_enabled()
+    page.locator("#reader-next").tap() if width < 768 else page.locator("#reader-next").click()
+    expect(page.locator("#article-title")).to_have_text(current_title)
+    if width >= 768:
+        active = page.locator(".rail-link.active").first
+        expected_active = "rgb(239, 244, 236)" if theme == "dark" else "rgb(21, 25, 24)"
+        assert active.evaluate("e => getComputedStyle(e).backgroundColor") == expected_active
+        active.hover()
+        assert active.evaluate("e => getComputedStyle(e).backgroundColor") == expected_active
     expect(page.locator("#listen-article, #reader-ai-slot, #article-audio-state")).to_have_count(0)
     expect(top_button).to_be_hidden()
     initial = geometry(page)
     capture(page, out, label, "top")
     # Stationary desktop tools must stay visible beyond the former idle timeout.
     page.wait_for_timeout(2600)
-    expect(layer).not_to_have_class(FADED)
-    page.mouse.move(5, 5)
+    expect(tools).to_have_css("opacity", "1")
     page.locator("#article-title").focus()
     height = scroller.evaluate("e => e.clientHeight")
     scroll(page, height - 16)
     expect(top_button).to_be_hidden()
-    scroll(page, height + 140)
-    expect(layer).to_have_class(FADED)
+    for _ in range(5):
+        wheel(page, 40)
+        page.wait_for_timeout(24)
     expect(top_button).not_to_have_attribute("hidden", "")
     expect(tools).to_have_css("opacity", "0")
+    expect(tools).to_have_js_property("inert", True)
     assert tools.evaluate("e => getComputedStyle(e).pointerEvents") == "none"
     capture(page, out, label, "down-faded")
     # Upward motion restores immediately; no desktop wake dot or second tap.
-    scroll(page, height + 108)
-    expect(layer).not_to_have_class(FADED)
+    wheel(page, -32)
     expect(tools).to_have_css("opacity", "1")
     expect(top_button).to_be_visible()
     scrolled = geometry(page)
     capture(page, out, label, "up-restored")
-    scroll(page, height + 260)
-    expect(layer).to_have_class(FADED)
-    expect(layer).not_to_have_class(FADED, timeout=1500)
-    expect(tools).to_have_css("opacity", "1")
-    capture(page, out, label, "idle-restored")
-    # A faded group remains reachable by keyboard, and focus keeps it visible.
-    scroll(page, height + 360)
-    expect(layer).to_have_class(FADED)
-    page.locator("#share-article").focus()
-    expect(layer).not_to_have_class(FADED)
+    for _ in range(3):
+        wheel(page, 40)
+        page.wait_for_timeout(24)
+    expect(tools).to_have_css("opacity", "0")
+    page.wait_for_timeout(700)
+    expect(tools).to_have_css("opacity", "0")
+    capture(page, out, label, "idle-hidden")
+    # Keyboard input reveals the inert dock before focus enters its controls.
     page.keyboard.press("Tab")
+    page.locator("#share-article").focus()
+    expect(tools).to_have_css("opacity", "1")
+    expect(tools).to_have_js_property("inert", False)
+    page.keyboard.press("Tab")
+    if page.locator("#reader-ai").is_visible():
+        expect(page.locator("#reader-ai")).to_be_focused()
+        page.keyboard.press("Tab")
     expect(page.locator("#original-link")).to_be_focused()
     page.keyboard.press("Tab")
     expect(top_button).to_be_focused()
@@ -146,6 +173,9 @@ def check_tools(page, context, base, out, width, theme):
     # A different article starts at the top; title-only/missing-link items work.
     page.locator(".entry").filter(has_text="只有标题").click()
     wait_reader(page)
+    expect(page.locator("#reader-previous")).to_be_enabled()
+    expect(page.locator("#reader-next")).to_be_disabled()
+    expect(page.locator("#reader-dock-progress")).to_contain_text("18 / 18")
     expect(page.locator("#share-article")).to_be_disabled()
     expect(page.locator("#original-link")).to_have_attribute("aria-disabled", "true")
     assert page.locator("#original-link").get_attribute("href") is None
@@ -154,17 +184,23 @@ def check_tools(page, context, base, out, width, theme):
     capture(page, out, label, "empty-body")
     page.keyboard.press("Escape")
     expect(layer).not_to_be_visible()
-    view(page, "notification")
+    select_view(page, "notification")
+    expect(page.locator(".entry")).to_have_count(2)
     page.locator(".entry").first.click()
     wait_reader(page)
     assert scroller.evaluate("e => e.scrollHeight === e.clientHeight")
     expect(top_button).to_be_hidden()
-    expect(layer).not_to_have_class(FADED)
+    expect(tools).to_have_css("opacity", "1")
+    if width >= 768:
+        page.locator('#view-rail [data-view="article"]').click()
+        expect(layer).to_be_hidden()
+        expect(page.locator("#timeline-title")).to_have_text("文章")
     return {"top_geometry": initial, "scrolled_geometry": scrolled,
-            "direction_and_idle_restore": True, "keyboard_reveals": True,
+            "desktop_sidebar_navigation": width >= 768,
+            "direction_reveals_and_idle_stays_hidden": True, "keyboard_reveals": True,
             "smooth_scroll_intermediate_positions": len(positions),
             "native_share_payload": True, "real_clipboard_fallbacks": True,
-            "original_new_tab_no_opener": True, "reader_audio_ai_entry_points_removed": True,
+            "original_new_tab_no_opener": True, "legacy_audio_ai_entry_points_removed": True,
             "missing_body_links_and_short_body": True}
 
 
@@ -174,19 +210,20 @@ def check_responsive(page, base, out):
     page.locator(".entry").nth(2).click()
     wait_reader(page)
     widths = {}
-    for width in (1600, 1200, 1024, 768, 390, 320):
+    for width in (1600, 1200, 1024, 861, 860, 811, 768, 390, 320):
         page.set_viewport_size({"width": width, "height": 844 if width < 768 else 1000})
         widths[str(width)] = geometry(page)
     page.set_viewport_size({"width": 390, "height": 844})
     page.evaluate("document.documentElement.style.setProperty('--safe-bottom','34px')")
     box = page.locator("#reader-tools").bounding_box()
-    assert abs(844 - box["y"] - box["height"] - 46) < 1
+    assert abs(box["y"] + box["height"] - 844) < 1
+    assert abs(box["height"] - 151) < 8
     capture(page, out, "390", "safe-area")
     page.evaluate("document.documentElement.style.removeProperty('--safe-bottom')")
     page.emulate_media(reduced_motion="reduce")
     expect(page.locator("#reader-tools")).to_have_css("transition-duration", "0s")
     scroll(page, 1250)
-    expect(page.locator("#reader-layer")).not_to_have_class(FADED, timeout=1500)
+    expect(page.locator("#reader-tools")).to_have_css("opacity", "1")
     page.locator("#back-to-top").click()
     expect(page.locator("#article-view")).to_have_js_property("scrollTop", 0)
     expect(page.locator("#back-to-top")).to_be_hidden()

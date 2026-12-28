@@ -121,10 +121,25 @@
       </article>
     </section>
     <div id="reader-tools" class="reader-tools" role="group" aria-label="阅读工具">
-      <button id="share-article" class="reader-tool icon" type="button" aria-label="分享文章" data-tip="分享" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 12V2.5m-3.5 3.5L10 2.5 13.5 6M6 8H4.5v9h11V8H14"/></svg></button>
-      <button id="reader-ai" class="reader-tool icon" type="button" aria-label="AI 助手" aria-haspopup="menu" aria-expanded="false" aria-controls="reader-ai-menu" data-tip="AI 助手" hidden>AI 助手</button>
-      <a id="original-link" class="reader-tool icon" target="_blank" rel="noopener noreferrer" aria-label="阅读原文" data-tip="阅读原文" aria-disabled="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M11 3h6v6m0-6-9 9M8 4H3v13h13v-5"/></svg></a>
-      <button id="back-to-top" class="reader-tool icon" type="button" aria-label="回到顶部" data-tip="回到顶部" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h12m-6 14V7m-5 5 5-5 5 5"/></svg></button>
+      <div id="reader-dock-nav" class="reader-dock-nav" role="group" aria-label="相邻文章">
+        <button id="reader-previous" class="reader-tool reader-dock-nav-control" type="button" aria-label="上一篇" title="上一篇" aria-keyshortcuts="K" disabled>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 4-6 6 6 6M6 10h11"/></svg>
+        </button>
+        <button id="reader-next" class="reader-tool reader-dock-nav-control" type="button" aria-label="下一篇" title="下一篇" aria-keyshortcuts="J" disabled>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 4 6 6-6 6m6-6H3"/></svg>
+        </button>
+        <span id="reader-dock-progress" class="reader-dock-progress" role="status">
+          <span id="reader-dock-position" class="reader-dock-position">当前阅读集合</span>
+          <span class="reader-dock-shortcut">J / K 相邻篇</span>
+          <span class="reader-dock-mobile-hint">触按切换</span>
+        </span>
+      </div>
+      <div id="reader-dock-actions" class="reader-dock-actions" role="group" aria-label="文章操作">
+        <button id="share-article" class="reader-tool icon" type="button" aria-label="分享文章" data-tip="分享" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 12V2.5m-3.5 3.5L10 2.5 13.5 6M6 8H4.5v9h11V8H14"/></svg><span>分享</span></button>
+        <button id="reader-ai" class="reader-tool" type="button" aria-label="AI 助手" aria-haspopup="menu" aria-expanded="false" aria-controls="reader-ai-menu" data-tip="AI 助手" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m10 2 1.6 5.1L17 9l-5.4 1.7L10 16l-1.6-5.3L3 9l5.4-1.9L10 2Zm5 10 .8 2.2L18 15l-2.2.8L15 18l-.8-2.2L12 15l2.2-.8L15 12Z"/></svg><span>AI 助手</span></button>
+        <a id="original-link" class="reader-tool icon" target="_blank" rel="noopener noreferrer" aria-label="阅读原文" data-tip="阅读原文" aria-disabled="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M11 3h6v6m0-6-9 9M8 4H3v13h13v-5"/></svg><span>原文</span></a>
+        <button id="back-to-top" class="reader-tool icon" type="button" aria-label="回到顶部" data-tip="回到顶部" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3h12m-6 14V7m-5 5 5-5 5 5"/></svg></button>
+      </div>
     </div>
     <div id="reader-ai-menu" class="reader-ai-menu" role="menu" aria-label="AI 助手" hidden>
       <button id="reader-ai-resume-summary" type="button" role="menuitem" hidden><span>继续查看总结</span></button>
