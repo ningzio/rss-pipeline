@@ -660,6 +660,129 @@ def pending_session_flow(browser, base, signed_in, leave=False):
             "requests_after_resolution": requests, "javascript_errors": errors}
 
 
+def session_race_flow(browser, base, action, next_subject, stale_status=200):
+    """Hold the AI session check while another tab confirms logout or a switch."""
+    context = authenticated_context(browser, 1440, 900, "light")
+    peer = context.new_page()
+    if next_subject is None:
+        peer.goto(base + "/reader")
+        expect(peer.locator("#reader-account")).to_have_attribute("aria-label", "账户菜单")
+        peer.route("**/reader/api/auth/logout", lambda r: r.fulfill(json={}))
+        peer.route("**/reader/api/auth/session", lambda r: r.fulfill(
+            json={"kind": "anonymous", "authenticated": False}))
+    else:
+        peer.goto(base + "/healthz")
+    page = context.new_page()
+    errors, expected_http, network, held = [], [], [], []
+
+    def console(message):
+        if message.type != "error":
+            return
+        if (stale_status in (401, 403) and str(stale_status) in message.text
+                and message.location["url"].endswith("/reader/api/auth/session")):
+            expected_http.append(message.text)
+        else:
+            errors.append(message.text)
+
+    page.on("console", console)
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("request", lambda r: network.append(r.url) if "/reader/api/ai/" in r.url else None)
+    article(page, base)
+    page.evaluate("""async () => {
+        const url = performance.getEntriesByType('resource')
+            .find(r => new URL(r.name).pathname === '/reader/assets/identity.js').name;
+        const {IdentityAdapter} = await import(url);
+        window.snapshot = () => {
+            const {status, subject} = IdentityAdapter.current();
+            return [status, subject];
+        };
+        window.transitions = [];
+        addEventListener('reader:identitychange', () => transitions.push(snapshot()));
+    }""")
+    initial = page.evaluate("snapshot()")
+    assert initial == ["authenticated", "fixture-user"]
+    observe_ai_surfaces(page)
+    open_menu(page)
+    session = "**/reader/api/auth/session"
+
+    def handle_session(route):
+        if not held:
+            held.append(route)
+        else:
+            route.fulfill(json={"kind": "user", "user": {"id": next_subject}, "authenticated": True}
+                          if next_subject else {"kind": "anonymous", "authenticated": False})
+
+    page.route(session, handle_session)
+    with page.expect_request(session):
+        page.locator("#reader-ai-" + action).click()
+    with page.expect_request(session):
+        if next_subject is None:
+            peer.locator("#reader-account").click()
+            peer.locator(".ac-menu").get_by_role("button", name="退出登录").click()
+            peer.locator(".ac-confirm").get_by_role("button", name="退出登录").click()
+        else:
+            peer.evaluate("""() => {
+                const channel = new BroadcastChannel('rss-reader:identity');
+                channel.postMessage({type:'check', explicit:true, logout:false});
+                channel.close();
+            }""")
+    expected = ["authenticated", next_subject] if next_subject else ["anonymous", None]
+    page.wait_for_function("state => transitions.some(t => t[0] === state[0] && t[1] === state[1])",
+                           arg=expected)
+    confirmed = page.evaluate("snapshot()")
+    assert confirmed == expected
+    first, = held
+    with page.expect_request_finished(lambda r: r == first.request):
+        first.fulfill(status=stale_status, json=(
+            {"kind": "user", "authenticated": True, "user": {"id": initial[1]}}
+            if stale_status == 200 else {"code": "account_disabled" if stale_status == 403
+                                         else "authentication_required"}))
+    page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    result = page.evaluate("""() => ({current: snapshot(), transitions,
+        surfaces: aiSurfaceChanges, fetches: __readerAIRequests.map(r => r.body.kind),
+        prompts: document.querySelectorAll('dialog.account-dialog[open]').length})""")
+    result.update(action=action, initial=initial, r2_confirmed=confirmed, r1_status=stale_status,
+                  network=network, errors=errors, expected_http=expected_http)
+    context.close()
+    assert result["current"] == expected and result["transitions"] == [expected], result
+    assert not result["surfaces"] and not result["fetches"] and not network and not errors, result
+    assert not result["prompts"], result
+    return result
+
+
+def session_failure_flow(browser, base, status):
+    context = authenticated_context(browser, 1440, 900, "light")
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
+    article(page, base)
+    observe_ai_surfaces(page)
+    open_menu(page)
+    page.evaluate("""status => {
+        const original = window.fetch;
+        window.fetch = async (url, init) => {
+            if (!String(url).endsWith('/reader/api/auth/session')) return original(url, init);
+            if (!status) throw new TypeError('offline fixture');
+            return new Response('{}', {status});
+        };
+    }""", status)
+    page.locator("#reader-ai-summary").click()
+    login = page.get_by_role("dialog", name="登录漫读")
+    if status:
+        expect(login).to_be_visible()
+        expect(page.locator("#reader-account")).to_have_attribute("aria-label", "登录")
+    else:
+        expect(page.locator("#share-toast")).to_contain_text("暂时无法确认登录状态")
+        expect(login).to_be_hidden()
+        expect(page.locator("#reader-account")).to_have_attribute("aria-label", "账户菜单")
+    assert not page.evaluate("aiSurfaceChanges.length || __readerAIRequests.length")
+    assert not errors, errors
+    context.close()
+    return {"session": status or "offline", "login": bool(status), "requests": 0,
+            "surface_changes": [], "javascript_errors": errors}
+
+
 def expired_session_flow(browser, base, kind, resume):
     context = authenticated_context(browser, 1440, 900, "light")
     page = context.new_page()
@@ -1152,6 +1275,13 @@ def main():
                              for width in (1440, 390) for theme in ("light", "dark")]
                     pending = [pending_session_flow(browser, base, signed_in, leave)
                                for signed_in, leave in ((True, False), (False, False), (True, True))]
+                    races = [
+                        session_race_flow(browser, base, action, subject, status)
+                        for action in ("summary", "translation-action")
+                        for subject, status in ((None, 200), ("fixture-B", 200), ("fixture-B", 401),
+                                                ("fixture-B", 403), ("fixture-user", 200))
+                    ]
+                    failures = [session_failure_flow(browser, base, status) for status in (401, 403, None)]
                     expired = [expired_session_flow(browser, base, kind, resume)
                                for kind in ("summary", "translation") for resume in (False, True)]
                     social = [social_ai_flow(browser, base, output, width) for width in (1440, 390)]
@@ -1171,6 +1301,7 @@ def main():
                            "chromium": browser_version,
                            "matrix": matrix, "guest": guest, "social": social,
                            "notification": notification, "pending": pending, "expired": expired,
+                           "session_races": races, "session_failures": failures,
                            "recovery_and_keyboard": recovery,
                            "responsive_drawer": responsive}
                 (output / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2))

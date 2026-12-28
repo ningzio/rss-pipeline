@@ -172,7 +172,8 @@ export function mountReaderAI(options) {
     setMenu(false);
     let identity;
     try {
-      identity = await refreshIdentity();
+      identity = await refreshIdentity({ discardStale: true });
+      if (identity === null) return;
     } catch (error) {
       if (action !== actionSequence) return;
       if (error.status !== 401 && error.status !== 403) {
