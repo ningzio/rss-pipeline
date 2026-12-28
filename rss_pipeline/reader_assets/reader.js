@@ -59,6 +59,8 @@ const TODAY_FILTER_VIEWS = new Set(["article", "social", "picture", "video", "po
 const state = {
   feeds: [],
   entries: [],
+  renderedEntries: [],
+  renderedTodayDay: "",
   activeView: "article",
   activeSource: "*",
   unreadOnly: false,
@@ -603,7 +605,10 @@ function syncReadUndo() {
 
 async function markWorkflowRead(event) {
   if (readUndoStarting) return;
-  const entries = filteredEntries();
+  // Never apply a newly computed date filter to an older list. Refresh first
+  // and require a fresh click when the rendered local day is stale.
+  if (ensureCurrentTodayResults()) return;
+  const entries = state.renderedEntries;
   readUndoStarting = true;
   dismissReadUndo();
   // The batch is durable only after asynchronous storage finishes. Show the
@@ -1187,6 +1192,27 @@ function filteredEntries() {
     ? entries.filter(entry => !isRead(entry)) : entries;
 }
 
+function ensureCurrentTodayResults() {
+  if (!state.todayOnly || !TODAY_FILTER_VIEWS.has(state.activeView)) return false;
+  const today = localDateKey(new Date());
+  if (state.renderedTodayDay === today) return false;
+  renderTimeline();
+  return true;
+}
+
+let todayRolloverTimer;
+function scheduleTodayRollover() {
+  clearTimeout(todayRolloverTimer);
+  const now = new Date();
+  const midnight = new Date(now);
+  midnight.setHours(24, 0, 0, 0);
+  todayRolloverTimer = setTimeout(() => {
+    ensureCurrentTodayResults();
+    scheduleTodayRollover();
+  }, Math.max(1, midnight.getTime() - now.getTime()));
+}
+scheduleTodayRollover();
+
 function renderMobileMore() {
   const pinned = new Set(state.mobileViews.slice(0, 4));
   const panel = $("mobile-more-views");
@@ -1470,6 +1496,8 @@ function renderTimeline() {
   renderFilters();
   audio.renderFilters();
   const entries = filteredEntries();
+  state.renderedEntries = entries.slice();
+  state.renderedTodayDay = localDateKey(new Date());
   media.reconcile(entries, state.activeView);
   const view = VIEWS.find((view) => view.id === state.activeView);
   const sources = sourcesForView();
@@ -2575,8 +2603,14 @@ document.fonts.ready.then(scheduleSocialClamps);
 $("mark-workflow-read").addEventListener("click", markWorkflowRead);
 $("undo-read").addEventListener("click", undoWorkflowRead);
 $("undo-read-countdown").addEventListener("click", undoWorkflowRead);
-document.addEventListener("visibilitychange", updateReadUndoCountdown);
-window.addEventListener("pageshow", updateReadUndoCountdown);
+document.addEventListener("visibilitychange", () => {
+  ensureCurrentTodayResults();
+  updateReadUndoCountdown();
+});
+window.addEventListener("pageshow", () => {
+  ensureCurrentTodayResults();
+  updateReadUndoCountdown();
+});
 
 $("back-to-list").addEventListener("click", closeReader);
 $("close-reader").addEventListener("click", closeReader);
