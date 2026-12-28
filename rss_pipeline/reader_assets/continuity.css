@@ -65,7 +65,6 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 .continuity .rail-link svg { display:none; }
 .continuity .rail-link { padding:4px 10px; gap:0; }
 .continuity .rail-link .count { display:block; position:static; font-size:11px; line-height:14px; color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
-.continuity .rail-link.active { background:var(--selected); color:var(--accent); font-weight:650; }
 .continuity .rail-settings { position:static; flex:none; width:44px; min-height:44px; height:44px; opacity:1; margin:0 0 0 auto; padding:0; }
 .continuity .rail-settings span { display:none; }
 .continuity .rail-account { display:flex; flex-direction:row; align-items:center; justify-content:center; gap:8px; width:auto; min-width:44px; min-height:44px; height:44px; margin:0; padding:8px 12px; border:0; border-radius:6px; background:none; color:var(--ink); font-size:14px; }
@@ -165,8 +164,21 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 }
 .continuity-reader .continuity-reader-only { display:flex; }
 .continuity-reader .reader-bar { position:absolute; inset:0 0 auto; height:var(--chrome-height); z-index:10; padding:var(--safe-top) 32px 0; border-bottom:1px solid var(--line); background:var(--page); display:flex; align-items:center; justify-content:space-between; gap:16px; }
-.continuity-reader .mobile-return { position:static; display:flex; align-items:center; gap:12px; min-width:44px; min-height:44px; max-width:55%; margin:0; padding:8px 8px 8px 0; border:0; background:none; color:var(--muted); font:14px/1.5 var(--ui); }
-.continuity-reader .mobile-return span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* Align the button in the first 64px (52px on mobile) without moving the article. */
+.continuity-reader .mobile-return {
+  position:static;
+  display:grid;
+  place-items:center;
+  flex:none;
+  width:44px;
+  height:44px;
+  margin:0 0 8px 4px;
+  padding:0;
+  border:0;
+  background:none;
+  color:var(--muted);
+}
+.continuity-reader .mobile-return svg { width:13px; height:13px; }
 .continuity-reader .reader-bar-actions { display:flex; align-items:center; gap:12px; }
 .continuity-reader .reader-pin { font-size:14px; }
 .continuity-reader [data-reader-pin][aria-pressed=true] { color:var(--accent); background:var(--selected); }
@@ -289,7 +301,6 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 @media(hover:hover) and (pointer:fine) {
   .continuity .rail-link:hover, .continuity .rail-account:hover, .continuity .continuity-source-row:hover,
   .continuity :is(.entry-with-audio,.continuity-entry-row) .entry:hover, .continuity .entry-filters button:hover { background:var(--surface); }
-  .continuity .rail-link.active:hover { background:var(--selected); }
   .continuity-reader .reader-tool:hover { background:var(--selected); color:var(--ink); }
 }
 /* Match the approved desktop dock button widths. */
@@ -368,7 +379,8 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
     grid-template-rows:var(--chrome-height) 1fr;
   }
   .continuity-reader .reader-bar { position:static; grid-area:1 / 1; padding:var(--safe-top) 4px 0 12px; gap:4px; }
-  .continuity-reader .mobile-return { font-size:13px; max-width:none; gap:8px; }
+  .continuity-reader .mobile-return { margin-left:2px; }
+  .continuity-reader .mobile-return svg { width:20px; height:20px; }
   .continuity-reader .reader-pin span { display:none; }
   .continuity-reader .reader-pin { min-width:44px; padding:8px; }
   .continuity-reader.reader-layer .reader-scroller { top:var(--chrome-height); height:auto; padding-top:0; }
@@ -412,11 +424,6 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
   .continuity #mark-workflow-read { font-size:11px; }
 }
 
-/* Preserve the approved dark active state when a desktop pointer hovers it. */
-.continuity .rail-link.active:hover { background:var(--ink); color:var(--page); }
-@media(prefers-color-scheme:dark) {
-  .continuity .rail-link.active:hover { background:#eff4ec; }
-}
 @media(prefers-reduced-motion:reduce) {
   .continuity .list-header { transform:none!important; opacity:1!important; will-change:auto; }
   .continuity-reader .reader-bar, .continuity-reader .reader-tools { will-change:auto; }
@@ -1088,11 +1095,12 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
 }
 .continuity .rail-link svg { display:block; flex:none; width:20px; height:20px; }
 .continuity .rail-link .count { margin-left:auto; font-size:12px; line-height:22px; }
-.continuity .rail-link.active { background:var(--ink); color:var(--page); font-weight:600; }
+.continuity .rail-link.active,
+.continuity .rail-link.active:hover { background:#19201c; color:#fff; font-weight:600; }
 .continuity .rail-link.active .count { padding:0 6px; border-radius:6px; background:var(--signal-lime); color:var(--signal-ink); }
 @media(prefers-color-scheme:dark) {
   .continuity .rail-link.active,
-  .continuity .rail-link.active:hover { background:#eff4ec; }
+  .continuity .rail-link.active:hover { background:#eff4ec; color:#202823; }
 }
 .continuity .sources {
   display:flex!important;
@@ -1614,7 +1622,7 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
   .continuity .bottom-link .count { margin:0; font-size:10px; line-height:12px; }
   .continuity .bottom-link.active { background:#f9eae6; color:var(--accent); }
   @media(prefers-color-scheme:dark) {
-    .continuity .bottom-link.active { background:#402c24; }
+    .continuity .bottom-link.active { background:#402c24; color:#ff8975; }
   }
   .continuity .feed-status, .continuity .loading-state { width:100%; padding:16px; }
   .continuity .date-label { width:100%; padding:0 16px 10px; }
