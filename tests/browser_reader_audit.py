@@ -72,6 +72,54 @@ def choose_workflow(page, feed):
     choose_source(page, title)
 
 
+def check_reader_layout(page, width):
+    mobile = width < 768
+    layer = page.locator("#reader-layer")
+    expect(layer).to_have_attribute("aria-modal", "true" if mobile else "false")
+    assert layer.evaluate("e => e.matches(':modal')") == mobile
+    expect(page.locator("#shell-root")).to_have_js_property("inert", mobile)
+    expect(page.locator("#timeline-view")).to_have_js_property("inert", True)
+    nav = page.locator("#view-rail")
+    if mobile:
+        expect(nav).to_be_hidden()
+        expect(page.locator("#view-bottom")).to_be_hidden()
+    else:
+        expect(nav).to_be_visible()
+        expect(nav.locator(".active")).to_be_visible()
+        nav.locator(".active").click(trial=True)
+        rail = page.locator(".rail").bounding_box()
+        assert rail["x"] == 0 and rail["width"] == 252, rail
+    box = layer.bounding_box()
+    assert box["x"] == (0 if mobile else 252) and box["x"] + box["width"] == width, box
+
+
+def check_reader_focus(page, width, opener):
+    expect(page.locator("#article-title")).to_be_focused()
+    back = page.locator("#back-to-list")
+    back.focus()
+    page.keyboard.press("Shift+Tab")
+    if width < 768:
+        # At scrollTop zero the original link is the last enabled control.
+        expect(page.locator("#original-link")).to_be_focused()
+        page.keyboard.press("Tab")
+        expect(back).to_be_focused()
+    else:
+        # Traverse the intervening source controls with real keyboard input.
+        expect(page.locator("#reader-layer:focus-within")).to_have_count(0)
+        for _ in range(10):
+            if page.locator(".rail :focus").count():
+                break
+            page.keyboard.press("Shift+Tab")
+        expect(page.locator(".rail :focus")).to_be_visible()
+        expect(page.locator("#reader-layer")).to_be_visible()
+    target = page.evaluate("document.activeElement.id")
+    close_reader(page)
+    expect(page.locator("#shell-root")).to_have_js_property("inert", False)
+    expect(page.locator("#timeline-view")).to_have_js_property("inert", False)
+    expect(opener).to_be_focused()
+    return target
+
+
 def walk(page, context, base, output, width, theme):
     label = f"{width}-{theme}"
     load(page, base)
@@ -108,16 +156,26 @@ def walk(page, context, base, output, width, theme):
     shot(page, output, f"R10-after-{label}-long-title")
 
     # R01: mobile and desktop have the same ordered article controls.
-    rows.first.click()
+    opener = rows.first
+    opener_key = opener.get_attribute("data-entry")
+    opener.click()
     # AI artifacts are separate; the published original body retains its heading.
     expect(page.locator("#article-content .content-label")).to_have_count(0)
     expect(page.locator("#article-content h2")).to_have_text("写入队列与背压")
     expect(page.locator("#article-body-empty")).to_be_hidden()
-    expect(page.locator("#reader-layer")).to_have_attribute("aria-modal", "true")
+    check_reader_layout(page, width)
     expect(page.locator("#back-to-list")).to_be_visible()
     expect(page.locator("#previous-article, #next-article")).to_have_count(0)
+    expect(page.locator("#reader-previous")).to_be_visible()
+    expect(page.locator("#reader-previous")).to_be_disabled()
+    expect(page.locator("#reader-next")).to_be_visible()
+    expect(page.locator("#reader-next")).to_be_enabled()
     shot(page, output, f"R01-after-{label}-article")
-    # R03: a modal reader owns its scroller. Return before refreshing the list.
+    focus_target = check_reader_focus(page, width, opener)
+    expect(opener).to_have_attribute("data-entry", opener_key)
+    opener.click()
+    expect(page.locator("#article-title")).to_be_focused()
+    # R03: the reader owns its scroller. Return before refreshing the list.
     content = page.locator("#article-content")
     page.locator("#article-view").evaluate("e => e.scrollTop = 920")
     before = page.locator("#article-view").evaluate("e => e.scrollTop")
@@ -265,9 +323,10 @@ def walk(page, context, base, output, width, theme):
     shot(page, output, f"R15-after-{label}-empty-body")
     # Responsive switches and direct links keep the selected article reachable.
     direct = page.url
-    for breakpoint in (1024, 1023, 390, 1440):
+    for breakpoint in (1024, 1023, 768, 767, 390, 1440):
         page.set_viewport_size({"width": breakpoint, "height": 844})
         expect(page.locator("#article-view")).to_be_visible()
+        check_reader_layout(page, breakpoint)
         no_overflow(page)
     page.set_viewport_size({"width": width, "height": 1000 if width == 1440 else 844})
     page.goto(direct.replace("?audit=first-failure", "?audit=deep-link"))
@@ -294,6 +353,8 @@ def walk(page, context, base, output, width, theme):
     expect(page.locator("#reader-notice")).to_be_hidden()
     no_overflow(page)
     return {"viewport": width, "theme": theme,
+            "reader_focus": {"entered": "article-title", "tab_sequence_end": focus_target,
+                             "restored_to": opener_key},
             "article_scroll_before_reload_and_after_reopen": [before, after],
             "list_scroll_preserved_on_refresh": before_list,
             "image_measurements": {"small": small_image, "photo": photo},
