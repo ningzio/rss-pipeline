@@ -203,12 +203,25 @@ def walk(page, context, base, output, width, theme):
     assert after == 0  # A new opening starts at the beginning; reload restores it.
     shot(page, output, f"R03-after-{label}-refresh-reset")
     # Code and wide tables scroll within their own blocks, never the document.
+    scrolls = {}
     for selector in ("pre", ".article-table"):
         block = content.locator(selector)
-        assert block.evaluate("e => e.scrollWidth > e.clientWidth")
+        metrics = block.evaluate("""e => ({
+            clientWidth: e.clientWidth, scrollWidth: e.scrollWidth, before: e.scrollLeft
+        })""")
+        assert metrics["scrollWidth"] > metrics["clientWidth"], (selector, metrics)
+        assert metrics["before"] == 0, (selector, metrics)
         block.evaluate("e => e.scrollLeft = 150")
-        assert block.evaluate("e => e.scrollLeft") > 0
+        metrics["after"] = block.evaluate("e => e.scrollLeft")
+        assert metrics["after"] > 0, (selector, metrics)
+        scrolls[selector] = metrics
+        for sibling in ("pre", ".article-table"):
+            expected = scrolls[sibling]["after"] if sibling in scrolls else 0
+            expect(content.locator(sibling)).to_have_js_property("scrollLeft", expected)
+        expect(page.locator("#article-view")).to_have_js_property("scrollLeft", 0)
+        assert page.evaluate("window.scrollX") == 0
     no_overflow(page)
+    print(label, "independent horizontal scrolling passed", scrolls)
     if width == 1440:
         page.keyboard.press("j")
         expect(page.locator("#article-title")).to_have_text("Small tools, long lives")
@@ -353,6 +366,7 @@ def walk(page, context, base, output, width, theme):
     expect(page.locator("#reader-notice")).to_be_hidden()
     no_overflow(page)
     return {"viewport": width, "theme": theme,
+            "independent_scroll": scrolls,
             "reader_focus": {"entered": "article-title", "tab_sequence_end": focus_target,
                              "restored_to": opener_key},
             "article_scroll_before_reload_and_after_reopen": [before, after],
