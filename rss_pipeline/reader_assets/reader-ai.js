@@ -110,11 +110,20 @@ export function mountReaderAI(options) {
   const panelHead = panel.querySelector(".reader-ai-panel-head");
   const panelTitle = panel.querySelector("#reader-ai-panel-title");
   const panelCaption = panel.querySelector("#reader-ai-panel-caption");
+  const menuDock = trigger.closest("#reader-tools");
   let sheetGesture = null;
 
+  const positionMenu = () => {
+    if (menu.hidden || !menuDock) return;
+    const dockTop = menuDock.getBoundingClientRect().top;
+    const clearance = Math.max(8, Math.ceil(window.innerHeight - dockTop + 8));
+    menu.style.setProperty("--reader-ai-menu-clearance", `${clearance}px`);
+  };
   const setMenu = open => {
     menu.hidden = !open;
     trigger.setAttribute("aria-expanded", String(open));
+    if (open) positionMenu();
+    else menu.style.removeProperty("--reader-ai-menu-clearance");
   };
   function abortRequest() {
     requestSequence++;
@@ -127,11 +136,10 @@ export function mountReaderAI(options) {
     restoreFocus = null;
   }
   function syncPanelMode() {
-    if (panel.hidden || panel.open && panel.matches(":modal") === mobile.matches) return;
+    if (panel.hidden || panel.open && panel.matches(":modal")) return;
     const focused = panel.contains(document.activeElement) ? document.activeElement : null;
     if (panel.open) panel.close();
-    if (mobile.matches) panel.showModal();
-    else panel.show();
+    panel.showModal();
     focused?.focus({ preventScroll: true });
   }
   function closePanel(focus = true) {
@@ -468,7 +476,7 @@ export function mountReaderAI(options) {
   });
   panel.addEventListener("keydown", event => {
     if (event.key !== "Tab" || !panel.matches(":modal")) return;
-    // The reader has its own Tab loop. A modal sheet owns the inner loop.
+    // The reader has its own Tab loop. The modal AI surface owns the inner loop.
     event.stopPropagation();
     const targets = [...panel.querySelectorAll("button, a[href], [tabindex='0']")]
       .filter(node => !node.disabled && node.getClientRects().length
@@ -514,7 +522,9 @@ export function mountReaderAI(options) {
     } catch { summaryStatus.textContent = "无法访问剪贴板，请手动选择总结文本复制。"; }
   });
   window.addEventListener("pagehide", suspend);
-  mobile.addEventListener("change", () => { syncTranslationOrder(); syncPanelMode(); });
+  mobile.addEventListener("change", () => { syncTranslationOrder(); syncPanelMode(); positionMenu(); });
+  window.addEventListener("resize", positionMenu, { passive: true });
+  window.visualViewport?.addEventListener("resize", positionMenu, { passive: true });
   window.addEventListener("reader:identitychange", () => {
     suspend();
   });

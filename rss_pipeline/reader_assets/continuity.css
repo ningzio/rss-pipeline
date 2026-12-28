@@ -235,7 +235,17 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 .continuity-reader .reader-dock-actions > .reader-tool svg { flex:none; width:16px; height:16px; }
 .continuity-reader .reader-dock-actions > .reader-tool:hover { background:var(--selected); }
 .continuity-reader .reader-dock-actions > .reader-tool[hidden] { display:none!important; }
-.continuity-reader #reader-ai.reader-tool { color:var(--accent); font:600 13px/1 var(--ui); }
+.continuity-reader #reader-ai.reader-tool {
+  border-color:var(--accent); background:var(--accent); color:var(--page);
+  font:600 13px/1 var(--ui);
+}
+.continuity-reader #reader-ai.reader-tool:hover { border-color:var(--accent); background:var(--accent); color:var(--page); filter:brightness(.94); }
+@media(prefers-color-scheme:dark) {
+  .continuity-reader #reader-ai.reader-tool,
+  .continuity-reader #reader-ai.reader-tool:hover {
+    border-color:#ff8975; background:#ff8975;
+  }
+}
 .continuity-reader #back-to-top.reader-tool { width:48px; min-width:48px; padding:0; border-radius:50%; }
 .continuity-reader .reader-dock-actions > .reader-tool:disabled,
 .continuity-reader .reader-dock-actions > .reader-tool[aria-disabled="true"] { opacity:.55; }
@@ -260,12 +270,12 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 }
 /* Match the approved desktop dock button widths. */
 @media(min-width:1440px) {
-  body:not(.reader-ai-panel-open) .continuity-reader :is(#share-article, #original-link) { width:81px; }
-  body:not(.reader-ai-panel-open) .continuity-reader #reader-ai { width:98px; }
+  .continuity-reader :is(#share-article, #original-link) { width:81px; }
+  .continuity-reader #reader-ai { width:98px; }
 }
 @media(min-width:1101px) {
   /* Keep the reading column at the approved viewport anchor beside the 252px rail. */
-  body:not(.reader-ai-panel-open) .continuity-reader .reader-article {
+  .continuity-reader .reader-article {
     margin-inline-start:max(22px, calc((100vw - 720px) / 2 + 40px - var(--sidebar-width,252px) - 10px));
   }
   /* The heading can extend beyond the prose, leaving room for the tool rail.

@@ -20,6 +20,10 @@ from urllib.request import urlopen
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
+APPROVED_DRAWER_BOUNDS = {
+    1440: {"x": 1010, "y": 0, "width": 430, "height": 900},
+    390: {"x": 0, "y": 448.266, "width": 390, "height": 395.734},
+}
 
 
 def authenticated_context(browser, width, height, theme, *, signed_in=True):
@@ -167,6 +171,41 @@ def set_mock(page, mock):
 def open_menu(page):
     page.locator("#reader-ai").click()
     expect(page.locator("#reader-ai-menu")).to_be_visible()
+
+
+def menu_bounds_clear_of_dock(page):
+    menu = page.locator("#reader-ai-menu").bounding_box()
+    dock = page.locator("#reader-tools").bounding_box()
+    assert menu and dock, (menu, dock)
+    assert menu["y"] + menu["height"] <= dock["y"] - 1, (menu, dock)
+    return {"menu": menu, "dock": dock}
+
+
+def drawer_bounds(page, width, height):
+    box = page.locator("#reader-ai-panel").bounding_box()
+    assert box, "AI drawer must have a visible bounding box"
+    assert page.locator("#reader-ai-panel").evaluate('e => e.matches(":modal")')
+    assert abs(box["x"] + box["width"] - width) <= 1, box
+    if width < 768:
+        assert abs(box["y"] + box["height"] - height) <= 1, box
+    else:
+        assert abs(box["y"]) <= 1 and abs(box["height"] - height) <= 1, box
+    expected = APPROVED_DRAWER_BOUNDS.get(width)
+    if expected:
+        for key in ("x", "y", "height"):
+            assert abs(box[key] - expected[key]) <= 8, (key, expected, box)
+        width_error = abs(box["width"] - expected["width"]) / expected["width"]
+        assert width_error <= .02, (expected, box, width_error)
+    return {key: round(box[key], 3) for key in ("x", "y", "width", "height")}
+
+
+def assert_article_unchanged(page, html, box, scroll_top):
+    assert page.locator("#article-content").inner_html() == html
+    assert page.locator("#article-view").evaluate("e => e.scrollTop") == scroll_top
+    current = page.locator(".reader-article").bounding_box()
+    assert current, "article must remain laid out behind the AI drawer"
+    for key in ("x", "y", "width", "height"):
+        assert abs(current[key] - box[key]) <= .5, (key, box, current)
 
 
 def ai_keeps_article(page, surface):
@@ -324,9 +363,14 @@ def signed_in_flow(browser, base, output, width, theme):
     page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
     article(page, base)
     original_content = page.locator("#article-content").text_content()
+    original_html = page.locator("#article-content").inner_html()
+    original_article_box = page.locator(".reader-article").bounding_box()
+    original_scroll_top = page.locator("#article-view").evaluate("e => e.scrollTop")
     assert "AI 摘要" not in original_content
-    expect(page.locator("#reader-tools > :visible")).to_have_count(3)
-    assert page.locator("#reader-tools").evaluate("e => [...e.children].map(n => n.id)") == [
+    expected_ai_fill = "rgb(184, 50, 36)" if theme == "light" else "rgb(255, 137, 117)"
+    assert page.locator("#reader-ai").evaluate("e => getComputedStyle(e).backgroundColor") == expected_ai_fill
+    expect(page.locator("#reader-dock-actions > :visible")).to_have_count(3)
+    assert page.locator("#reader-dock-actions").evaluate("e => [...e.children].map(n => n.id)") == [
         "share-article", "reader-ai", "original-link", "back-to-top",
     ]
     assert page.locator("#reader-ai-menu [role='menuitem']").count() == 4
@@ -338,6 +382,7 @@ def signed_in_flow(browser, base, output, width, theme):
     set_mock(page, cached_summary())
     open_menu(page)
     expect(page.locator("#reader-ai-menu [role='menuitem']:visible")).to_have_count(2)
+    menu_dock_bounds = menu_bounds_clear_of_dock(page)
     no_overflow(page)
     capture(page, output, f"{width}-{theme}-menu.png")
     page.locator("#reader-ai-summary").click()
@@ -346,21 +391,23 @@ def signed_in_flow(browser, base, output, width, theme):
     assert page.locator("#article-content").text_content() == original_content
     no_overflow(page)
     summary_box = page.locator("#reader-ai-panel").bounding_box()
+    measured_drawer = drawer_bounds(page, width, height)
     heading_box = page.locator('#reader-ai-panel-title').bounding_box()
     expect(page.locator('#reader-ai-panel .reader-ai-mark')).to_have_count(0)
     status_box = page.locator('#reader-ai-summary-status').bounding_box()
     assert abs(heading_box['x'] - status_box['x']) < .5, (heading_box, status_box)
     article_box = page.locator(".reader-article").bounding_box()
-    if width >= 768:
-        assert article_box["x"] + article_box["width"] <= summary_box["x"], (article_box, summary_box)
-    else:
+    assert_article_unchanged(page, original_html, original_article_box, original_scroll_top)
+    assert page.locator("#reader-ai-panel").evaluate('e => e.matches(":modal")')
+    page.locator('#reader-ai-panel-close').focus()
+    for _ in range(8):
+        page.keyboard.press('Tab')
+        assert page.locator('#reader-ai-panel').evaluate('e => e.contains(document.activeElement)')
+    page.locator('#reader-ai-panel-close').focus()
+    if width < 768:
         assert summary_box["x"] == 0 and summary_box["width"] == width
         assert abs(summary_box["y"] + summary_box["height"] - height) <= 1
         expect(page.locator('#reader-tools')).to_be_hidden()
-        for _ in range(8):
-            page.keyboard.press('Tab')
-            assert page.locator('#reader-ai-panel').evaluate('e => e.contains(document.activeElement)')
-        page.locator('#reader-ai-panel-close').focus()
     capture(page, output, f"{width}-{theme}-summary-instant.png")
     ai_keeps_article(page, '#reader-ai-panel')
     summary_request = check_request(page, 0, "summary")
@@ -502,6 +549,8 @@ def signed_in_flow(browser, base, output, width, theme):
     context.close()
     return {"viewport": [width, height], "theme": theme, "requests": 7,
             "summary_bounds": summary_box, "article_bounds": article_box,
+            "approved_drawer_measurement": measured_drawer,
+            "menu_and_dock_bounds": menu_dock_bounds,
             "translation_layout": "columns" if width >= 768 else "stacked_with_priority_switch",
             "translation_axes": translation_axes,
             "overflow": False, "javascript_errors": errors}
@@ -808,7 +857,10 @@ def recovery_and_keyboard_flow(browser, base, output):
     expect(page.locator("#reader-ai-summary-waiting")).to_be_visible()
     waiting_request = page.evaluate("window.__readerAIRequests.length - 1")
     expect(page.locator(".reader-ai-shimmer span").first).to_have_css("animation-name", "none")
-    expect(page.locator("#reader-ai-panel")).to_have_css("border-radius", "6px")
+    expect(page.locator("#reader-ai-panel")).to_have_css("border-top-left-radius", "16px")
+    expect(page.locator("#reader-ai-panel")).to_have_css(
+        "border-top-right-radius", "0px" if page.viewport_size["width"] >= 768 else "16px",
+    )
     page.locator("#reader-ai-panel-close").click()
     assert waiting_request not in page.evaluate("window.__readerAIAborts")
     open_menu(page)
@@ -902,6 +954,7 @@ def recovery_and_keyboard_flow(browser, base, output):
     page.locator("#reader-ai-summary").click()
     expect(page.locator("#reader-ai-summary-error")).to_be_visible()
     expect(page.locator("#reader-ai-login-guide")).to_have_count(0)
+    page.locator("#reader-ai-panel-close").click()
 
     # Leaving the article aborts its generation and clears the AI surface.
     set_mock(page, streaming_response("summary", [event("delta", {"text": "旧文章结果"}, 1600)]))
@@ -909,6 +962,7 @@ def recovery_and_keyboard_flow(browser, base, output):
     page.locator("#reader-ai-summary").click()
     expect(page.locator("#reader-ai-summary-waiting")).to_be_visible()
     last_request = page.evaluate("window.__readerAIRequests.length - 1")
+    page.locator("#reader-ai-panel-close").click()
     page.locator("#back-to-list").click()
     expect(page.locator("#reader-layer")).to_be_hidden()
     assert last_request in page.evaluate("window.__readerAIAborts")
@@ -922,6 +976,54 @@ def recovery_and_keyboard_flow(browser, base, output):
             "translation_retry": True, "http_503_inline_error": True, "parser": parser_results,
             "mobile_dom_and_tab_priority": True, "desktop_order_restored_on_resize": True,
             'translation_checks': translation_checks, "javascript_errors": errors}
+
+
+def responsive_drawer_flow(browser, base, output, width, height, theme, *, safe_bottom=False):
+    context = authenticated_context(browser, width, height, theme)
+    if safe_bottom:
+        def add_safe_area(route):
+            response = route.fetch()
+            route.fulfill(
+                response=response,
+                body=response.body() + b"\n#shell-root{--safe-bottom:34px!important}\n",
+            )
+        context.route("**/reader/assets/continuity.css*", add_safe_area)
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
+    article(page, base)
+    if safe_bottom:
+        assert page.locator("#shell-root").evaluate(
+            "e => getComputedStyle(e).getPropertyValue('--safe-bottom').trim()"
+        ) == "34px"
+    original_html = page.locator("#article-content").inner_html()
+    original_article_box = page.locator(".reader-article").bounding_box()
+    original_scroll_top = page.locator("#article-view").evaluate("e => e.scrollTop")
+
+    open_menu(page)
+    menu_dock_bounds = menu_bounds_clear_of_dock(page)
+    assert page.evaluate("window.__readerAIRequests.length") == 0
+    set_mock(page, cached_summary())
+    page.locator("#reader-ai-summary").click()
+    expect(page.locator("#reader-ai-summary-status")).to_have_text("总结已完成 · 原文未被改写")
+    measured = drawer_bounds(page, width, height)
+    assert_article_unchanged(page, original_html, original_article_box, original_scroll_top)
+    no_overflow(page)
+    capture(page, output, f"T774-c2-{width}x{height}-{theme}-drawer.png")
+
+    page.locator("#reader-ai-panel-close").click()
+    expect(page.locator("#reader-ai-panel")).to_be_hidden()
+    expect(page.locator("#reader-ai")).to_be_focused()
+    assert_article_unchanged(page, original_html, original_article_box, original_scroll_top)
+    assert page.evaluate("window.__readerAIRequests.length") == 1
+    assert not errors, errors
+    context.close()
+    return {
+        "viewport": [width, height], "theme": theme, "safe_bottom_34px": safe_bottom,
+        "drawer_bounds": measured, "menu_and_dock_bounds": menu_dock_bounds,
+        "article_unchanged": True, "focus_restored": True, "javascript_errors": errors,
+    }
 
 
 def main():
@@ -970,12 +1072,21 @@ def main():
                     notification = [notification_ai_flow(browser, base, output, 1440, signed_in=True),
                                     notification_ai_flow(browser, base, output, 390, signed_in=False)]
                     recovery = recovery_and_keyboard_flow(browser, base, output)
+                    responsive = [
+                        responsive_drawer_flow(
+                            browser, base, output, width, height, theme,
+                            safe_bottom=(width == 390),
+                        )
+                        for width, height in ((1024, 900), (861, 900), (768, 900), (844, 390), (390, 844))
+                        for theme in ("light", "dark")
+                    ]
                     browser.close()
                 results = {"fixture": "isolated SQLite + synthetic RSS + contract-shaped in-browser SSE mocks",
                            "chromium": browser_version,
                            "matrix": matrix, "guest": guest, "social": social,
                            "notification": notification,
-                           "recovery_and_keyboard": recovery}
+                           "recovery_and_keyboard": recovery,
+                           "responsive_drawer": responsive}
                 (output / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2))
                 print(json.dumps(results, ensure_ascii=False, indent=2))
             finally:
