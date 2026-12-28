@@ -94,7 +94,8 @@ def article_layout(page, out, label):
         assert abs(box['height'] - height) < 1, (selector, box)
     assert body.locator('table').bounding_box()['width'] == 680
     assert body.locator('.article-table').get_attribute('aria-label') == '可横向滚动的表格'
-    expect(body.locator('[tabindex="0"]')).to_have_count(1)
+    expect(body.locator('.article-table[tabindex="0"]')).to_have_count(1)
+    assert body.locator('.article-table').evaluate('e=>e.parentElement.tabIndex') == -1
     results = []
     for index, (width, height) in enumerate(IMAGE_SIZES):
         image = body.locator('img').nth(index)
