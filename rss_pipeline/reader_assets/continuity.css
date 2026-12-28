@@ -224,9 +224,8 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 }
 #article-content .article-table { max-width:100%; overflow:auto; overscroll-behavior-x:contain; }
 #article-content .article-table > table {
-  display:table; max-width:none; margin:0; font:13px/1.95 var(--ui);
+  display:table; min-width:680px; max-width:none; margin:0; font:13px/1.95 var(--ui);
 }
-#article-content .article-table > table { min-width:680px; }
 #article-content .article-table :is(th, td) { min-width:5em; padding:12px; border:1px solid var(--line); }
 #article-content .article-table th { font-weight:700; background:none; }
 .continuity-reader .reader-tools {

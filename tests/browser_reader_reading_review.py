@@ -93,9 +93,12 @@ def article_layout(page, out, label):
         box = body.locator(selector).bounding_box()
         assert abs(box['height'] - height) < 1, (selector, box)
     assert body.locator('table').bounding_box()['width'] == 680
-    assert body.locator('.article-table').get_attribute('aria-label') == '可横向滚动的表格'
-    expect(body.locator('.article-table[tabindex="0"]')).to_have_count(1)
-    assert body.locator('.article-table').evaluate('e=>e.parentElement.tabIndex') == -1
+    viewport = body.get_by_role('region', name='可横向滚动的表格')
+    expect(viewport).to_have_attribute('tabindex', '0')
+    assert viewport.evaluate('e=>e.parentElement.tabIndex') == -1
+    if mobile:
+        viewport.press('ArrowRight')
+        page.wait_for_function("document.querySelector('.article-table').scrollLeft > 0")
     results = []
     for index, (width, height) in enumerate(IMAGE_SIZES):
         image = body.locator('img').nth(index)
@@ -327,7 +330,8 @@ def main():
             def capture_console_error(message):
                 if message.type != 'error':
                     return
-                if '503 (Service Unavailable)' in message.text:
+                if ('503 (Service Unavailable)' in message.text
+                        and message.location['url'].endswith('/reader/api/ai/generate')):
                     expected_ai_console_errors.append(message.text)
                 else:
                     console_errors.append(message.text)
