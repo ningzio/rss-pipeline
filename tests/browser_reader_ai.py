@@ -985,7 +985,7 @@ def responsive_drawer_flow(browser, base, output, width, height, theme, *, safe_
             response = route.fetch()
             route.fulfill(
                 response=response,
-                body=response.body() + b"\n#shell-root{--safe-bottom:34px!important}\n",
+                body=response.body() + b"\n:root{--safe-bottom:34px!important}\n",
             )
         context.route("**/reader/assets/continuity.css*", add_safe_area)
     page = context.new_page()
@@ -994,9 +994,10 @@ def responsive_drawer_flow(browser, base, output, width, height, theme, *, safe_
     page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
     article(page, base)
     if safe_bottom:
-        assert page.locator("#shell-root").evaluate(
+        assert page.locator("#reader-layer").evaluate(
             "e => getComputedStyle(e).getPropertyValue('--safe-bottom').trim()"
         ) == "34px"
+        expect(page.locator("#reader-tools")).to_have_css("padding-bottom", "42px")
     original_html = page.locator("#article-content").inner_html()
     original_article_box = page.locator(".reader-article").bounding_box()
     original_scroll_top = page.locator("#article-view").evaluate("e => e.scrollTop")
@@ -1008,6 +1009,8 @@ def responsive_drawer_flow(browser, base, output, width, height, theme, *, safe_
     page.locator("#reader-ai-summary").click()
     expect(page.locator("#reader-ai-summary-status")).to_have_text("总结已完成 · 原文未被改写")
     measured = drawer_bounds(page, width, height)
+    if safe_bottom:
+        expect(page.locator("#reader-ai-panel")).to_have_css("padding-bottom", "34px")
     assert_article_unchanged(page, original_html, original_article_box, original_scroll_top)
     no_overflow(page)
     capture(page, output, f"T774-c2-{width}x{height}-{theme}-drawer.png")
