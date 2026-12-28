@@ -117,7 +117,7 @@ def check(page, context, base, out, label):
     # Code and tables own their horizontal scroll, leaving the article column fixed.
     geometry = article_geometry(page)
     assert geometry['width'] == geometry['viewport'], geometry
-    for selector in ['pre', 'table']:
+    for selector in ['pre', '.article-table']:
         box = page.locator('#article-content ' + selector)
         assert box.evaluate('e=>e.scrollWidth>e.clientWidth'), selector
         box.evaluate('e=>e.scrollLeft=100')
