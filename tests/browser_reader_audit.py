@@ -129,8 +129,10 @@ def walk(page, context, base, output, width, theme):
 
     # R08: a long workflow title must leave the unread count legible.
     choose_workflow(page, "world")
-    summary = "#continuity-summary"
-    assert page.locator(summary).bounding_box()["height"] < 24
+    summary = page.locator("#unread-summary" if width < 768 else "#continuity-summary")
+    expect(summary).to_be_visible()
+    expect(summary).to_have_text("3 篇未读")
+    assert summary.bounding_box()["height"] < 24
     no_overflow(page)
     shot(page, output, f"R08-after-{label}-long-workflow")
 
