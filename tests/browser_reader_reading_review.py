@@ -113,6 +113,7 @@ def article_layout(page):
         expect(full).to_have_css('object-fit', 'contain')
         assert full.evaluate('e=>[e.naturalWidth,e.naturalHeight]') == [width, height]
         assert full.get_attribute('src') == image.get_attribute('src')
+        page.screenshot(path=str(out / f'{label}-full-original-{width}x{height}.png'))
         page.locator('#lightbox-close').click()
         expect(image).to_be_focused()
     # The error-state AI drawer remains independent of article geometry.
@@ -129,8 +130,10 @@ def article_layout(page):
     assert article_geometry(page) == article
     assert body.evaluate('e=>e.innerHTML') == html
     assert page.locator('#article-view').evaluate('e=>e.scrollTop') == scroll
+    page.screenshot(path=str(out / f'{label}-drawer-open.png'))
     page.locator('#reader-ai-panel-close').click()
     expect(page.locator('#reader-ai')).to_be_focused()
+    page.screenshot(path=str(out / f'{label}-drawer-closed.png'))
     geometry = article_geometry(page)
     assert geometry['width'] == geometry['viewport'], geometry
     page.go_back()
