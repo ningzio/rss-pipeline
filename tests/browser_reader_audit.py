@@ -146,6 +146,34 @@ def check_list_navigation(page, width, theme):
     }[mobile, theme]
     expect(active).to_have_css("background-color", background)
     expect(active).to_have_css("color", foreground)
+    count = active.locator(".count")
+    expect(count).to_have_count(1)
+    if mobile:
+        # The approved mobile navigation has no per-view count. Keep the existing
+        # candidate count and verify its text against the active button fill.
+        expect(count).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+        expect(count).to_have_css("color", foreground)
+        contrast = count.evaluate("""e => {
+          const rgb = value => (value.match(/[\\d.]+/g) || []).slice(0, 3).map(Number);
+          const luminance = color => {
+            const channels = rgb(color).map(value => {
+              const channel = value / 255;
+              return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+            });
+            return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+          };
+          const background = luminance(getComputedStyle(e.parentElement).backgroundColor);
+          const text = luminance(getComputedStyle(e).color);
+          return (Math.max(background, text) + 0.05) / (Math.min(background, text) + 0.05);
+        }""")
+        assert contrast >= 4.5, contrast
+    else:
+        badge_background, badge_foreground = {
+            "light": ("rgb(215, 239, 113)", "rgb(53, 68, 27)"),
+            "dark": ("rgb(202, 223, 102)", "rgb(45, 57, 19)"),
+        }[theme]
+        expect(count).to_have_css("background-color", badge_background)
+        expect(count).to_have_css("color", badge_foreground)
     active.hover()
     expect(active).to_have_css("background-color", background)
     expect(active).to_have_css("color", foreground)

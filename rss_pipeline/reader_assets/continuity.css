@@ -1097,10 +1097,11 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
 .continuity .rail-link .count { margin-left:auto; font-size:12px; line-height:22px; }
 .continuity .rail-link.active,
 .continuity .rail-link.active:hover { background:#19201c; color:#fff; font-weight:600; }
-.continuity .rail-link.active .count { padding:0 6px; border-radius:6px; background:var(--signal-lime); color:var(--signal-ink); }
+.continuity .rail-link.active .count { padding:0 6px; border-radius:6px; background:var(--signal-lime); color:#35441b; }
 @media(prefers-color-scheme:dark) {
   .continuity .rail-link.active,
   .continuity .rail-link.active:hover { background:#eff4ec; color:#202823; }
+  .continuity .rail-link.active .count { color:#2d3913; }
 }
 .continuity .sources {
   display:flex!important;
