@@ -101,6 +101,11 @@ def check_reader_focus(page, width, opener):
     expect(page.locator("#article-title")).to_be_focused()
     entered = page.evaluate("document.activeElement.id")
     back = page.locator("#back-to-list")
+    expect(back).to_have_accessible_name("返回列表")
+    box = back.bounding_box()
+    x, y = (14, 3.5) if width < 768 else (288, 9.5)
+    assert box["width"] == box["height"] == 44, box
+    assert abs(box["x"] - x) <= 8 and abs(box["y"] - y) <= 8, box
     back.focus()
     page.keyboard.press("Shift+Tab")
     reverse_target = page.evaluate("document.activeElement.id")
@@ -127,9 +132,30 @@ def check_reader_focus(page, width, opener):
             "restored_to": opener.get_attribute("data-entry")}
 
 
+def check_list_navigation(page, width, theme):
+    expect(page.locator("#timeline-heading")).to_have_accessible_name("文章")
+    expect(page.locator("#continuity-views")).to_have_accessible_name("选择阅读视图")
+    mobile = width < 768
+    active = page.locator("#view-bottom .active" if mobile else "#view-rail .active")
+    expect(active).to_have_attribute("aria-pressed", "true")
+    background, foreground = {
+        (True, "light"): ("rgb(249, 234, 230)", "rgb(184, 50, 36)"),
+        (True, "dark"): ("rgb(64, 44, 36)", "rgb(255, 137, 117)"),
+        (False, "light"): ("rgb(25, 32, 28)", "rgb(255, 255, 255)"),
+        (False, "dark"): ("rgb(239, 244, 236)", "rgb(32, 40, 35)"),
+    }[mobile, theme]
+    expect(active).to_have_css("background-color", background)
+    expect(active).to_have_css("color", foreground)
+    active.hover()
+    expect(active).to_have_css("background-color", background)
+    expect(active).to_have_css("color", foreground)
+    page.mouse.move(0, 0)
+
+
 def walk(page, context, base, output, width, theme):
     label = f"{width}-{theme}"
     load(page, base)
+    check_list_navigation(page, width, theme)
     rows = page.locator(".entry")
     shot(page, output, f"R00-after-{label}-list")
     expect(page.locator("#unread-summary")).to_have_text("30 篇未读")
