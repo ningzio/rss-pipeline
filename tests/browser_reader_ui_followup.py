@@ -272,20 +272,8 @@ def verify(browser, base, out, width, theme):
     anonymous_requests = []
 
     def anonymous_ai(route):
-        request = route.request
-        anonymous_requests.append({"body": request.post_data_json,
-                                   "reader_subject": request.headers.get("x-reader-subject")})
-        kind = request.post_data_json["kind"]
-        body = "event: meta\ndata: {\"request_id\":\"guest\",\"kind\":\"summary\",\"cache\":\"miss\"}\n\n"
-        body += "event: delta\ndata: {\"text\":\"匿名阅读仍可按需生成。\"}\n\n"
-        body += "event: done\ndata: {\"artifact_id\":\"guest-result\",\"kind\":\"summary\",\"language\":\"zh\",\"origin\":\"realtime\",\"usage\":{\"estimated\":false}}\n\n"
-        if kind == "translation":
-            original = "<p>原文保持不变。</p>"
-            body = "event: meta\ndata: {\"request_id\":\"guest-translation\",\"kind\":\"translation\",\"cache\":\"miss\"}\n\n"
-            body += "event: delta\ndata: " + json.dumps({"text": original}, ensure_ascii=False) + "\n\n"
-            body += "event: done\ndata: {\"artifact_id\":\"guest-translation\",\"kind\":\"translation\",\"language\":\"zh\",\"origin\":\"realtime\",\"usage\":{\"estimated\":false}}\n\n"
-        route.fulfill(status=200, content_type="text/event-stream", body=body,
-                      headers={"Cache-Control": "no-store"})
+        anonymous_requests.append(route.request.url)
+        route.abort()
 
     guest.route("**/reader/api/ai/generate", anonymous_ai)
     page = guest.new_page()
@@ -296,11 +284,11 @@ def verify(browser, base, out, width, theme):
     expect(page.locator("#reader-loading")).to_be_hidden()
     activate(page, "#reader-ai")
     activate(page, "#reader-ai-summary")
-    expect(page.locator("#reader-ai-summary-status")).to_contain_text("已完成")
-    assert anonymous_requests[0]["reader_subject"] is None
-    assert anonymous_requests[0]["body"]["kind"] == "summary"
-    record["anonymous_request"] = anonymous_requests[0]
-    page.screenshot(path=str(out / f"{label}-anonymous-summary.png"))
+    expect(page.get_by_role("dialog", name="登录漫读")).to_be_visible()
+    expect(page.locator("#reader-ai-panel")).to_be_hidden()
+    assert not anonymous_requests
+    record["anonymous_requests"] = anonymous_requests
+    page.screenshot(path=str(out / f"{label}-guest-login.png"))
     guest.close()
     assert not errors and not console_errors, record
     return record
