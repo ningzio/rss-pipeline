@@ -66,15 +66,18 @@ def serve(state, host, port):
                     "ReleaseNotesForTheDistributedObservabilityPlatform" * 3,
                 ][index] if index < 3 else title
                 if index == 0:
+                    # Eight wrapping columns fit the 720px desktop reading column.
+                    # Keep the audit table wide enough to require local scrolling.
+                    columns = 16
                     content = (
                         "<h2>写入队列与背压</h2><p>先测量，再决定并发度。</p>"
                         "<pre><code>SELECT workflow_id, COUNT(*) FROM action_runs "
                         "WHERE outcome = 'completed' GROUP BY workflow_id; -- "
                         + "explain_query_plan_" * 15 + "</code></pre>"
                         "<table><thead><tr>"
-                        + "".join(f"<th>Worker {n}</th>" for n in range(8))
+                        + "".join(f"<th>Worker {n}</th>" for n in range(columns))
                         + "</tr></thead><tbody><tr>"
-                        + "<td>12,800 requests / second</td>" * 8
+                        + "<td>12,800 requests / second</td>" * columns
                         + "</tr></tbody></table>" + content
                     )
                     artifacts = [
