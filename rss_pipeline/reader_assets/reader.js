@@ -895,6 +895,15 @@ function prepareArticleLayout(content) {
     const viewport = document.createElement("div");
     viewport.className = "article-table";
     viewport.tabIndex = 0;
+    const previousViewport = table.parentElement;
+    if (previousViewport.childElementCount === 1 && previousViewport.tabIndex >= 0) {
+      const label = previousViewport.getAttribute("aria-label");
+      viewport.setAttribute("aria-label", label || "可横向滚动的表格");
+      previousViewport.removeAttribute("tabindex");
+      previousViewport.removeAttribute("aria-label");
+    } else {
+      viewport.setAttribute("aria-label", "可横向滚动的表格");
+    }
     table.replaceWith(viewport);
     viewport.append(table);
   }

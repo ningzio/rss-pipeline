@@ -40,9 +40,10 @@ def fixture(page, base):
     links = ('<p><a href="https://fixtures.example.org/prose-link">'
              + '正文中的链接需要能够正常点击。' * 550 + '</a></p>')
     layout = ('<p>首段</p><h2>小标题</h2><pre>first line\nsecond line</pre>'
-              '<table><caption>状态</caption><tr><th>设备</th><th>本机记录</th>'
-              '<th>账户记录</th><th>下一步</th></tr><tr><td>当前设备</td>'
-              '<td>保留阅读位置</td><td>等待联网同步</td><td>继续阅读</td></tr></table>')
+              '<div tabindex="0" aria-label="原表格滚动区域"><table><caption>状态</caption>'
+              '<tr><th>设备</th><th>本机记录</th><th>账户记录</th><th>下一步</th></tr>'
+              '<tr><td>当前设备</td><td>保留阅读位置</td><td>等待联网同步</td>'
+              '<td>继续阅读</td></tr></table></div>')
     for width, height in IMAGE_SIZES:
         url = f'{base}/fixtures/{width}x{height}.svg'
         svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">'
@@ -92,6 +93,8 @@ def article_layout(page, out, label):
         box = body.locator(selector).bounding_box()
         assert abs(box['height'] - height) < 1, (selector, box)
     assert body.locator('table').bounding_box()['width'] == 680
+    assert body.locator('.article-table').get_attribute('aria-label') == '原表格滚动区域'
+    expect(body.locator('[tabindex="0"]')).to_have_count(1)
     results = []
     for index, (width, height) in enumerate(IMAGE_SIZES):
         image = body.locator('img').nth(index)
