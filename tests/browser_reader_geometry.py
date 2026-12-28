@@ -101,7 +101,7 @@ def drawer(page, output, label, title, scroll=0):
 def navigation(page):
     return page.evaluate("""() => {
       const boxes = {};
-      for (const el of document.querySelectorAll('.rail a, .rail button, #view-bottom button')) {
+      for (const el of document.querySelectorAll('.rail a, .rail button, #reader-topbar button, #view-bottom button')) {
         const {x,y,width,height} = el.getBoundingClientRect();
         if (!width || !height) continue;
         const hit = document.elementFromPoint(x+width/2, y+height/2)?.closest('button,a');
@@ -130,7 +130,8 @@ def check_navigation(page, output, label):
         assert len(boxes) == 8 and "mobile-more-trigger" in boxes
         assert page.locator("#view-bottom").bounding_box()["height"] == 72
     else:
-        assert set(boxes) == {*VIEWS, "rail-brand", "continuity-refresh", "reader-account"}
+        assert {*VIEWS, "rail-brand", "continuity-refresh", "rail-settings",
+                "reader-account"} <= set(boxes)
         assert page.locator(".rail").bounding_box()["width"] == 252
     page.evaluate("""() => {
       window.clicks = [];
@@ -144,6 +145,11 @@ def check_navigation(page, output, label):
         no_overflow(page)
     page.locator("#continuity-refresh").click()
     expect(page.locator("#refresh")).to_be_enabled()
+    page.locator(".rail-settings").click()
+    expect(page.locator("#settings-root")).to_be_visible()
+    assert page.url.split("?", 1)[0].endswith("/reader/settings"), page.url
+    page.go_back()
+    expect(page.locator("#view-rail [data-view=article]") if not mobile else page.locator("#view-bottom [data-view=article]")).to_be_visible()
     if not mobile:
         page.locator("#reader-account").click()
         expect(page.locator("dialog.ac-menu[open]")).to_contain_text("登录后同步")
@@ -152,7 +158,7 @@ def check_navigation(page, output, label):
         pick_source(page, "小众软件")
         expect(page.locator("#source-picker-name")).to_have_text("小众软件")
     data["trusted_clicks"] = page.evaluate("window.clicks")
-    assert set(boxes) - {"rail-brand", "rail-settings"} <= set(data["trusted_clicks"]), data
+    assert set(boxes) - {"rail-brand", "rail-settings", "reader-topbar-refresh"} <= set(data["trusted_clicks"]), data
     page.context.close()
     return data
 

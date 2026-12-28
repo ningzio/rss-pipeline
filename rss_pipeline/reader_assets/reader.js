@@ -43,6 +43,7 @@ const LARGE_IMAGE_ATTRIBUTES = ["data-large-file", "data-large-src", "data-large
 
 const $ = (id) => document.getElementById(id);
 const desktop = window.matchMedia("(min-width: 768px)");
+const compactLandscapeRail = window.matchMedia("(min-width: 768px) and (max-height: 500px)");
 const wide = window.matchMedia("(min-width: 1200px)");
 const icon = (paths) => '<svg viewBox="0 0 20 20" aria-hidden="true">' + paths + '</svg>';
 const VIEWS = [
@@ -2439,7 +2440,7 @@ async function refreshFeeds({ directory = true, force = true } = {}) {
 
 // Keep the single settings trigger next to the visible refresh button in tab order.
 function placeSettingsTrigger() {
-  const refresh = $(desktop.matches ? "reader-topbar-refresh" : "continuity-refresh");
+  const refresh = $(desktop.matches && !compactLandscapeRail.matches ? "reader-topbar-refresh" : "continuity-refresh");
   refresh.after(document.querySelector(".rail-settings"));
 }
 placeSettingsTrigger();
@@ -2772,6 +2773,7 @@ document.addEventListener("keydown", (event) => {
     switchArticle(offset, true);
   }
 });
+compactLandscapeRail.addEventListener("change", placeSettingsTrigger);
 desktop.addEventListener("change", () => {
   placeSettingsTrigger();
   closeViewPicker();
