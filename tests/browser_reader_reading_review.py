@@ -98,7 +98,7 @@ def article_layout(page, out, label):
     assert viewport.evaluate('e=>e.parentElement.tabIndex') == -1
     if mobile:
         viewport.press('ArrowRight')
-        page.wait_for_function("document.querySelector('.article-table').scrollLeft > 0")
+        expect(viewport).not_to_have_js_property('scrollLeft', 0)
     results = []
     for index, (width, height) in enumerate(IMAGE_SIZES):
         image = body.locator('img').nth(index)
