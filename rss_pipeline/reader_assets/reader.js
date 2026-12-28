@@ -889,6 +889,32 @@ function safeArticleFragment(markup, base) {
   return fragment;
 }
 
+function prepareArticleLayout(content) {
+  // Size the native table independently of its scroll port and the article column.
+  for (const table of content.querySelectorAll("table")) {
+    const viewport = document.createElement("div");
+    viewport.className = "article-table";
+    viewport.tabIndex = 0;
+    viewport.setAttribute("role", "region");
+    viewport.setAttribute("aria-label", "可横向滚动的表格");
+    table.replaceWith(viewport);
+    viewport.append(table);
+  }
+  // Only standalone, zoomable landscapes get a cropped preview. Use decoded
+  // dimensions, never a feed's (possibly stale) width and height attributes.
+  for (const image of content.querySelectorAll(":scope > img.image-preview")) {
+    if (image.nextElementSibling?.matches(".image-caption")) continue;
+    const sizePreview = () => {
+      const ratio = image.naturalWidth / image.naturalHeight;
+      if (image.naturalWidth >= 720 && ratio >= 1.5 && ratio <= 2) {
+        image.classList.add("article-landscape");
+      }
+    };
+    if (image.complete) sizePreview();
+    else image.addEventListener("load", sizePreview, { once: true });
+  }
+}
+
 function prepareArticleImages() {
   for (const image of $("article-content").querySelectorAll("img")) {
     if (image.matches(".emoji, .wp-smiley") || image.closest(".reader-video")) continue;
@@ -1957,21 +1983,23 @@ function showArticle(entry) {
   $("article-date").dateTime = Number.isFinite(Date.parse(entry.published)) ? new Date(entry.published).toISOString() : "";
   $("reading-meta").hidden = isSocial;
   $("reader-loading").hidden = true;
+  const content = $("article-content");
   if (contentChanged) {
-    $("article-content").replaceChildren(safeArticleFragment(entry.html, entry.baseURL));
-    prepareVideoContent($("article-content"), entry.video, entry.link, entry.baseURL);
-    if (isSocial) social.prepareReader(entry, $("article-content"));
+    content.replaceChildren(safeArticleFragment(entry.html, entry.baseURL));
+    prepareVideoContent(content, entry.video, entry.link, entry.baseURL);
+    if (isSocial) social.prepareReader(entry, content);
     if (entry.video) {
       videoPlayer = createVideoPlayer(entry.video, { title: displayTitle(entry), original: entry.link });
-      if (videoPlayer) $("article-content").prepend(videoPlayer.element);
+      if (videoPlayer) content.prepend(videoPlayer.element);
     }
     prepareArticleImages();
-    for (const paragraph of $("article-content").querySelectorAll(":scope > p")) {
+    content.classList.toggle("article-prose", entry.view === "article");
+    if (entry.view === "article") prepareArticleLayout(content);
+    for (const paragraph of content.querySelectorAll(":scope > p")) {
       if (paragraph.children.length === 1 && paragraph.firstElementChild.tagName === "STRONG"
           && ["AI 摘要", "AI 翻译", "原文"].includes(paragraph.textContent.trim())) paragraph.classList.add("content-label");
     }
   }
-  const content = $("article-content");
   const text = content.textContent;
   const cjk = (text.match(/[\u3400-\u9fff]/g) || []).length;
   const words = (text.replace(/[\u3400-\u9fff]/g, " ").match(/[\p{L}\p{N}]+/gu) || []).length;

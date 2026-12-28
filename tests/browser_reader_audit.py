@@ -145,7 +145,7 @@ def walk(page, context, base, output, width, theme):
     assert after == 0  # A new opening starts at the beginning; reload restores it.
     shot(page, output, f"R03-after-{label}-refresh-reset")
     # Code and wide tables scroll within their own blocks, never the document.
-    for selector in ("pre", "table"):
+    for selector in ("pre", ".article-table"):
         block = content.locator(selector)
         assert block.evaluate("e => e.scrollWidth > e.clientWidth")
         block.evaluate("e => e.scrollLeft = 150")

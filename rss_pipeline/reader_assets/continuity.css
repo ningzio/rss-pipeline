@@ -204,6 +204,30 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
 .continuity-reader .prose table { margin:24px 0 32px; font:14px/1.65 var(--ui); overscroll-behavior-x:contain; }
 .continuity-reader .prose th, .continuity-reader .prose td { padding:14px 16px; }
 .continuity-reader .prose .content-label { font:600 14px/1.5 var(--ui); color:var(--accent); }
+/* Article body only. Social posts and the translation panes share .prose. */
+#article-content.article-prose {
+  max-width:100%; font-family:var(--ui); line-height:1.95; letter-spacing:normal;
+  font-synthesis:weight;
+}
+#article-content.article-prose p { margin-bottom:22px; text-wrap:wrap; }
+#article-content.article-prose h2 { margin:34px 0 14px; font:700 26px/1.95 var(--ui); }
+#article-content.article-prose blockquote {
+  margin:28px 0; padding:20px 24px; border-radius:12px; color:inherit;
+  font-size:19px; font-weight:550;
+}
+#article-content.article-prose blockquote p:last-child { margin-bottom:0; }
+#article-content.article-prose > img.article-landscape {
+  width:100%; height:230px; margin:26px 0; object-fit:cover; border-radius:12px;
+}
+#article-content.article-prose pre {
+  margin:1em 0; padding:18px; border:0; border-radius:10px; font:13px/1.7 monospace;
+}
+#article-content .article-table { max-width:100%; overflow:auto; overscroll-behavior-x:contain; }
+#article-content .article-table > table {
+  display:table; min-width:680px; max-width:none; margin:0; font:13px/1.95 var(--ui);
+}
+#article-content .article-table :is(th, td) { min-width:5em; padding:12px; border:1px solid var(--line); }
+#article-content .article-table th { font-weight:700; background:none; }
 .continuity-reader .reader-tools {
   position:fixed; z-index:20; inset:auto 0 0 var(--sidebar-width,252px);
   display:flex; flex-direction:row; align-items:center; justify-content:space-between; gap:8px;
@@ -356,6 +380,9 @@ body.continuity, body.settings-active, :root body.settings-active dialog.provide
   .continuity-reader .prose h2 { font-size:22px; line-height:1.5; margin:36px 0 16px; }
   .continuity-reader .prose h3 { font-size:19px; }
   .continuity-reader .prose blockquote { font-size:17px; padding:16px 20px; }
+  #article-content.article-prose h2 { margin-top:28px; font-size:23px; }
+  #article-content.article-prose blockquote { margin:24px 0; padding:18px; font-size:17px; }
+  #article-content.article-prose > img.article-landscape { height:188px; margin:22px 0; }
   .continuity-reader .reader-tools {
     left:0; right:0; bottom:0; min-height:72px; flex-wrap:wrap; align-content:center;
     row-gap:4px; padding:8px 14px calc(8px + var(--safe-bottom));
