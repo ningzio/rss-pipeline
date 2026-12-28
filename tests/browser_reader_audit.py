@@ -76,7 +76,8 @@ def check_reader_layout(page, width):
     mobile = width < 768
     layer = page.locator("#reader-layer")
     expect(layer).to_have_attribute("aria-modal", "true" if mobile else "false")
-    assert layer.evaluate("e => e.matches(':modal')") == mobile
+    native_modal = layer.evaluate("e => e.matches(':modal')")
+    assert native_modal == mobile
     expect(page.locator("#shell-root")).to_have_js_property("inert", mobile)
     expect(page.locator("#timeline-view")).to_have_js_property("inert", True)
     nav = page.locator("#view-rail")
@@ -91,13 +92,18 @@ def check_reader_layout(page, width):
         assert rail["x"] == 0 and rail["width"] == 252, rail
     box = layer.bounding_box()
     assert box["x"] == (0 if mobile else 252) and box["x"] + box["width"] == width, box
+    return {"width": width, "aria_modal": layer.get_attribute("aria-modal"),
+            "native_modal": native_modal, "sidebar_visible": nav.is_visible(),
+            "reader_left": box["x"], "reader_width": box["width"]}
 
 
 def check_reader_focus(page, width, opener):
     expect(page.locator("#article-title")).to_be_focused()
+    entered = page.evaluate("document.activeElement.id")
     back = page.locator("#back-to-list")
     back.focus()
     page.keyboard.press("Shift+Tab")
+    reverse_target = page.evaluate("document.activeElement.id")
     if width < 768:
         # At scrollTop zero the original link is the last enabled control.
         expect(page.locator("#original-link")).to_be_focused()
@@ -117,7 +123,8 @@ def check_reader_focus(page, width, opener):
     expect(page.locator("#shell-root")).to_have_js_property("inert", False)
     expect(page.locator("#timeline-view")).to_have_js_property("inert", False)
     expect(opener).to_be_focused()
-    return target
+    return {"entered": entered, "shift_tab_from_back": reverse_target, "tab_sequence_end": target,
+            "restored_to": opener.get_attribute("data-entry")}
 
 
 def walk(page, context, base, output, width, theme):
@@ -165,7 +172,7 @@ def walk(page, context, base, output, width, theme):
     expect(page.locator("#article-content .content-label")).to_have_count(0)
     expect(page.locator("#article-content h2")).to_have_text("写入队列与背压")
     expect(page.locator("#article-body-empty")).to_be_hidden()
-    check_reader_layout(page, width)
+    layout = check_reader_layout(page, width)
     expect(page.locator("#back-to-list")).to_be_visible()
     expect(page.locator("#previous-article, #next-article")).to_have_count(0)
     expect(page.locator("#reader-previous")).to_be_visible()
@@ -173,7 +180,7 @@ def walk(page, context, base, output, width, theme):
     expect(page.locator("#reader-next")).to_be_visible()
     expect(page.locator("#reader-next")).to_be_enabled()
     shot(page, output, f"R01-after-{label}-article")
-    focus_target = check_reader_focus(page, width, opener)
+    focus = check_reader_focus(page, width, opener)
     expect(opener).to_have_attribute("data-entry", opener_key)
     opener.click()
     expect(page.locator("#article-title")).to_be_focused()
@@ -338,10 +345,11 @@ def walk(page, context, base, output, width, theme):
     shot(page, output, f"R15-after-{label}-empty-body")
     # Responsive switches and direct links keep the selected article reachable.
     direct = page.url
+    resized = []
     for breakpoint in (1024, 1023, 768, 767, 390, 1440):
         page.set_viewport_size({"width": breakpoint, "height": 844})
         expect(page.locator("#article-view")).to_be_visible()
-        check_reader_layout(page, breakpoint)
+        resized.append(check_reader_layout(page, breakpoint))
         no_overflow(page)
     page.set_viewport_size({"width": width, "height": 1000 if width == 1440 else 844})
     page.goto(direct.replace("?audit=first-failure", "?audit=deep-link"))
@@ -369,8 +377,7 @@ def walk(page, context, base, output, width, theme):
     no_overflow(page)
     return {"viewport": width, "theme": theme,
             "independent_scroll": scrolls,
-            "reader_focus": {"entered": "article-title", "tab_sequence_end": focus_target,
-                             "restored_to": opener_key},
+            "reader_layout": layout, "reader_focus": focus, "resized_layouts": resized,
             "article_scroll_before_reload_and_after_reopen": [before, after],
             "list_scroll_preserved_on_refresh": before_list,
             "image_measurements": {"small": small_image, "photo": photo},
