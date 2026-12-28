@@ -14,6 +14,7 @@ from browser_reader_continuity import chrome_state, wheel
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
+IMAGE_SIZES = [(1050, 700), (800, 1200), (800, 4000), (2400, 600), (300, 200)]
 
 
 def fixture(page, base):
@@ -31,10 +32,22 @@ def fixture(page, base):
     )
     links = ('<p><a href="https://fixtures.example.org/prose-link">'
              + '正文中的链接需要能够正常点击。' * 550 + '</a></p>')
+    layout = ('<p>首段</p><h2>小标题</h2><pre>first line\nsecond line</pre>'
+              '<table><caption>状态</caption><tr><th>设备</th><th>本机记录</th>'
+              '<th>账户记录</th><th>下一步</th></tr><tr><td>当前设备</td>'
+              '<td>保留阅读位置</td><td>等待联网同步</td><td>继续阅读</td></tr></table>')
+    for width, height in IMAGE_SIZES:
+        url = f'{base}/fixtures/{width}x{height}.svg'
+        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">'
+               '<rect width="100%" height="100%" fill="teal"/></svg>')
+        page.route(url, lambda route, *, data=svg: route.fulfill(body=data, content_type='image/svg+xml'))
+        # Feed dimensions can be stale. Only the first image is a large landscape.
+        layout += f'<img width="1050" height="700" src="{url}" alt="{width}x{height}">'
     items = []
     for key, title, body in [('short', '短文章：工具应保持可见', short),
                              ('rich', '长文章：代码、表格与图片', rich),
-                             ('links', '正文链接：隐藏占位不拦截', links)]:
+                             ('links', '正文链接：隐藏占位不拦截', links),
+                             ('layout', '图文排版', layout)]:
         guid = 'urn:rss-pipeline:' + hashlib.sha256(key.encode()).hexdigest()
         items.append(f'<item><guid>{guid}</guid><title>{title}</title>'
                      f'<link>https://fixtures.example.org/{key}</link>'
@@ -50,7 +63,7 @@ def fixture(page, base):
     page.route('**/fixtures/review.xml', lambda route: route.fulfill(
         body=rss, content_type='application/rss+xml'))
     page.goto(base + '/reader')
-    expect(page.locator('.entry')).to_have_count(3)
+    expect(page.locator('.entry')).to_have_count(4)
     expect(page.locator('#refresh')).to_be_enabled()
 
 
@@ -62,8 +75,49 @@ def article_geometry(page):
     }""")
 
 
+def article_layout(page):
+    page.locator('.entry', has_text='图文排版').click()
+    body = page.locator('#article-content')
+    mobile = page.viewport_size['width'] < 768
+    sizes = {'p': 33.15 if mobile else 35.1, 'h2': 44.84 if mobile else 50.69,
+             'pre': 80.19, 'table': 127.03}
+    for selector, height in sizes.items():
+        box = body.locator(selector).bounding_box()
+        assert abs(box['height'] - height) < 1, (selector, box)
+    assert body.locator('table').bounding_box()['width'] == 680
+    results = []
+    for index, (width, height) in enumerate(IMAGE_SIZES):
+        image = body.locator('img').nth(index)
+        image.scroll_into_view_if_needed()
+        image.evaluate('e=>e.decode()')
+        box = image.bounding_box()
+        results.append({'natural': [width, height], 'box': box})
+        if index:
+            assert abs(box['width'] / box['height'] - width / height) < .01, box
+            continue
+        expect(image).to_have_css('object-fit', 'cover')
+        assert box['height'] == (188 if mobile else 230), box
+        if mobile:
+            image.tap()
+        else:
+            image.click()
+        full = page.locator('#lightbox-image')
+        expect(full).to_be_visible()
+        expect(full).to_have_css('object-fit', 'contain')
+        assert full.evaluate('e=>[e.naturalWidth,e.naturalHeight]') == [width, height]
+        assert full.get_attribute('src') == image.get_attribute('src')
+        page.locator('#lightbox-close').click()
+        expect(image).to_be_focused()
+    geometry = article_geometry(page)
+    assert geometry['width'] == geometry['viewport'], geometry
+    page.go_back()
+    expect(page.locator('#reader-layer')).to_be_hidden()
+    return results
+
+
 def check(page, context, base, out, label):
     fixture(page, base)
+    images = article_layout(page)
     page.locator('.entry', has_text='短文章').click()
     pin = page.locator('[data-reader-pin]')
     expect(pin).to_have_accessible_name('固定阅读工具')
@@ -85,7 +139,7 @@ def check(page, context, base, out, label):
     expect(next_item).to_be_visible()
     expect(previous).to_be_disabled()
     expect(next_item).to_be_enabled()
-    expect(page.locator('#reader-dock-progress')).to_contain_text('1 / 3')
+    expect(page.locator('#reader-dock-progress')).to_contain_text('1 / 4')
     first_title = page.locator('#article-title').text_content()
     next_item.click()
     expect(page.locator('#article-title')).not_to_have_text(first_title)
@@ -210,7 +264,7 @@ def check(page, context, base, out, label):
             assert popup.value.url == 'https://fixtures.example.org/prose-link'
             popup.value.close()
         page.screenshot(path=str(out / f'{label}-prose-link-above-dock.png'))
-    return {'short': short, 'short_scroll_range': maximum, 'short_geometry_unchanged': True,
+    return {'images': images, 'short': short, 'short_scroll_range': maximum, 'short_geometry_unchanged': True,
             'rich_content_geometry': geometry, 'top_slot_stable': True,
             'smooth_scroll_samples': len(positions), 'real_clipboard': True,
             'native_share_payload': True, 'original_new_tab_no_opener': True,
