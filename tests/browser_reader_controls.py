@@ -85,7 +85,7 @@ class BrowserErrors:
 def check_reading_targets(page):
     """Check the actual links/buttons, including the space next to the pin."""
     width = page.viewport_size["width"]
-    targets = page.locator("#reader-tools > .reader-tool:visible")
+    targets = page.locator("#reader-tools .reader-dock-actions > .reader-tool:visible")
     ids = ["share-article", "reader-ai", "original-link"]
     if page.locator("#back-to-top").is_visible():
         ids.append("back-to-top")
