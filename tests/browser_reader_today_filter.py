@@ -40,7 +40,7 @@ def fixture_guid(workflow_id, variant):
     return "urn:rss-pipeline:" + digest
 
 
-def build_app(state, port):
+def build_app(state, port, *, midnight=False):
     from rss_pipeline.ai_runtime.pricing import PriceSync
     from rss_pipeline.app import create_app
     from rss_pipeline.config import Config
@@ -127,8 +127,16 @@ def build_app(state, port):
         items.append(invalid)
         if workflow.id.endswith("-b"):
             items = [item for item in items if item.title.endswith(("-after", "-old"))]
+        if midnight:
+            source_name = workflow.id[-1].upper()
+            boundary = datetime.fromisoformat("2026-12-29T00:00:00+08:00")
+            items = [items[0].model_copy(update={
+                "guid": fixture_guid(workflow.id, variant),
+                "title": f"{source_name}-{variant}",
+                "published": boundary - timedelta(seconds=variant == "old"),
+            }) for variant in (("old", "new") if source_name == "A" else ("new",))]
         Store(database, workflow.id).ingest(
-            source.key, items, {}, [], feed_title=label, fetched_at=FETCHED_AT,
+            source.key, items, {}, [], feed_title=label, fetched_at=boundary if midnight else FETCHED_AT,
         )
 
     class NotModified:
@@ -595,22 +603,23 @@ def verify_before_midnight(browser, base):
     return result
 
 
-def serve(state, port):
+def serve(state, port, *, midnight=False):
     import uvicorn
 
-    uvicorn.run(build_app(state, port), host="127.0.0.1", port=port,
+    uvicorn.run(build_app(state, port, midnight=midnight), host="127.0.0.1", port=port,
                 log_level="warning", proxy_headers=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serve", action="store_true")
+    parser.add_argument("--midnight", action="store_true", help="Serve the Shanghai rollover fixture")
     parser.add_argument("--state", type=Path)
     parser.add_argument("--port", type=int)
     parser.add_argument("--artifacts", type=Path, required=True)
     args = parser.parse_args()
     if args.serve:
-        serve(args.state, args.port)
+        serve(args.state, args.port, midnight=args.midnight)
         return
     output = args.artifacts.resolve()
     assert not output.is_relative_to(ROOT), "Evidence must stay outside the repository"

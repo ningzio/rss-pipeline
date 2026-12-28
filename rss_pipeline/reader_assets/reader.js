@@ -59,6 +59,8 @@ const TODAY_FILTER_VIEWS = new Set(["article", "social", "picture", "video", "po
 const state = {
   feeds: [],
   entries: [],
+  renderedEntries: [],
+  renderedTodayDay: "",
   activeView: "article",
   activeSource: "*",
   unreadOnly: false,
@@ -603,7 +605,10 @@ function syncReadUndo() {
 
 async function markWorkflowRead(event) {
   if (readUndoStarting) return;
-  const entries = filteredEntries();
+  // Never apply a newly computed date filter to an older list. Refresh first
+  // and require a fresh click when the rendered local day is stale.
+  if (ensureCurrentTodayResults()) return;
+  const entries = state.renderedEntries;
   readUndoStarting = true;
   dismissReadUndo();
   // The batch is durable only after asynchronous storage finishes. Show the
@@ -1177,15 +1182,36 @@ function scopedEntries() {
     .sort((a, b) => b.timestamp - a.timestamp || a.title.localeCompare(b.title, "zh-CN"));
 }
 
-function filteredEntries() {
+function filteredEntries(today = null) {
   let entries = scopedEntries();
   if (state.todayOnly && TODAY_FILTER_VIEWS.has(state.activeView)) {
-    const today = localDateKey(new Date());
-    entries = entries.filter(entry => publishedOnLocalDay(entry, state.activeView, today));
+    const day = today || localDateKey(new Date());
+    entries = entries.filter(entry => publishedOnLocalDay(entry, state.activeView, day));
   }
   return state.unreadOnly && ["article", "social", "picture", "video", "notification"].includes(state.activeView)
     ? entries.filter(entry => !isRead(entry)) : entries;
 }
+
+function ensureCurrentTodayResults() {
+  if (!state.todayOnly || !TODAY_FILTER_VIEWS.has(state.activeView)) return false;
+  const today = localDateKey(new Date());
+  if (state.renderedTodayDay === today) return false;
+  renderTimeline();
+  return true;
+}
+
+let todayRolloverTimer;
+function scheduleTodayRollover() {
+  clearTimeout(todayRolloverTimer);
+  const now = new Date();
+  const midnight = new Date(now);
+  midnight.setHours(24, 0, 0, 0);
+  todayRolloverTimer = setTimeout(() => {
+    ensureCurrentTodayResults();
+    scheduleTodayRollover();
+  }, Math.max(1, midnight.getTime() - now.getTime()));
+}
+scheduleTodayRollover();
 
 function renderMobileMore() {
   const pinned = new Set(state.mobileViews.slice(0, 4));
@@ -1465,11 +1491,12 @@ function renderFilters() {
 }
 
 function renderTimeline() {
+  const renderedDay = localDateKey(new Date());
   readScroll?.reset();
   syncShell();
   renderFilters();
   audio.renderFilters();
-  const entries = filteredEntries();
+  const entries = filteredEntries(renderedDay);
   media.reconcile(entries, state.activeView);
   const view = VIEWS.find((view) => view.id === state.activeView);
   const sources = sourcesForView();
@@ -1516,6 +1543,8 @@ function renderTimeline() {
   const continuation = state.activeView === "podcast" ? audio.renderContinuation(rows) : null;
   if (continuation) rows.unshift(continuation);
   list.replaceChildren(...rows);
+  state.renderedEntries = entries.slice();
+  state.renderedTodayDay = renderedDay;
   list.classList.toggle("legacy-list", !["article", "social", "podcast"].includes(state.activeView));
   list.classList.toggle("podcast-list", state.activeView === "podcast");
   list.classList.toggle("social-list", state.activeView === "social");
@@ -2575,8 +2604,14 @@ document.fonts.ready.then(scheduleSocialClamps);
 $("mark-workflow-read").addEventListener("click", markWorkflowRead);
 $("undo-read").addEventListener("click", undoWorkflowRead);
 $("undo-read-countdown").addEventListener("click", undoWorkflowRead);
-document.addEventListener("visibilitychange", updateReadUndoCountdown);
-window.addEventListener("pageshow", updateReadUndoCountdown);
+document.addEventListener("visibilitychange", () => {
+  ensureCurrentTodayResults();
+  updateReadUndoCountdown();
+});
+window.addEventListener("pageshow", () => {
+  ensureCurrentTodayResults();
+  updateReadUndoCountdown();
+});
 
 $("back-to-list").addEventListener("click", closeReader);
 $("close-reader").addEventListener("click", closeReader);
