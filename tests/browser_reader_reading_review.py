@@ -82,7 +82,7 @@ def article_geometry(page):
     }""")
 
 
-def article_layout(page):
+def article_layout(page, out, label):
     page.locator('.entry', has_text='图文排版').click()
     body = page.locator('#article-content')
     mobile = page.viewport_size['width'] < 768
@@ -143,7 +143,7 @@ def article_layout(page):
 
 def check(page, context, base, out, label):
     fixture(page, base)
-    images = article_layout(page)
+    images = article_layout(page, out, label)
     page.locator('.entry', has_text='短文章').click()
     pin = page.locator('[data-reader-pin]')
     expect(pin).to_have_accessible_name('固定阅读工具')
