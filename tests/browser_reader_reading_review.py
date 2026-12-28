@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+from browser_reader_ai import mock_reader_session
 from browser_reader_continuity import chrome_state, wheel
 from playwright.sync_api import expect, sync_playwright
 
@@ -325,6 +326,7 @@ def main():
             context = browser.new_context(viewport={'width': width, 'height': height},
                                           color_scheme=theme, has_touch=width < 768,
                                           service_workers='block')
+            mock_reader_session(context)
             page = context.new_page()
             page.on('pageerror', lambda e: errors.append(str(e)))
             def capture_console_error(message):

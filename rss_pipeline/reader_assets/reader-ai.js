@@ -93,13 +93,15 @@ export function mountReaderAI(options) {
     summaryRetry, summaryCancel, copyButton, translation, translationHeading, translationClose,
     translationCancel, translationState, translationError, translationRetry,
     translationPanes, sourceContent, resultContent, focusButtons,
-    originalScroller, getIdentity, getEntry, makeOriginalContent,
+    originalScroller, getIdentity, refreshIdentity, promptLogin, identityUnavailable,
+    getEntry, makeOriginalContent,
     renderTranslatedHTML, getTitle,
   } = options;
   let activeEntry = null;
   let activeController = null;
   let activeKind = null;
   let requestSequence = 0;
+  let actionSequence = 0;
   let summaryResult = "";
   let restoreFocus = null;
   let previousScrollerTop = 0;
@@ -143,14 +145,16 @@ export function mountReaderAI(options) {
     focused?.focus({ preventScroll: true });
   }
   function closePanel(focus = true) {
+    if (focus) actionSequence++;
     if (restoreFocus && panel.contains(restoreFocus)) restoreFocus = trigger;
     sheetGesture = null;
     if (panel.open) panel.close();
-    panel.hidden = true;
+    if (!panel.hidden) panel.hidden = true;
     document.body.classList.remove("reader-ai-panel-open");
     if (focus) restoreReaderFocus();
   }
   function closeTranslation(focus = true) {
+    if (focus) actionSequence++;
     document.body.classList.remove("reader-ai-translation-open");
     if (restoreFocus && translation.contains(restoreFocus)) restoreFocus = trigger;
     if (!translation.hidden) {
@@ -160,9 +164,37 @@ export function mountReaderAI(options) {
     }
     if (focus) restoreReaderFocus();
   }
-  function begin(kind) {
-    restoreFocus = trigger;
+  async function activate(kind, resumeOnly = false) {
+    // The initial anonymous snapshot can still be loading. Recheck the session
+    // before showing either surface, including when retrying after expiry.
+    const action = ++actionSequence;
+    const previous = getIdentity();
     setMenu(false);
+    let identity;
+    try {
+      identity = await refreshIdentity();
+    } catch (error) {
+      if (action !== actionSequence) return;
+      if (error.status !== 401 && error.status !== 403) {
+        identityUnavailable();
+        return;
+      }
+    }
+    if (action !== actionSequence || !activeEntry || activeEntry.key !== getEntry()?.key) return;
+    if (identity?.status !== "authenticated" || !identity.subject) {
+      suspend();
+      trigger.focus({ preventScroll: true });
+      promptLogin();
+      return;
+    }
+    const current = getIdentity();
+    if (current.status !== "authenticated" || identity.subject !== current.subject
+        || previous.status === "authenticated" && previous.subject !== identity.subject) return;
+    if (resumeOnly) {
+      if (activeKind === kind) resume(kind);
+      return;
+    }
+    restoreFocus = trigger;
     abortRequest();
     activeKind = kind;
     try {
@@ -174,7 +206,7 @@ export function mountReaderAI(options) {
       }
       const requestId = requestSequence;
       activeController = new AbortController();
-      void request(entry, kind, requestId, activeController);
+      void request(entry, kind, requestId, activeController, identity.subject);
     } catch {
       fail(kind, new Error("暂时无法打开 AI 助手，请返回列表重新打开文章后重试。"));
     }
@@ -258,8 +290,7 @@ export function mountReaderAI(options) {
       translationError.querySelector("p").textContent = message;
     }
   }
-  async function request(entry, kind, requestId, controller) {
-    const identity = getIdentity();
+  async function request(entry, kind, requestId, controller, subject) {
     const language = "zh";
     let sawDone = false;
     let sawError = false;
@@ -335,8 +366,7 @@ export function mountReaderAI(options) {
         headers: {
           "Content-Type": "application/json",
           Accept: "text/event-stream",
-          ...(identity.status === "authenticated" && identity.subject
-            ? { "X-Reader-Subject": identity.subject } : {}),
+          "X-Reader-Subject": subject,
         },
         body: JSON.stringify({ feed_id: entry.workflowId, guid: entry.guid, kind, language }),
         signal: controller.signal,
@@ -375,10 +405,9 @@ export function mountReaderAI(options) {
   }
   function retry(kind) {
     if (!activeEntry || activeEntry.key !== getEntry()?.key) return;
-    begin(kind);
+    void activate(kind);
   }
   function resume(kind) {
-    setMenu(false);
     restoreFocus = trigger;
     if (kind === "summary") {
       panel.hidden = false;
@@ -414,6 +443,11 @@ export function mountReaderAI(options) {
     }
   }
   function suspend() {
+    actionSequence++;
+    resetSession();
+  }
+  function resetSession() {
+    activeKind = null;
     abortRequest();
     setMenu(false);
     closePanel(false);
@@ -446,10 +480,10 @@ export function mountReaderAI(options) {
         .find(item => !item.hidden)?.focus({ preventScroll: true });
     } else setMenu(false);
   });
-  summaryAction.addEventListener("click", () => begin("summary"));
-  translationAction.addEventListener("click", () => begin("translation"));
-  resumeSummary.addEventListener("click", () => resume("summary"));
-  resumeTranslation.addEventListener("click", () => resume("translation"));
+  summaryAction.addEventListener("click", () => activate("summary"));
+  translationAction.addEventListener("click", () => activate("translation"));
+  resumeSummary.addEventListener("click", () => activate("summary", true));
+  resumeTranslation.addEventListener("click", () => activate("translation", true));
   menu.addEventListener("keydown", event => {
     const items = [...menu.querySelectorAll('[role="menuitem"]:not(:disabled)')].filter(item => !item.hidden);
     const current = items.indexOf(document.activeElement);
@@ -525,8 +559,9 @@ export function mountReaderAI(options) {
   mobile.addEventListener("change", () => { syncTranslationOrder(); syncPanelMode(); positionMenu(); });
   window.addEventListener("resize", positionMenu, { passive: true });
   window.visualViewport?.addEventListener("resize", positionMenu, { passive: true });
+  // Hydration itself can publish an identity change while activate is waiting.
   window.addEventListener("reader:identitychange", () => {
-    suspend();
+    if (activeKind) resetSession();
   });
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape" || event.defaultPrevented

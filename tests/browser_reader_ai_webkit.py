@@ -191,7 +191,7 @@ def verify(base, output, credential, engine, ai_source, service_workers):
                 }""")
 
             # A separate storage context has no authenticated cookie. Both
-            # actions remain available and run on a distinct uncached article.
+            # actions prompt for login before opening a panel or generating.
             guest = browser.new_context(**profile)
             gp = guest.new_page()
             guest_requests = []
@@ -209,16 +209,13 @@ def verify(base, output, credential, engine, ai_source, service_workers):
                                    ("translation", "#reader-ai-translation-action")):
                 activate(gp.locator("#reader-ai"))
                 activate(gp.locator(selector))
-                state = "#reader-ai-summary-status" if kind == "summary" else "#reader-ai-translation-state"
-                expect(gp.locator(state)).to_contain_text(
-                    "已完成" if kind == "summary" else "翻译完成",
-                )
-                expect(gp.locator("#reader-ai-login-guide")).to_have_count(0)
+                login = gp.get_by_role("dialog", name="登录漫读")
+                expect(login).to_be_visible()
+                expect(gp.locator("#reader-ai-panel")).to_be_hidden()
+                expect(gp.locator("#reader-ai-translation")).to_be_hidden()
                 gp.screenshot(path=str(output / (name + "-guest-" + kind + ".png")))
-                if kind == "summary":
-                    activate(gp.locator("#reader-ai-panel-close"))
-            assert [r["body"]["kind"] for r in guest_requests] == ["summary", "translation"]
-            assert all(r["reader_subject"] is None for r in guest_requests)
+                activate(login.get_by_role("button", name="继续公开阅读"))
+                assert not guest_requests
             guest.close()
 
             # Return to a published article whose directory carries an obsolete
@@ -256,7 +253,7 @@ def verify(base, output, credential, engine, ai_source, service_workers):
 
                 check(kind + "-stale-context", stale)
 
-            # Losing the reader session leaves AI available as an anonymous visitor.
+            # Losing the reader session also requires login before another generation.
             page.evaluate("sessionStorage.removeItem('fixture-stale-directory')")
             page.goto(base + "/reader")
             activate(page.locator(".entry", has_text="Small tools · " + name))
@@ -268,9 +265,9 @@ def verify(base, output, credential, engine, ai_source, service_workers):
                 page.locator("#reader-account")).to_have_attribute("aria-label", "登录"))
             before_guest_retry = len(requests)
             open_ai("summary")
-            completed("summary")
-            assert len(requests) == before_guest_retry + 1
-            assert request_subjects[-1] is None
+            expect(page.get_by_role("dialog", name="登录漫读")).to_be_visible()
+            expect(page.locator("#reader-ai-panel")).to_be_hidden()
+            assert len(requests) == before_guest_retry
 
             # Record existing WebKit layout/CSP diagnostics rather than dropping
             # them. They also occur on the unchanged baseline, before AI input.

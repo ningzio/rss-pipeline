@@ -88,6 +88,11 @@ def authenticated_context(browser, width, height, theme, *, signed_in=True):
           };
         })();"""
     )
+    mock_reader_session(context, signed_in)
+    return context
+
+
+def mock_reader_session(context, signed_in=True):
     if signed_in:
         context.route(
             "**/reader/api/auth/session",
@@ -120,7 +125,6 @@ def authenticated_context(browser, width, height, theme, *, signed_in=True):
             }),
         ),
     )
-    return context
 
 
 def event(name, data, delay=0):
@@ -335,16 +339,13 @@ def translation_accessibility_and_type(page):
             'alignment': translation_alignment(page)}
 
 
-def check_request(page, index, kind, signed_in=True):
+def check_request(page, index, kind):
     request = page.evaluate("index => window.__readerAIRequests[index]", index)
     assert request["url"] == "/reader/api/ai/generate"
     assert request["method"] == "POST"
     assert request["credentials"] == "same-origin"
     assert request["cache"] == "no-store"
-    if signed_in:
-        assert request["headers"]["x-reader-subject"] == "fixture-user"
-    else:
-        assert "x-reader-subject" not in request["headers"]
+    assert request["headers"]["x-reader-subject"] == "fixture-user"
     assert request["headers"]["accept"] == "text/event-stream"
     assert set(request["body"]) == {"feed_id", "guid", "kind", "language"}, request
     assert request["body"]["feed_id"]
@@ -556,67 +557,146 @@ def signed_in_flow(browser, base, output, width, theme):
             "overflow": False, "javascript_errors": errors}
 
 
+def observe_ai_surfaces(page):
+    # Detect even a transient opening before the login prompt.
+    page.evaluate("""() => {
+        window.aiSurfaceChanges = [];
+        const observer = new MutationObserver(records => {
+            for (const record of records) window.aiSurfaceChanges.push(record.target.id);
+        });
+        for (const node of document.querySelectorAll('#reader-ai-panel, #reader-ai-translation')) {
+            observer.observe(node, {attributeFilter: ['hidden', 'open']});
+        }
+    }""")
+
+
 def guest_flow(browser, base, output, width, theme):
     context = authenticated_context(
         browser, width, 844 if width < 768 else 900, theme, signed_in=False,
     )
+    context.route("**/reader/api/auth/providers", lambda r: r.fulfill(json={
+        "providers": [{"id": "github", "name": "GitHub", "available": True}],
+    }))
     page = context.new_page()
-    errors = []
-    ai_requests = []
+    errors, ai_requests, cases = [], [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
     page.on("request", lambda request: ai_requests.append(request.url)
             if "/reader/api/ai/" in request.url else None)
-    article(page, base, signed_in=False)
-    page.locator("#article-view").evaluate("e => e.scrollTop = 420")
-    original_top = page.locator("#article-view").evaluate("e => e.scrollTop")
-    open_menu(page)
-    ai_keeps_article(page, '#reader-ai-menu')
-    set_mock(page, cached_summary())
-    page.locator("#reader-ai-summary").click()
-    expect(page.locator("#reader-ai-summary-status")).to_contain_text("已完成")
-    expect(page.locator("#reader-ai-summary-copy")).to_contain_text("正文保持原样")
-    summary_request = page.evaluate("window.__readerAIRequests[0]")
-    assert "x-reader-subject" not in summary_request["headers"]
-    capture(page, output, f"{width}-{theme}-guest-summary.png")
-    expect(page.locator("#reader-ai-login-guide")).to_have_count(0)
-    no_overflow(page)
-
-    original = page.locator("#article-content").inner_html()
-    translated = original.replace("隔离环境的阅读测试正文", "译文测试正文")
-    set_mock(page, streaming_response("translation", [
-        event("delta", {"text": translated}),
-        event("done", {"artifact_id": "guest-translation", "kind": "translation",
-                        "language": "zh", "origin": "realtime",
-                        "usage": {"estimated": False}}),
-    ]))
-    page.locator("#reader-ai-panel-close").click()
-    open_menu(page)
-    page.locator("#reader-ai-translation-action").click()
-    expect(page.locator("#reader-ai-translation-state")).to_contain_text("翻译完成")
-    expect(page.locator("#reader-ai-result-content")).to_contain_text("译文测试正文")
-    translation_request = page.evaluate("window.__readerAIRequests[1]")
-    assert "x-reader-subject" not in translation_request["headers"]
-    capture(page, output, f"{width}-{theme}-guest-translation.png")
-    expect(page.locator("#reader-ai-login-guide")).to_have_count(0)
-    assert page.evaluate("window.__readerAIRequests.length") == 2
-    page.locator("#reader-ai-translation-close").click()
-    assert page.locator("#article-view").evaluate("e => e.scrollTop") == original_top
+    for view, enter in (("article", article), ("social", open_social_entry),
+                        ("notification", open_notification_entry)):
+        enter(page, base, signed_in=False)
+        page.locator("#article-view").evaluate("e => e.scrollTop = 420")
+        original_top = page.locator("#article-view").evaluate("e => e.scrollTop")
+        observe_ai_surfaces(page)
+        for action in ("summary", "translation-action"):
+            activate_reader_control(page, "#reader-ai")
+            expect(page.locator("#reader-ai-menu")).to_be_visible()
+            expect(page.locator("#reader-ai-resume-summary")).to_be_hidden()
+            expect(page.locator("#reader-ai-resume-translation")).to_be_hidden()
+            activate_reader_control(page, "#reader-ai-" + action)
+            login = page.get_by_role("dialog", name="登录漫读")
+            expect(login.get_by_role("button", name="使用 GitHub 登录")).to_be_visible()
+            expect(page.locator("#reader-ai-panel")).to_be_hidden()
+            expect(page.locator("#reader-ai-translation")).to_be_hidden()
+            capture(page, output, f"{width}-{theme}-{view}-guest-{action}.png")
+            login.get_by_role("button", name="继续公开阅读").click()
+            expect(page.locator("#reader-ai")).to_be_focused()
+            assert page.locator("#article-view").evaluate("e => e.scrollTop") == original_top
+            changes = page.evaluate("window.aiSurfaceChanges")
+            requests = page.evaluate("window.__readerAIRequests.length")
+            assert not changes and not requests and not ai_requests, (changes, requests, ai_requests)
+            cases.append({"view": view, "action": action, "login": "登录漫读",
+                          "surface_changes": changes, "fetches": requests, "network": len(ai_requests)})
     assert not errors, errors
+    viewport = page.evaluate("[innerWidth, innerHeight]")
     context.close()
-    return {"viewport": page.viewport_size, "theme": theme, "anonymous_streamed_summary": True,
-            "anonymous_streamed_translation": True, "requests_without_reader_subject": 2,
-            "login_guide_absent": True, "javascript_errors": errors}
+    return {"viewport": viewport, "theme": theme, "cases": cases, "javascript_errors": errors}
 
 
-def social_ai_flow(browser, base, output, width, signed_in):
-    height = 844 if width < 768 else 900
-    context = authenticated_context(browser, width, height, "light", signed_in=signed_in)
+def pending_session_flow(browser, base, signed_in, leave=False):
+    context = authenticated_context(browser, 1440, 900, "light", signed_in=signed_in)
     page = context.new_page()
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
-    open_social_entry(page, base, signed_in=signed_in)
+    page.add_init_script("""
+        const fetchSession = window.fetch;
+        const pending = new Promise(resolve => { window.releaseSession = resolve; });
+        window.fetch = async (url, init) => {
+            if (String(url).endsWith('/reader/api/auth/session')) await pending;
+            return fetchSession(url, init);
+        };
+    """)
+    page.goto(base + "/reader")
+    page.locator(".entry").nth(1).click()
+    expect(page.locator("#reader-ai")).to_be_visible()
+    observe_ai_surfaces(page)
+    set_mock(page, cached_summary())
+    open_menu(page)
+    page.locator("#reader-ai-summary").click()
+    login = page.get_by_role("dialog", name="登录漫读")
+    expect(login).to_be_hidden()
+    assert not page.evaluate("window.aiSurfaceChanges.length || window.__readerAIRequests.length")
+    if leave:
+        page.locator("#back-to-list").click()
+        expect(page.locator("#reader-layer")).to_be_hidden()
+    page.evaluate("window.releaseSession()")
+    if signed_in:
+        expect(page.locator("#reader-account")).to_have_attribute("aria-label", "账户菜单")
+        expect(login).to_be_hidden()
+        if not leave:
+            expect(page.locator("#reader-ai-summary-status")).to_contain_text("已完成")
+            check_request(page, 0, "summary")
+    else:
+        expect(login).to_be_visible()
+    requests = page.evaluate("window.__readerAIRequests.length")
+    assert requests == int(signed_in and not leave)
+    if not requests:
+        assert not page.evaluate("window.aiSurfaceChanges.length")
+    assert not errors, errors
+    context.close()
+    return {"signed_in": signed_in, "left_article": leave, "requests_before_resolution": 0,
+            "requests_after_resolution": requests, "javascript_errors": errors}
+
+
+def expired_session_flow(browser, base, kind, resume):
+    context = authenticated_context(browser, 1440, 900, "light")
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
+    article(page, base)
+    open_menu(page)
+    # Missing SSE mock returns a local 503 so the real retry button is reachable.
+    page.locator("#reader-ai-summary" if kind == "summary" else "#reader-ai-translation-action").click()
+    expect(page.locator(f"#reader-ai-{kind}-retry")).to_be_visible()
+    check_request(page, 0, kind)
+    if resume:
+        page.locator("#reader-ai-panel-close" if kind == "summary" else "#reader-ai-translation-close").click()
+        open_menu(page)
+    page.route("**/reader/api/auth/session", lambda r: r.fulfill(
+        json={"kind": "anonymous", "authenticated": False}))
+    selector = f"#reader-ai-resume-{kind}" if resume else f"#reader-ai-{kind}-retry"
+    page.locator(selector).click()
+    expect(page.get_by_role("dialog", name="登录漫读")).to_be_visible()
+    expect(page.locator("#reader-ai-panel")).to_be_hidden()
+    expect(page.locator("#reader-ai-translation")).to_be_hidden()
+    assert page.evaluate("window.__readerAIRequests.length") == 1
+    assert not errors, errors
+    context.close()
+    return {"action": selector, "signed_in_requests": 1, "expired_requests": 0,
+            "login": "登录漫读", "javascript_errors": errors}
+
+
+def social_ai_flow(browser, base, output, width):
+    height = 844 if width < 768 else 900
+    context = authenticated_context(browser, width, height, "light")
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
+    open_social_entry(page, base)
     original_html = page.locator("#article-content").inner_html()
     original_text = page.locator("#article-content").inner_text()
     title = page.locator("#article-title").inner_text()
@@ -633,21 +713,21 @@ def social_ai_flow(browser, base, output, width, signed_in):
     activate_reader_control(page, "#reader-ai")
     expect(page.locator("#reader-ai-menu")).to_be_visible()
     assert page.evaluate("window.__readerAIRequests.length") == 0, "Opening the AI menu must not generate AI"
-    capture(page, output, f"social-{width}-{'signed-in' if signed_in else 'guest'}-menu.png")
+    capture(page, output, f"social-{width}-signed-in-menu.png")
     activate_reader_control(page, "#reader-ai-summary")
     expect(page.locator("#reader-ai-summary-waiting")).to_be_visible()
-    capture(page, output, f"social-{width}-{'signed-in' if signed_in else 'guest'}-summary-waiting.png")
+    capture(page, output, f"social-{width}-signed-in-summary-waiting.png")
     expect(page.locator("#reader-ai-summary-copy")).to_contain_text("社媒帖子总结第一段。")
     expect(page.locator("#reader-ai-summary-copy")).not_to_contain_text("第二段")
-    capture(page, output, f"social-{width}-{'signed-in' if signed_in else 'guest'}-summary-streaming.png")
+    capture(page, output, f"social-{width}-signed-in-summary-streaming.png")
     expect(page.locator("#reader-ai-summary-status")).to_have_text("总结已完成 · 原文未被改写")
     expect(page.locator("#reader-ai-summary-copy")).to_contain_text("第二段")
-    summary_request = check_request(page, 0, "summary", signed_in=signed_in)
+    summary_request = check_request(page, 0, "summary")
     assert summary_request["body"]["feed_id"] in {"stash", "x-subscriptions", "community"}
     assert page.locator("#article-content").inner_html() == original_html
     assert "社媒帖子总结" not in page.locator("#article-content").inner_text()
     no_overflow(page)
-    capture(page, output, f"social-{width}-{'signed-in' if signed_in else 'guest'}-summary.png")
+    capture(page, output, f"social-{width}-signed-in-summary.png")
 
     set_mock(page, streaming_response("translation", [
         event("delta", {"text": "<p>社媒帖子的全文翻译结果。</p>"}),
@@ -662,7 +742,7 @@ def social_ai_flow(browser, base, output, width, signed_in):
     expect(page.locator("#reader-ai-translation-heading")).to_have_text(title)
     assert page.locator("#reader-ai-source-content").inner_text() == original_text
     expect(page.locator("#reader-ai-result-content")).to_contain_text("社媒帖子的全文翻译结果")
-    translation_request = check_request(page, 1, "translation", signed_in=signed_in)
+    translation_request = check_request(page, 1, "translation")
     assert translation_request["body"]["feed_id"] == summary_request["body"]["feed_id"]
     assert translation_request["body"]["guid"] == summary_request["body"]["guid"]
     assert page.locator("#article-content").inner_html() == original_html
@@ -670,10 +750,10 @@ def social_ai_flow(browser, base, output, width, signed_in):
     expect(page.locator("#reader-ai-login-guide")).to_have_count(0)
     assert page.evaluate("window.__readerAIRequests.length") == 2
     no_overflow(page)
-    capture(page, output, f"social-{width}-{'signed-in' if signed_in else 'guest'}-translation.png")
+    capture(page, output, f"social-{width}-signed-in-translation.png")
     assert not errors, errors
     context.close()
-    return {"viewport": [width, height], "identity": "signed-in" if signed_in else "anonymous",
+    return {"viewport": [width, height], "identity": "signed-in",
             "view": "social", "feed_id": summary_request["body"]["feed_id"],
             "summary_on_click_only": True, "summary_streamed": True, "translation_streamed": True,
             "same_endpoint_contract": True, "body_unchanged": True,
@@ -681,14 +761,14 @@ def social_ai_flow(browser, base, output, width, signed_in):
             "javascript_errors": errors}
 
 
-def notification_ai_flow(browser, base, output, width, signed_in):
+def notification_ai_flow(browser, base, output, width):
     height = 844 if width < 768 else 900
-    context = authenticated_context(browser, width, height, "light", signed_in=signed_in)
+    context = authenticated_context(browser, width, height, "light")
     page = context.new_page()
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
-    open_notification_entry(page, base, signed_in=signed_in)
+    open_notification_entry(page, base)
     original_html = page.locator("#article-content").inner_html()
     original_text = page.locator("#article-content").inner_text()
     title = page.locator("#article-title").inner_text()
@@ -710,7 +790,7 @@ def notification_ai_flow(browser, base, output, width, signed_in):
     expect(page.locator("#reader-ai-summary-copy")).not_to_contain_text("第二段")
     expect(page.locator("#reader-ai-summary-copy")).to_contain_text("这是点击后流式生成的第二段。")
     expect(page.locator("#reader-ai-summary-status")).to_have_text("总结已完成 · 原文未被改写")
-    summary_request = check_request(page, 0, "summary", signed_in=signed_in)
+    summary_request = check_request(page, 0, "summary")
     assert summary_request["body"]["feed_id"] == "software-updates"
     assert page.locator("#article-content").inner_html() == original_html
     assert "通知总结第一段。" not in page.locator("#article-content").inner_text()
@@ -729,7 +809,7 @@ def notification_ai_flow(browser, base, output, width, signed_in):
     expect(page.locator("#reader-ai-translation-heading")).to_have_text(title)
     assert page.locator("#reader-ai-source-content").inner_text() == original_text
     expect(page.locator("#reader-ai-result-content")).to_contain_text("通知更新全文译文")
-    translation_request = check_request(page, 1, "translation", signed_in=signed_in)
+    translation_request = check_request(page, 1, "translation")
     assert translation_request["body"]["feed_id"] == summary_request["body"]["feed_id"]
     assert translation_request["body"]["guid"] == summary_request["body"]["guid"]
     assert page.locator("#article-content").inner_html() == original_html
@@ -739,7 +819,7 @@ def notification_ai_flow(browser, base, output, width, signed_in):
     capture(page, output, f"notification-{width}-translation.png")
     assert not errors, errors
     context.close()
-    return {"viewport": [width, height], "identity": "signed-in" if signed_in else "anonymous",
+    return {"viewport": [width, height], "identity": "signed-in",
             "view": "notification", "feed_id": summary_request["body"]["feed_id"],
             "summary_on_click_only": True, "summary_streamed": True, "translation_streamed": True,
             "same_endpoint_contract": True, "body_unchanged": True,
@@ -1070,10 +1150,13 @@ def main():
                     matrix.append(signed_in_flow(browser, base, output, 390, "dark"))
                     guest = [guest_flow(browser, base, output, width, theme)
                              for width in (1440, 390) for theme in ("light", "dark")]
-                    social = [social_ai_flow(browser, base, output, 1440, signed_in=True),
-                              social_ai_flow(browser, base, output, 390, signed_in=False)]
-                    notification = [notification_ai_flow(browser, base, output, 1440, signed_in=True),
-                                    notification_ai_flow(browser, base, output, 390, signed_in=False)]
+                    pending = [pending_session_flow(browser, base, signed_in, leave)
+                               for signed_in, leave in ((True, False), (False, False), (True, True))]
+                    expired = [expired_session_flow(browser, base, kind, resume)
+                               for kind in ("summary", "translation") for resume in (False, True)]
+                    social = [social_ai_flow(browser, base, output, width) for width in (1440, 390)]
+                    notification = [notification_ai_flow(browser, base, output, width)
+                                    for width in (1440, 390)]
                     recovery = recovery_and_keyboard_flow(browser, base, output)
                     responsive = [
                         responsive_drawer_flow(
@@ -1087,7 +1170,7 @@ def main():
                 results = {"fixture": "isolated SQLite + synthetic RSS + contract-shaped in-browser SSE mocks",
                            "chromium": browser_version,
                            "matrix": matrix, "guest": guest, "social": social,
-                           "notification": notification,
+                           "notification": notification, "pending": pending, "expired": expired,
                            "recovery_and_keyboard": recovery,
                            "responsive_drawer": responsive}
                 (output / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2))

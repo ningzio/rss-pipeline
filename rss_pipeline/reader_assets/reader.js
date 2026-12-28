@@ -8,7 +8,7 @@ import { createMediaRenderer, setReaderImageSource } from "./reader-media.js?v=2
 import { createImageChrome } from "./reader-continuity.js?v=20261220.001";
 
 import { readState } from "./read-state.js?v=20261220.001";
-import { IdentityAdapter } from "./identity.js?v=20261220.001";
+import { IdentityAdapter, refreshIdentity } from "./identity.js?v=20261220.001";
 import { createReadScroll } from "./read-scroll.js?v=20261220.001";
 import { mountReadChrome } from "./read-preferences.js?v=20261220.001";
 import { mountReaderAI } from "./reader-ai.js?v=20261220.001";
@@ -2773,6 +2773,9 @@ const readerAI = mountReaderAI({
   focusButtons: $("reader-ai-translation").querySelectorAll("button[data-translation-focus]"),
   originalScroller: $("article-view"),
   getIdentity: () => IdentityAdapter.current(),
+  refreshIdentity,
+  promptLogin: () => openLogin({ returnTo: entryPath(state.activeArticle) || "/reader" }),
+  identityUnavailable: () => showShareToast("暂时无法确认登录状态，请稍后重试。"),
   getEntry: () => state.activeArticle,
   getTitle: () => $("article-title").textContent,
   makeOriginalContent: () => $("article-content").cloneNode(true),
