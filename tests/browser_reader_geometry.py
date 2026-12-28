@@ -84,9 +84,11 @@ def open_list(browser, base, width, height, theme, errors, title=None, *, signed
 
 
 def account_visual(page, expected, label):
-    result = page.evaluate("""() => {
+    result = page.evaluate("""expected => {
       const button = document.querySelector('#reader-account');
-      const visual = button.querySelector(':scope > svg, :scope > .ac-avatar');
+      const visual = expected === 'guest-label'
+        ? button.querySelector(':scope > span:not(.ac-avatar)')
+        : button.querySelector(':scope > svg, :scope > .ac-avatar');
       if (!visual) return {aria:button.getAttribute('aria-label'), visual:null};
       const rect = visual.getBoundingClientRect(), style = getComputedStyle(visual);
       const hit = document.elementFromPoint(rect.x+rect.width/2, rect.y+rect.height/2)
@@ -99,12 +101,14 @@ def account_visual(page, expected, label):
           && style.visibility==='visible' && Number(style.opacity)>0,
         centerHit:hit===button,
       };
-    }""")
+    }""", expected)
     assert result["visible"] and result["centerHit"], (label, result)
     assert result["box"]["width"] >= 16 and result["box"]["height"] >= 16, (label, result)
-    assert result["aria"] == ("登录" if expected == "guest" else "账户菜单"), (label, result)
+    assert result["aria"] == ("登录" if expected.startswith("guest") else "账户菜单"), (label, result)
     if expected == "guest":
-        assert result["tag"] == "SVG", (label, result)
+        assert result["tag"].lower() == "svg", (label, result)
+    elif expected == "guest-label":
+        assert result["tag"] == "SPAN" and result["className"] == "", (label, result)
     else:
         assert result["className"] == "ac-avatar", (label, result)
         assert result["tag"] in {"SPAN", "IMG"}, (label, result)
@@ -144,7 +148,9 @@ def account_visibility_flow(browser, base, output, theme, state, errors, expecte
 
     page.set_viewport_size({"width": 844, "height": 900})
     page.wait_for_timeout(100)
-    resized = account_visual(page, "guest" if not signed_in else "avatar-fallback", state)
+    resized = account_visual(
+        page, "guest-label" if not signed_in else "avatar-fallback", state,
+    )
     setting = page.locator(".rail-settings")
     setting_box = setting.bounding_box()
     setting_icon = setting.locator("svg").bounding_box()
