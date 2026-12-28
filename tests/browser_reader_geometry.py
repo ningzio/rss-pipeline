@@ -21,9 +21,29 @@ from playwright.sync_api import expect, sync_playwright
 WRAP_TITLE = "一二三四五六七八九十一二三"
 
 
-def open_list(browser, base, width, height, theme, errors, title=None):
-    context = authenticated_context(browser, width, height, theme, signed_in=bool(title))
+def open_list(browser, base, width, height, theme, errors, title=None, *, signed_in=None,
+              session_user=None, broken_avatar=False, expected_http_failures=None):
+    if signed_in is None:
+        signed_in = bool(title)
+    context = authenticated_context(browser, width, height, theme, signed_in=signed_in)
+    if session_user is not None:
+        context.route(
+            "**/reader/api/auth/session",
+            lambda route: route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps({
+                    "kind": "user", "authenticated": True, "user": session_user,
+                }),
+            ),
+        )
+    if broken_avatar:
+        context.route(
+            "**/fixtures/avatar-404.png",
+            lambda route: route.fulfill(status=404, content_type="text/plain", body="missing"),
+        )
     page = context.new_page()
+    expected_http_failures = expected_http_failures if expected_http_failures is not None else []
 
     def local_only(route):
         url = route.request.url
@@ -43,12 +63,103 @@ def open_list(browser, base, width, height, theme, errors, title=None):
         context.route("**/feeds/solidot.xml", rename_article)
     page.route("**/*", local_only)
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+    def console_error(message):
+        if message.type != "error":
+            return
+        location = message.location.get("url", "")
+        if broken_avatar and ("avatar-404.png" in location or "404" in message.text):
+            expected_http_failures.append({"kind":"console","text":message.text,"url":location})
+        else:
+            errors.append(message.text)
+
+    page.on("console", console_error)
+    page.on("response", lambda response: expected_http_failures.append({
+        "kind":"response","status":response.status,"url":response.url,
+    }) if broken_avatar and response.status == 404 and "avatar-404.png" in response.url else None)
     page.goto(base + "/reader")
     expect(page.locator(".entry").first).to_be_visible()
     expect(page.locator("#refresh")).to_be_enabled()
     page.evaluate("document.fonts.ready")
     return page
+
+
+def account_visual(page, expected, label):
+    result = page.evaluate("""() => {
+      const button = document.querySelector('#reader-account');
+      const visual = button.querySelector(':scope > svg, :scope > .ac-avatar');
+      if (!visual) return {aria:button.getAttribute('aria-label'), visual:null};
+      const rect = visual.getBoundingClientRect(), style = getComputedStyle(visual);
+      const hit = document.elementFromPoint(rect.x+rect.width/2, rect.y+rect.height/2)
+        ?.closest('button,a');
+      return {
+        aria:button.getAttribute('aria-label'), tag:visual.tagName, className:visual.className,
+        box:{x:rect.x,y:rect.y,width:rect.width,height:rect.height}, display:style.display,
+        visibility:style.visibility, opacity:style.opacity,
+        visible:rect.width>0 && rect.height>0 && style.display!=='none'
+          && style.visibility==='visible' && Number(style.opacity)>0,
+        centerHit:hit===button,
+      };
+    }""")
+    assert result["visible"] and result["centerHit"], (label, result)
+    assert result["box"]["width"] >= 16 and result["box"]["height"] >= 16, (label, result)
+    assert result["aria"] == ("登录" if expected == "guest" else "账户菜单"), (label, result)
+    if expected == "guest":
+        assert result["tag"] == "SVG", (label, result)
+    else:
+        assert result["className"] == "ac-avatar", (label, result)
+        assert result["tag"] in {"SPAN", "IMG"}, (label, result)
+    return result
+
+
+def account_visibility_flow(browser, base, output, theme, state, errors, expected_http_failures):
+    signed_in = state != "guest"
+    session_user = None if not signed_in else {
+        "id": "fixture-user", "display_name": "测试读者",
+    }
+    broken_avatar = state == "broken-picture-fallback"
+    if broken_avatar:
+        session_user["picture"] = base + "/fixtures/avatar-404.png"
+    page = open_list(
+        browser, base, 844, 390, theme, errors, signed_in=signed_in,
+        session_user=session_user, broken_avatar=broken_avatar,
+        expected_http_failures=expected_http_failures,
+    )
+    account = page.locator("#reader-account")
+    if broken_avatar:
+        expect(account.locator("span.ac-avatar")).to_be_visible()
+        expect(account.locator("img.ac-avatar")).to_have_count(0)
+    visual = account_visual(page, "guest" if not signed_in else "avatar-fallback", state)
+    page.screenshot(path=output / f"account-844x390-{theme}-{state}.png")
+    page.evaluate("""() => {
+      window.accountTrustedClicks = 0;
+      document.querySelector('#reader-account').addEventListener('click', event => {
+        if (event.isTrusted) window.accountTrustedClicks += 1;
+      });
+    }""")
+    account.click()
+    expect(page.locator("dialog.ac-menu[open]")).to_be_visible()
+    assert page.evaluate("window.accountTrustedClicks") == 1
+    page.keyboard.press("Escape")
+    expect(page.locator("dialog.ac-menu[open]")).to_have_count(0)
+
+    page.set_viewport_size({"width": 844, "height": 900})
+    page.wait_for_timeout(100)
+    resized = account_visual(page, "guest" if not signed_in else "avatar-fallback", state)
+    setting = page.locator(".rail-settings")
+    setting_box = setting.bounding_box()
+    setting_icon = setting.locator("svg").bounding_box()
+    assert setting_box and setting_icon and setting_icon["width"] > 0 and setting_icon["height"] > 0
+    setting_style = setting.locator("svg").evaluate("e => getComputedStyle(e).visibility")
+    assert setting_style == "visible", (state, setting_style, setting_box, setting_icon)
+    account.click()
+    expect(page.locator("dialog.ac-menu[open]")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator("dialog.ac-menu[open]")).to_have_count(0)
+    page.screenshot(path=output / f"account-844x900-{theme}-{state}.png")
+    page.context.close()
+    return {"theme":theme,"state":state,"compact_visual":visual,"resized_visual":resized,
+            "trusted_clicks":2,"settings_icon_visible_after_resize":True,
+            "broken_picture_fell_back_to_initial":broken_avatar}
 
 
 def layout(page):
@@ -151,6 +262,8 @@ def check_navigation(page, output, label):
     page.go_back()
     expect(page.locator("#view-rail [data-view=article]") if not mobile else page.locator("#view-bottom [data-view=article]")).to_be_visible()
     if not mobile:
+        if data["width"] == 844:
+            data["account_visual"] = account_visual(page, "guest", label)
         page.locator("#reader-account").click()
         expect(page.locator("dialog.ac-menu[open]")).to_contain_text("登录后同步")
         page.keyboard.press("Escape")
@@ -171,7 +284,7 @@ def main():
     output = args.artifacts.resolve()
     assert not output.is_relative_to(ROOT)
     output.mkdir(parents=True, exist_ok=True)
-    errors, drawers, nav = [], [], {}
+    errors, drawers, nav, expected_http_failures = [], [], {}, []
     with sync_playwright() as driver:
         browser = driver.chromium.launch()
         for theme in ("light", "dark"):
@@ -192,7 +305,14 @@ def main():
                         assert abs(result["panel"]["height"] - 396) <= 1, result
                     if title == WRAP_TITLE:
                         assert abs(result["before"]["title"]["height"] - 75.516) < 1, result
-        results = dict(chromium=browser.version, drawers=drawers, navigation=nav, errors=errors)
+        accounts = [
+            account_visibility_flow(browser,args.base,output,theme,state,errors,expected_http_failures)
+            for theme in ("light","dark")
+            for state in ("guest","no-picture-fallback","broken-picture-fallback")
+        ]
+        results = dict(chromium=browser.version, drawers=drawers, navigation=nav,
+                       account_visibility=accounts, errors=errors,
+                       expected_http_failures=expected_http_failures)
         (output / "geometry.json").write_text(json.dumps(results, ensure_ascii=False, indent=2))
         assert not errors, errors
         browser.close()

@@ -1633,7 +1633,8 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
   .continuity #continuity-refresh { grid-column:3 / 4; }
   .continuity .rail-settings { grid-column:4 / 5; }
   .continuity .rail-account { grid-column:5 / 6; }
-  .continuity .rail-account > span { display:none; }
+  .continuity .rail-account > svg { display:block; flex:none; width:20px; height:20px; }
+  .continuity .rail-account > span:not(.ac-avatar) { display:none; }
   .continuity .view-links {
     grid-column:1 / -1;
     grid-row:2;
