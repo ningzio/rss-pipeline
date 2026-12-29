@@ -38,6 +38,8 @@ def verify_mobile(browser, base, output, theme):
     active = nav.locator(".active:visible")
     expect(active).to_have_attribute("data-view", "article")
     expect(active.locator(".count")).to_have_text("25")
+    expect(active.locator(".count")).to_be_hidden()
+    expect(nav.locator(".count:visible")).to_have_count(0)
     color = "rgb(249, 234, 230)" if theme == "light" else "rgb(64, 44, 36)"
     expect(active).to_have_css("background-color", color)
     expect(active).to_have_css("border-radius", "9px")
@@ -65,6 +67,15 @@ def verify_mobile(browser, base, output, theme):
     }""")
     assert first_screen_titles >= 3, first_screen_titles
     page.screenshot(path=str(output / f"mobile-home-{theme}.jpg"), type="jpeg", quality=78)
+
+    # Switching views keeps unread counts accessible without adding a third dock row.
+    nav.locator('[data-view="social"]').click()
+    expect(active).to_have_attribute("data-view", "social")
+    expect(active).to_have_accessible_name("社媒，4 条未读")
+    expect(nav.locator(".count:visible")).to_have_count(0)
+    nav.locator('[data-view="article"]').click()
+    expect(active).to_have_attribute("data-view", "article")
+    expect(page.locator(".entry")).to_have_count(25)
 
     more.click()
     page.locator("#edit-mobile-nav").click()
@@ -104,9 +115,12 @@ def verify_mobile(browser, base, output, theme):
     settings = page.locator(".rail-settings")
     page.set_viewport_size({"width": 1440, "height": 900})
     expect(page.locator(".reader-topbar-tools .rail-settings")).to_be_visible()
+    expect(page.locator("#view-rail .count:visible")).to_have_count(6)
+    expect(page.locator("#view-rail .active .count")).to_have_text("25")
     assert settings.bounding_box()["x"] == 1360
     page.set_viewport_size({"width": 390, "height": 844})
     expect(page.locator(".rail .rail-settings")).to_be_visible()
+    expect(nav.locator(".count:visible")).to_have_count(0)
     assert settings.bounding_box()["x"] == 332
 
     total = page.locator(".entry").count()

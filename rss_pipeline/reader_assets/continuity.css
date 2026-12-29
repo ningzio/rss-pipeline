@@ -1620,7 +1620,7 @@ body:not(.continuity) .list-summary #list-title { display:inline; }
   }
   .continuity .bottom-link[hidden] { display:none!important; }
   .continuity .bottom-link svg { display:block; width:20px; height:20px; }
-  .continuity .bottom-link .count { margin:0; font-size:10px; line-height:12px; }
+  .continuity .bottom-link .count { display:none; }
   .continuity .bottom-link.active { background:#f9eae6; color:var(--accent); }
   @media(prefers-color-scheme:dark) {
     .continuity .bottom-link.active { background:#402c24; color:#ff8975; }
