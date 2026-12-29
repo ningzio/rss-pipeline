@@ -268,7 +268,12 @@ def test_anonymous_generation_and_csrf_cannot_create_a_paid_job(audio_app):
             assert response.status_code == 200 and not response.json()["authenticated"]
             assert "signature=fixture-private" not in response.text
         value = {"workflow_id": "articles", "guid": article().guid}
-        assert client.post("/reader/api/audio/jobs", json=value).status_code == 401
+        origin = {"Origin": "https://testserver"}
+        assert client.post("/reader/api/audio/jobs", json=value, headers=origin).status_code == 401
+        assert client.post("/reader/api/audio/assets/unknown/retry", headers=origin).status_code == 401
+        with closing(database.connect()) as db:
+            for table in ("ai_usage", "reader_ai_generations", "audio_jobs"):
+                assert db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
         assert client.post("/reader/api/auth/login", json={"token": "audio-fixture-only"},
                            headers={"Origin": "https://testserver"}).status_code == 200
         assert client.post("/reader/api/audio/jobs", json=value).status_code == 403
@@ -371,7 +376,11 @@ def test_failed_segment_retry_reuses_pcm_and_restart_never_replays_paid_calls(au
                                headers=AUTH).json()["id"]
         failed = wait_for(client, asset_id, "failed")
         assert failed["completed_segments"] == 1 and failed["error"] == "generation_failed"
-        assert client.post("/reader/api/audio/assets/" + asset_id + "/retry", headers=AUTH).status_code == 200
+        retry = f"/reader/api/audio/assets/{asset_id}/retry"
+        job = app.state.audio.store.job(asset_id)
+        assert client.post(retry, headers={"Origin": "http://testserver"}).status_code == 401
+        assert app.state.audio.store.job(asset_id) == job and len(calls) == 2
+        assert client.post(retry, headers=AUTH).status_code == 200
         wait_for(client, asset_id)
         assert calls.count(calls[0]) == 1
     count = len(calls)

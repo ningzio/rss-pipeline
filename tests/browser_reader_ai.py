@@ -783,6 +783,32 @@ def session_failure_flow(browser, base, status):
             "surface_changes": [], "javascript_errors": errors}
 
 
+def generation_unauthorized_flow(browser, base, width, kind):
+    context = authenticated_context(browser, width, 844 if width < 768 else 900, "light")
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+    article(page, base)
+    set_mock(page, {"status": 401, "body": {"code": "session_expired"}})
+    activate_reader_control(page, "#reader-ai")
+    activate_reader_control(page, "#reader-ai-summary" if kind == "summary"
+                            else "#reader-ai-translation-action")
+    login = page.get_by_role("dialog", name="登录漫读")
+    expect(login).to_be_visible()
+    expect(page.locator("#reader-ai-panel")).to_be_hidden()
+    expect(page.locator("#reader-ai-translation")).to_be_hidden()
+    login.get_by_role("button", name="继续公开阅读").click()
+    expect(page.locator("#reader-ai")).to_be_focused()
+    expect(page.locator("#article-view")).to_be_visible()
+    check_request(page, 0, kind)
+    assert page.evaluate("window.__readerAIRequests.length") == 1
+    assert not errors, errors
+    context.close()
+    return {"width": width, "kind": kind, "status": 401, "requests": 1,
+            "login": "登录漫读", "javascript_errors": errors}
+
+
 def expired_session_flow(browser, base, kind, resume):
     context = authenticated_context(browser, 1440, 900, "light")
     page = context.new_page()
@@ -1282,6 +1308,8 @@ def main():
                                                 ("fixture-B", 403), ("fixture-user", 200))
                     ]
                     failures = [session_failure_flow(browser, base, status) for status in (401, 403, None)]
+                    unauthorized = [generation_unauthorized_flow(browser, base, width, kind)
+                                    for width in (1440, 390) for kind in ("summary", "translation")]
                     expired = [expired_session_flow(browser, base, kind, resume)
                                for kind in ("summary", "translation") for resume in (False, True)]
                     social = [social_ai_flow(browser, base, output, width) for width in (1440, 390)]
@@ -1301,6 +1329,7 @@ def main():
                            "chromium": browser_version,
                            "matrix": matrix, "guest": guest, "social": social,
                            "notification": notification, "pending": pending, "expired": expired,
+                           "generation_unauthorized": unauthorized,
                            "session_races": races, "session_failures": failures,
                            "recovery_and_keyboard": recovery,
                            "responsive_drawer": responsive}

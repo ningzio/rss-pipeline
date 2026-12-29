@@ -17,7 +17,7 @@ HISTORY_DAYS = 8
 
 
 class GenerationLimitExceeded(Exception):
-    """A bounded anonymous generation quota or concurrency limit was reached."""
+    """A reader generation quota or concurrency limit was reached."""
 
 
 class GenerationLimiter:
