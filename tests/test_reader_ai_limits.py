@@ -1,4 +1,4 @@
-"""Durable IP/day and concurrent limits for anonymous reader AI generation."""
+"""Durable IP/day and concurrent limits for reader AI generation."""
 
 import sqlite3
 import stat

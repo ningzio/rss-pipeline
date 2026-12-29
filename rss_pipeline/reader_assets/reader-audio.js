@@ -145,10 +145,11 @@ export function createAudioController(hooks) {
     closePanel();
     hooks.login();
   }
+  const generationLogin = "请使用管理员账号登录后再试 AI 朗读。";
   function onError(error, generating = false) {
     if (error.status === 401 || error.status === 403) {
       authenticated = false;
-      inform(generating ? "请先登录，再主动点一次“听”开始生成。" : "请登录后继续管理听单与订阅。");
+      inform(generating ? generationLogin : "请登录后继续管理听单与订阅。");
     } else inform(error.message);
   }
   function parentAsset(entry, preferred = type) {
@@ -277,6 +278,7 @@ export function createAudioController(hooks) {
       await play(asset); return;
     }
     if (asset && ACTIVE.has(asset.state)) { inform(audioState(asset)); return; }
+    if (!authenticated) { inform(generationLogin); return; }
     if (saving) return;
     saving = true;
     try {

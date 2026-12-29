@@ -11,7 +11,7 @@ from unittest.mock import Mock
 import pytest
 from test_ai_usage import rows
 from test_ai_usage import sdk as sdk
-from test_reader_ai import URL, login, payload, reference, save_defaults
+from test_reader_ai import URL, assert_error, login, payload, reference, save_defaults
 from test_reader_ai import client as client
 from test_reader_ai_service import artifact, database, snapshot
 
@@ -111,22 +111,30 @@ def configure(client):
     return headers
 
 
-def configure_anonymous(client):
-    assert save_defaults(client, {"summary": reference(),
-                                  "translation": reference("translation-v1")}).json()["applied"]
-    return {"Origin": "https://testserver"}
+@pytest.mark.parametrize("kind", ["summary", "translation"])
+def test_anonymous_generation_never_calls_provider_or_reserves_quota(client, sdk, kind):
+    headers = configure(client)
+    client.cookies.clear()
+    before = snapshot(client)
+    for request_headers in ({"Origin": "https://testserver"}, headers):
+        assert_error(client.post(URL, json=payload(kind), headers=request_headers),
+                     401, "authentication_required")
+    sdk.acompletion.assert_not_called()
+    sdk.aresponses.assert_not_called()
+    assert not client.app.state.ai_flights.flights
+    assert snapshot(client) == before
+    with closing(database(client).connect()) as db:
+        assert db.execute("SELECT COUNT(*) FROM reader_ai_generations").fetchone()[0] == 0
 
 
-def test_anonymous_cache_miss_is_counted_once_then_shared_from_cache(client, sdk):
-    headers = configure_anonymous(client)
+def test_signed_in_cache_miss_is_counted_once_then_shared_from_cache(client, sdk):
+    headers = configure(client)
     sdk.acompletion.side_effect = lambda **kwargs: chat_stream()
-    result = client.portal.call(lambda: Connection(
-        client, headers, include_cookie=False,
-    ).start().finish())
+    result = client.portal.call(lambda: Connection(client, headers).start().finish())
     assert [name for name, _ in result] == ["meta", "delta", "delta", "done"]
     record, = rows(database(client))
     assert (record["actor_kind"], record["user_id"], record["status"]) == (
-        "system", None, "completed",
+        "user", headers["X-Reader-Subject"], "completed",
     )
     with closing(database(client).connect()) as db:
         generation, = db.execute("SELECT status,ip_hash FROM reader_ai_generations").fetchall()
@@ -141,8 +149,8 @@ def test_anonymous_cache_miss_is_counted_once_then_shared_from_cache(client, sdk
         assert db.execute("SELECT COUNT(*) FROM reader_ai_generations").fetchone()[0] == 1
 
 
-def test_anonymous_summary_completes_after_old_sixty_second_provider_timeout(client, sdk):
-    headers = configure_anonymous(client)
+def test_signed_in_summary_completes_after_old_sixty_second_provider_timeout(client, sdk):
+    headers = configure(client)
 
     async def slow_completion(**kwargs):
         assert kwargs["timeout"] == 120
@@ -157,16 +165,14 @@ def test_anonymous_summary_completes_after_old_sixty_second_provider_timeout(cli
         return stream()
 
     sdk.acompletion.side_effect = slow_completion
-    result = client.portal.call(lambda: Connection(
-        client, headers, include_cookie=False,
-    ).start().finish(timeout=70))
+    result = client.portal.call(lambda: Connection(client, headers).start().finish(timeout=70))
 
     assert [name for name, _ in result] == ["meta", "delta", "done"]
     assert sdk.acompletion.call_args.kwargs["timeout"] == 120
     assert result[1][1]["text"] == "A complete summary after a slow first token."
     record, = rows(database(client))
     assert (record["actor_kind"], record["status"], record["error_code"]) == (
-        "system", "completed", None,
+        "user", "completed", None,
     )
     assert (record["input_tokens"], record["output_tokens"]) == (30, 10)
     with closing(database(client).connect()) as db:
@@ -341,6 +347,9 @@ def test_same_key_broadcast_replays_prefix_and_bills_only_initiator(
         sdk.acompletion.side_effect = lambda **kwargs: chat_stream(gate)
         first = Connection(client, alice).start()
         await first.wait_event("delta")
+        guest = Connection(client, {}, include_cookie=False).start()
+        await asyncio.wait_for(guest.task, 5)
+        assert guest.messages[0]["status"] == 401 and not guest.events
         token, user = client.app.state.user_store.login(
             Identity("google", "stream-bob", "Bob"), ["google:stream-bob"], [], "fixture",
         )
@@ -381,6 +390,8 @@ def test_same_key_broadcast_replays_prefix_and_bills_only_initiator(
     assert cached.status_code == 200
     assert '"cache": "runtime"' in cached.text
     assert snapshot(client) == before and sdk.acompletion.await_count == 1
+    with closing(database(client).connect()) as db:
+        assert db.execute("SELECT COUNT(*) FROM reader_ai_generations").fetchone()[0] == 1
 
 
 def test_concurrent_kind_and_language_keys_are_isolated(client, sdk):

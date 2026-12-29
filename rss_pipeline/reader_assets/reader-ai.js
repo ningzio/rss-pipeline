@@ -1,7 +1,7 @@
 const AI_ENDPOINT = "/reader/api/ai/generate";
 
 function describeError(code, status) {
-  if (status === 401 || code === "authentication_required") return "请求未获允许，请稍后重试。";
+  if (code === "authentication_required" || code === "session_expired") return "请重新登录后再试。";
   if (status === 404 || code === "article_not_found") return "这篇文章已不可用，请返回列表后重试。";
   if (status === 409 || code === "identity_context_changed") return "登录账号已改变，请重新打开 AI 助手后重试。";
   if (status === 403 || code === "ai_access_denied") return "当前账号暂时无法使用 AI。你仍可继续阅读原文。";
@@ -164,6 +164,11 @@ export function mountReaderAI(options) {
     }
     if (focus) restoreReaderFocus();
   }
+  function requireLogin() {
+    suspend();
+    trigger.focus({ preventScroll: true });
+    promptLogin();
+  }
   async function activate(kind, resumeOnly = false) {
     // The initial anonymous snapshot can still be loading. Recheck the session
     // before showing either surface, including when retrying after expiry.
@@ -183,9 +188,7 @@ export function mountReaderAI(options) {
     }
     if (action !== actionSequence || !activeEntry || activeEntry.key !== getEntry()?.key) return;
     if (identity?.status !== "authenticated" || !identity.subject) {
-      suspend();
-      trigger.focus({ preventScroll: true });
-      promptLogin();
+      requireLogin();
       return;
     }
     const current = getIdentity();
@@ -374,6 +377,14 @@ export function mountReaderAI(options) {
       });
       if (requestId !== requestSequence) return;
       if (controller.signal.aborted) throw new Error("生成超时，请重试。");
+      if (response.status === 401) {
+        // The session can expire between the identity check and this POST.
+        // A dismissed request must not open a dialog over the reader.
+        if (!panel.hidden || !translation.hidden) requireLogin();
+        else suspend();
+        void refreshIdentity({ discardStale: true }).catch(() => {});
+        return;
+      }
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
         throw Object.assign(new Error(describeError(body.code, response.status)), { status: response.status });
