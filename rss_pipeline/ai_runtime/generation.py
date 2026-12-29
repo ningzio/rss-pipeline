@@ -1,7 +1,6 @@
 """Metered realtime producers; success becomes visible only after one commit."""
 
 import asyncio
-import logging
 import sqlite3
 import time
 from contextlib import closing
@@ -13,7 +12,7 @@ from .usage import UsageStore, error_code, insert_usage, usage_scope
 
 GENERATION_TIMEOUT_SECONDS = 175
 SUMMARY_INPUT_CHARS = 6000
-logger = logging.getLogger(__name__)
+MAX_TRANSLATION_CHARS = 1_000_000
 
 
 class GenerationUsage(UsageStore):
@@ -80,9 +79,9 @@ async def produce(prepared, store, flight, *, limiter: GenerationLimiter | None,
     # Imports stay local: AIClients imports the streaming/metering primitives,
     # while the existing action helpers themselves depend on AIClients.
     from ..actions import ActionContext
-    from ..actions._translation import TranslationValidationError, iter_translate_html
+    from ..actions._translation import has_translation_text, iter_translate_html
     from ..ai import SUMMARY_REQUEST_TIMEOUT_SECONDS
-    from ..items import plain_text
+    from ..items import clean_html, plain_text
 
     context = prepared.context
     pending = GenerationUsage(store)
@@ -142,22 +141,25 @@ async def produce(prepared, store, flight, *, limiter: GenerationLimiter | None,
                         fetcher=None, ai=prepared.models.clients, full_text=False,
                         ai_config=prepared.model,
                     )
-                    translate_stream = getattr(
-                        prepared.models.clients, "translate_stream", None,
-                    )
+                    streamed_chars = 0
 
                     async def preview_delta(text):
-                        # The browser renders these bytes as text only. Full HTML
-                        # remains provisional until the fragment validators pass.
+                        # Bound the entire flight before buffering deltas for replay.
+                        nonlocal streamed_chars
+                        streamed_chars += len(text)
+                        if streamed_chars > MAX_TRANSLATION_CHARS:
+                            raise ValueError("translation output too long")
                         flight.emit("delta", {"text": text, "provisional": True})
 
                     async for part in iter_translate_html(
                         prepared.item.body, context.language, action,
-                        translate_fn=translate_stream,
-                        on_delta=preview_delta,
+                        on_delta=preview_delta, restore_structure=False,
                     ):
                         parts.append(part)
-                    body = "".join(parts)
+                    # Clean in document context (chunks can be rows of a larger table).
+                    body = clean_html("".join(parts), prepared.item.link)
+                    if len(body) > MAX_TRANSLATION_CHARS or not has_translation_text(plain_text(body)):
+                        raise ValueError("empty or oversized translation")
 
         def save(db):
             return save_realtime_artifact(
@@ -169,8 +171,7 @@ async def produce(prepared, store, flight, *, limiter: GenerationLimiter | None,
         artifact = await pending.commit(save)
         committed = True
         if context.kind == "translation":
-            # This contains only restored fragments that passed structural
-            # validation. The browser replaces its text-only provisional view.
+            # Replace the browser's text-only preview with the sanitized artifact.
             flight.emit("verified", {"html": body})
         flight.emit("done", done_data(artifact, any(
             record["usage_quality"] != "provider" for record in pending.records
@@ -181,12 +182,6 @@ async def produce(prepared, store, flight, *, limiter: GenerationLimiter | None,
         failure = {"code": exc.code, "retryable": False}
     except GenerationLimitExceeded:
         failure = {"code": "quota_exceeded", "retryable": True}
-    except TranslationValidationError as exc:
-        # Provider completion is billable even if its HTML cannot be published.
-        # Record only our fixed reason, never article/model text or attributes.
-        logger.warning("Reader AI translation rejected (request_id=%s, reason=%s, details=%s)",
-                       flight.request_id, exc.reason, exc.details)
-        failure = {"code": "translation_invalid", "retryable": True}
     except Exception as exc:
         # The finalizer below persists every real call even when artifact
         # validation/storage failed. Never relay upstream exception messages.

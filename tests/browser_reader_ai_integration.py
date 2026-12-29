@@ -75,6 +75,11 @@ def serve(state, port):
                 kind = 'translation' if translating else 'summary'
                 generated = (source.replace('Read the guide.', '读指南。') if translating
                              else '实时中文 😀第二段\n\nevent: error')
+                if translating:
+                    # Merge adjacent paragraphs while retaining source text, links and code.
+                    generated = generated.replace(
+                        '<p>读指南。</p><p>读指南。</p>', '<p>读指南。读指南。</p>',
+                    )
                 first_visible = '读指南。' if translating else '实时中文 😀'
                 first_end = generated.index(first_visible) + len(first_visible)
                 first = generated[:first_end]
@@ -114,7 +119,8 @@ def serve(state, port):
                 guid='urn:rss-pipeline:' + hashlib.sha256(name.encode()).hexdigest(),
                 title='Fixture ' + name, source='Fixture', link='https://fixture.invalid/' + name,
                 published=None, summary='', content='<section>' + '<p>Read the guide.</p>' * 500
-                + '<pre><code>x &lt; y</code></pre></section>',
+                + '<pre><code>dig github.com</code></pre>'
+                + '<a href="https://fixture.invalid/dns">DNS</a></section>',
             ) for name in ('desktop-light', 'desktop-dark', 'mobile-light', 'mobile-dark',
                            'guest-desktop-light', 'guest-desktop-dark',
                            'guest-mobile-light', 'guest-mobile-dark')], {}, [])
@@ -490,7 +496,10 @@ def check_browser(base, output):
             )
             paused = contexts[0].request.get(base + '/fixture/status').json()
             assert paused['translation_paused'] is True
-            a.screenshot(path=str(output / 'first-delta-provisional-translation.png'))
+            if width < 768:
+                a.locator('button[data-translation-focus="translated"]').click()
+            expect(a.locator('#reader-ai-result-content')).to_be_in_viewport()
+            a.screenshot(path=str(output / (name + '-first-delta.png')))
             visible_at = a.evaluate('window.__readerAIFirstTranslationVisibleAt')
             first_translation_delta = next(
                 mark for mark in paused['provider_first_deltas'][
@@ -509,7 +518,25 @@ def check_browser(base, output):
             assert a.locator('#reader-ai-source-content').inner_text().count('Read the guide.') == 500
             assert a.locator('#reader-ai-result-content').inner_text().count('读指南。') == 500
             assert a.locator('#reader-ai-translation-heading').inner_text().startswith('Fixture ' + name)
+            result = a.locator('#reader-ai-result-content')
+            assert 0 < result.locator('p').count() < 500
+            expect(result.locator('pre code')).to_have_text('dig github.com')
+            expect(result.locator('a')).to_have_attribute('href', 'https://fixture.invalid/dns')
+            expect(a.locator('#reader-ai-translation-error')).to_be_hidden()
+            if width < 768:
+                expect(a.locator('.reader-ai-translation-pane').first).to_have_class(
+                    'reader-ai-translation-pane reader-ai-result-pane',
+                )
             a.screenshot(path=str(output / (name + '-translation.png')))
+            result.locator('a').scroll_into_view_if_needed()
+            expect(result.locator('pre code')).to_be_in_viewport()
+            expect(result.locator('a')).to_be_in_viewport()
+            a.screenshot(path=str(output / (name + '-translation-end.png')))
+            if width < 768:
+                a.locator('button[data-translation-focus="original"]').click()
+                expect(a.locator('.reader-ai-translation-pane').first).to_have_class(
+                    'reader-ai-translation-pane reader-ai-source-pane',
+                )
             assert not errors, errors
             after = contexts[0].request.get(base + '/fixture/status').json()
             assert after['active_flights'] == 0
@@ -564,7 +591,8 @@ def check_browser(base, output):
                             'actual_fetch_bytewise_parser': parser_result,
                             'provider_first_delta_to_dom_visible_ms': round(first_delta_to_visible_ms, 3),
                             'page_load_ai_requests': 0, 'requests': requests, 'responses': responses,
-                            'translation_paragraphs': 500, 'title_original': True,
+                            'source_paragraphs': 500, 'translation_paragraphs': result.locator('p').count(),
+                            'translated_phrases': 500, 'code_and_link': True, 'title_original': True,
                             'javascript_errors': errors, 'ledger': after,
                             'stream_calls': after['stream_calls'] - before['stream_calls']})
             for context in contexts:

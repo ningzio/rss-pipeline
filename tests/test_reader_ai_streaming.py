@@ -175,9 +175,9 @@ def test_anonymous_summary_completes_after_old_sixty_second_provider_timeout(cli
 
 
 @pytest.mark.parametrize("protocol", ["openai-chat", "openai-responses"])
-@pytest.mark.parametrize("invalid", [None, "class", "malformed"])
-def test_empty_class_translation_finishes_with_artifact_or_finite_error(
-    client, sdk, protocol, invalid, caplog,
+@pytest.mark.parametrize("variation", [None, "class", "malformed", "plain"])
+def test_reader_accepts_changed_markup_and_caches_only_clean_translation(
+    client, sdk, protocol, variation,
 ):
     headers = configure(client)
     assert save_defaults(client, {"translation": reference("translation-v1")}, lambda draft:
@@ -188,10 +188,12 @@ def test_empty_class_translation_finishes_with_artifact_or_finite_error(
     with closing(database(client).connect()) as db, db:
         db.execute("UPDATE entries SET item=?", (item.model_dump_json(),))
     output = fixture["response"]
-    if invalid == "class":
+    if variation == "class":
         output = output.replace("<p>", '<p class="private-untrusted-class">', 1)
-    elif invalid == "malformed":
+    elif variation == "malformed":
         output = output.removesuffix("</p>")
+    elif variation == "plain":
+        output = "住房基金支持建设新住房。\n老年人将受益。"
     usage = {"input_tokens": 1959, "output_tokens": 543}
     async def chat_stream():
         yield chat_delta(output)
@@ -209,7 +211,7 @@ def test_empty_class_translation_finishes_with_artifact_or_finite_error(
     result = client.portal.call(lambda: Connection(client, headers, payload("translation")).start()
                                .finish())
     record, = rows(database(client))
-    # Model completion records real billable usage, independently of HTML validation.
+    # Model completion records real billable usage, independently of HTML sanitization.
     assert record["status"] == "completed" and record["usage_quality"] == "provider"
     assert record["user_id"] == headers["X-Reader-Subject"]
     assert record["request_id"] == result[0][1]["request_id"]
@@ -218,37 +220,35 @@ def test_empty_class_translation_finishes_with_artifact_or_finite_error(
     assert not client.app.state.ai_flights.flights
     method = sdk.acompletion if protocol == "openai-chat" else sdk.aresponses
     assert method.await_count == 1
-    if invalid:
-        assert [name for name, _ in result] == ["meta", "delta", "error"]
-        assert result[-1][1] == {"code": "translation_invalid", "retryable": True}
-        assert result[1][1]["provisional"] is True
-        if invalid == "class":
-            assert "private-untrusted-class" in result[1][1]["text"]
-        assert not snapshot(client)["entry_ai_artifacts"]
-        assert ("invalid_html" if invalid == "malformed" else "structure_changed") in caplog.text
-        assert result[0][1]["request_id"] in caplog.text
-        assert "private-untrusted-class" not in caplog.text
-    else:
-        assert [name for name, _ in result] == ["meta", "delta", "verified", "done"]
-        assert result[1][1]["provisional"] is True
-        assert result[2][1]["html"] == fixture["expected"]
-        with closing(database(client).connect()) as db:
-            saved, = db.execute("SELECT * FROM entry_ai_artifacts").fetchall()
-            assert saved["body"] == fixture["expected"]
-            assert saved["artifact_id"] == result[-1][1]["artifact_id"]
-        response = client.post(URL, json=payload("translation"), headers=headers)
-        assert response.status_code == 200 and '"cache": "runtime"' in response.text
-        assert method.await_count == 1 and len(rows(database(client))) == 1
+    request = method.call_args.kwargs
+    prompt = request["messages"][0]["content"] if protocol == "openai-chat" else request["instructions"]
+    assert "exact HTML tag structure" not in prompt
+    assert [name for name, _ in result] == ["meta", "delta", "verified", "done"]
+    assert result[1][1] == {"provisional": True, "text": output}
+    expected = output if variation == "plain" else fixture["response"]
+    html = result[2][1]["html"]
+    assert html.replace(' class=""', "") == expected
+    assert "private-untrusted-class" not in html
+    with closing(database(client).connect()) as db:
+        saved, = db.execute("SELECT * FROM entry_ai_artifacts").fetchall()
+        assert saved["body"] == html
+        assert saved["artifact_id"] == result[-1][1]["artifact_id"]
+        assert saved["prompt_version"] == "translation-v2"
+    cached = client.portal.call(lambda: Connection(
+        client, headers, payload("translation"),
+    ).start().finish())
+    assert cached[0][1]["cache"] == "runtime" and cached[1] == ("delta", {"text": html})
+    assert method.await_count == 1 and len(rows(database(client))) == 1
 
 
-def test_translation_first_provider_delta_reaches_sse_before_fragment_validation(client, sdk):
+def test_translation_first_provider_delta_reaches_sse_before_completion(client, sdk):
     headers = configure(client)
     release = asyncio.Event()
 
     async def stream():
         yield chat_delta("<p>首个上游delta")
         await release.wait()
-        yield chat_delta("完成校验</p>")
+        yield chat_delta("完成翻译</p>")
         yield {"choices": [{"delta": {}, "finish_reason": "stop"}]}
         yield {"choices": [], "usage": {"prompt_tokens": 11, "completion_tokens": 7}}
 
@@ -257,9 +257,9 @@ def test_translation_first_provider_delta_reaches_sse_before_fragment_validation
     async def run():
         connection = Connection(client, headers, payload("translation")).start()
         await connection.wait_event("delta")
-        before_validation = connection.events
-        assert [name for name, _ in before_validation] == ["meta", "delta"]
-        assert before_validation[1][1] == {
+        before_completion = connection.events
+        assert [name for name, _ in before_completion] == ["meta", "delta"]
+        assert before_completion[1][1] == {
             "text": "<p>首个上游delta", "provisional": True,
         }
         assert rows(database(client)) == []
@@ -269,7 +269,7 @@ def test_translation_first_provider_delta_reaches_sse_before_fragment_validation
 
     result = client.portal.call(run)
     assert [name for name, _ in result] == ["meta", "delta", "delta", "verified", "done"]
-    assert result[-2][1]["html"] == "<p>首个上游delta完成校验</p>"
+    assert result[-2][1]["html"] == "<p>首个上游delta完成翻译</p>"
     record, = rows(database(client))
     assert record["status"] == "completed" and record["usage_quality"] == "provider"
     assert (record["input_tokens"], record["output_tokens"]) == (11, 7)
@@ -278,14 +278,12 @@ def test_translation_first_provider_delta_reaches_sse_before_fragment_validation
     assert saved == result[-2][1]["html"]
 
 
-def test_translation_validation_failure_sends_error_after_provisional_delta_and_never_commits(
-    client, sdk,
-):
+def test_translation_sanitizes_malformed_markup_before_publishing_and_caching(client, sdk):
     headers = configure(client)
 
     async def stream():
-        yield chat_delta("<p>临时译文")
-        yield chat_delta("</div>")
+        yield chat_delta('<p onclick="alert(1)">临时译文')
+        yield chat_delta('</div><script>alert(2)</script><a href="javascript:alert(3)">链接</a>')
         yield {"choices": [{"delta": {}, "finish_reason": "stop"}]}
         yield {"choices": [], "usage": {"prompt_tokens": 10, "completion_tokens": 5}}
 
@@ -294,14 +292,41 @@ def test_translation_validation_failure_sends_error_after_provisional_delta_and_
         client, headers, payload("translation"),
     ).start().finish())
 
-    assert [name for name, _ in result] == ["meta", "delta", "delta", "error"]
+    assert [name for name, _ in result] == ["meta", "delta", "delta", "verified", "done"]
     assert all(data["provisional"] is True for name, data in result if name == "delta")
-    assert result[-1][1] == {"code": "translation_invalid", "retryable": True}
-    assert not any(name == "verified" for name, _ in result)
-    assert not snapshot(client)["entry_ai_artifacts"]
+    html = result[-2][1]["html"]
+    assert "临时译文" in html and "链接" in html
+    assert not any(key in html for key in ("script", "onclick", "alert", "href"))
+    with closing(database(client).connect()) as db:
+        assert db.execute("SELECT body FROM entry_ai_artifacts").fetchone()[0] == html
     record, = rows(database(client))
     assert record["status"] == "completed" and record["usage_quality"] == "provider"
     assert (record["input_tokens"], record["output_tokens"]) == (10, 5)
+
+
+@pytest.mark.parametrize("output", [
+    "", "   ", "\u200b", "<p>&#8203;</p>", "<p> </p><script>removed</script>", "超长",
+])
+def test_empty_or_oversized_translation_never_commits(client, sdk, monkeypatch, output):
+    headers = configure(client)
+    if output == "超长":
+        monkeypatch.setattr("rss_pipeline.ai_runtime.generation.MAX_TRANSLATION_CHARS", 2)
+
+    async def stream():
+        if output == "超长":
+            yield chat_delta("首")
+        yield chat_delta(output)
+        yield {"choices": [{"delta": {}, "finish_reason": "stop"}]}
+
+    sdk.acompletion.return_value = stream()
+    result = client.portal.call(lambda: Connection(
+        client, headers, payload("translation"),
+    ).start().finish())
+    assert result[-1] == ("error", {"code": "ai_provider_unavailable", "retryable": True})
+    assert not any(name in {"verified", "done"} for name, _ in result)
+    assert not snapshot(client)["entry_ai_artifacts"]
+    if output == "超长":
+        assert [data["text"] for name, data in result if name == "delta"] == ["首"]
 
 
 @pytest.mark.parametrize("initiator_leaves", [False, True])
@@ -525,7 +550,7 @@ def test_incomplete_or_failed_streams_never_commit_artifacts_or_leak_errors(clie
         assert (record["input_tokens"], record["output_tokens"]) == (13, 5)
 
 
-@pytest.mark.parametrize("mode", ["complete", "invalid", "abort"])
+@pytest.mark.parametrize("mode", ["complete", "upstream_error", "abort"])
 def test_translation_streams_provisional_chunks_and_keeps_partial_results_out_of_cache(
     client, sdk, mode,
 ):
@@ -547,14 +572,13 @@ def test_translation_streams_provisional_chunks_and_keeps_partial_results_out_of
             count += 1
             assert kwargs.get("stream")
             source = kwargs["messages"][-1]["content"]
-            if count == 2:
-                if mode == "invalid":
-                    source = "<script>private-invalid-translation</script>"
 
             async def stream():
                 if count == 2:
                     second_started.set()
                     await release.wait()
+                    if mode == "upstream_error":
+                        raise RuntimeError("private-provider-error")
                 yield chat_delta(source.replace("Read the guide.", "读指南。"))
                 yield {"choices": [{"delta": {}, "finish_reason": "stop"}]}
                 yield {"choices": [], "usage": {"prompt_tokens": 17, "completion_tokens": 21}}
@@ -597,12 +621,12 @@ def test_translation_streams_provisional_chunks_and_keeps_partial_results_out_of
     else:
         assert not snapshot(client)["entry_ai_artifacts"]
         assert not any(name in {"verified", "done"} for name, _ in result)
-        assert records[-1]["status"] == ("aborted" if mode == "abort" else "completed")
-        if mode == "invalid":
+        assert records[-1]["status"] == ("aborted" if mode == "abort" else "failed")
+        if mode == "upstream_error":
             assert result[-1] == ("error", {
-                "code": "translation_invalid", "retryable": True,
+                "code": "ai_provider_unavailable", "retryable": True,
             })
-            assert "private-invalid-translation" in streamed
+            assert "private-provider-error" not in str(result)
     assert store.published_item("fixture-guid") == item
 
 

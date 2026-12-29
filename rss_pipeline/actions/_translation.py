@@ -4,6 +4,7 @@ import os
 import re
 from collections import Counter
 from dataclasses import dataclass, field
+from functools import partial
 from html import unescape
 from html.parser import HTMLParser
 
@@ -161,7 +162,7 @@ def _significant(node: _Element) -> list[str | _Element]:
 def _strip_model_padding(value: str) -> str:
     """Remove only whitespace-like padding around a complete model fragment.
 
-    The reader restores the source wrappers and whitespace after validation, so
+    The workflow restores the source wrappers and whitespace after validation, so
     boundary padding has no presentation value. Invisible format characters are
     accepted only at the outer boundary. The same characters inside a text node
     remain part of the translated content and are never normalized here.
@@ -174,6 +175,11 @@ def _strip_model_padding(value: str) -> str:
     while end > start and (value[end - 1].isspace() or value[end - 1] in padding):
         end -= 1
     return value[start:end]
+
+
+def has_translation_text(text: str) -> bool:
+    """Ignore whitespace and invisible provider padding when checking for empty output."""
+    return any(not char.isspace() and char not in _INVISIBLE_FORMAT_CHARS for char in text)
 
 
 def _structure(node: str | _Element):
@@ -422,6 +428,7 @@ def _has_prose(node: str | _Element) -> bool:
 
 async def _fragment(
     source: str, language: str, context: ActionContext, translate_fn=None, on_delta=None,
+    *, restore_structure: bool = True,
 ) -> str:
     original = _HTML(source).root
     if not _has_prose(original):
@@ -438,6 +445,12 @@ async def _fragment(
         response = await translate(
             context.ai_config, source, language, on_delta=on_delta,
         )
+    if not restore_structure:
+        if not has_translation_text(response):
+            raise ValueError("empty translation response")
+        # Reader sanitizes the assembled document, including locally kept wrappers.
+        # Preserve whitespace between consecutive plain-text model responses.
+        return response
     translated = _strip_model_padding(response)
     try:
         result = _HTML(translated).root
@@ -475,20 +488,17 @@ def _split_text(text: str, max_chunk_chars: int = MAX_CHUNK_CHARS):
         yield text
 
 
-async def _node(
-    node: str | _Element, language: str, context: ActionContext,
-    max_chunk_chars: int, translate_fn=None, on_delta=None,
-):
+async def _node(node: str | _Element, max_chunk_chars: int, translate_fragment):
     source = _render(node)
     if not _has_prose(node):
         yield source
         return
     if len(source) <= max_chunk_chars:
-        yield await _fragment(source, language, context, translate_fn, on_delta)
+        yield await translate_fragment(source)
         return
     if isinstance(node, str):
         for chunk in _split_text(node, max_chunk_chars):
-            yield await _fragment(chunk, language, context, translate_fn, on_delta)
+            yield await translate_fragment(chunk)
         return
 
     # Prefer complete block siblings; recurse into an oversized block instead of
@@ -499,17 +509,15 @@ async def _node(
     for child in node.children:
         rendered = _render(child)
         if pending and len(pending) + len(rendered) > max_chunk_chars:
-            yield await _fragment(pending, language, context, translate_fn, on_delta)
+            yield await translate_fragment(pending)
             pending = ""
         if len(rendered) > max_chunk_chars:
-            async for part in _node(
-                child, language, context, max_chunk_chars, translate_fn, on_delta,
-            ):
+            async for part in _node(child, max_chunk_chars, translate_fragment):
                 yield part
         else:
             pending += rendered
     if pending:
-        yield await _fragment(pending, language, context, translate_fn, on_delta)
+        yield await translate_fragment(pending)
     if node.end:
         yield node.end
 
@@ -517,14 +525,17 @@ async def _node(
 async def iter_translate_html(
     source: str, language: str, context: ActionContext, *,
     max_chunk_chars: int | None = None, translate_fn=None, on_delta=None,
+    restore_structure: bool = True,
 ):
-    """Yield only validated model fragments and original, trusted wrappers."""
+    """Yield bounded translations. Without restoration the caller must sanitize the result."""
     chunk_chars = configured_max_chunk_chars() if max_chunk_chars is None else (
         _validate_chunk_chars(max_chunk_chars)
     )
-    async for part in _node(
-        _HTML(source).root, language, context, chunk_chars, translate_fn, on_delta,
-    ):
+    translate_fragment = partial(
+        _fragment, language=language, context=context, translate_fn=translate_fn,
+        on_delta=on_delta, restore_structure=restore_structure,
+    )
+    async for part in _node(_HTML(source).root, chunk_chars, translate_fragment):
         yield part
 
 
