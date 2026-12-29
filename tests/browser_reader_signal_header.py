@@ -40,7 +40,7 @@ def measure(page):
         count:box(document.querySelector('#unread-summary')),
         source:box(document.querySelector('#toggle-workflows')),
         filters:filters.map(box),markRead:box(document.querySelector('#mark-workflow-read')),
-        sort:box(document.querySelector('.mobile-sort-label')),
+        toolbar:box(document.querySelector('.header-bottom')),
         dateLabel:{display:getComputedStyle(document.querySelector('.date-label')).display},
         firstTitle:box(first?.querySelector('.entry-title')),
       };
@@ -78,18 +78,20 @@ def check_case(browser, base, output, width, height, theme):
     if width < 768:
         expect(page.locator("#timeline-title")).to_be_visible()
         expect(page.locator("#list-title")).to_be_hidden()
-        expect(page.locator(".mobile-sort-label")).to_be_visible()
+        expect(page.locator(".mobile-sort-label")).to_be_hidden()
         expect(page.locator(".date-label")).to_be_hidden()
         expect(page.locator("#mark-workflow-read")).to_be_visible()
         assert geometry["listHeaderOverflow"] <= 0, geometry
-        assert geometry["viewHeading"]["left"] >= geometry["brand"]["right"]
-        assert geometry["viewHeading"]["right"] < geometry["refresh"]["left"]
+        assert geometry["viewHeading"]["top"] == geometry["rail"]["bottom"]
+        assert geometry["viewTitle"]["right"] < geometry["markRead"]["left"]
         assert max(item["top"] for item in geometry["filters"]) == min(
             item["top"] for item in geometry["filters"]), geometry["filters"]
         assert abs(geometry["source"]["top"] - geometry["filters"][0]["top"]) <= 1
-        assert abs(geometry["markRead"]["top"] - geometry["sort"]["top"]) <= 1
+        assert geometry["markRead"]["height"] == geometry["markRead"]["width"] == 44
+        assert geometry["markRead"]["bottom"] <= geometry["toolbar"]["top"]
+        assert geometry["toolbar"]["bottom"] == 152, geometry
         if width == 390:
-            assert geometry["firstEntry"]["top"] <= height * 0.20, geometry
+            assert geometry["firstEntry"]["top"] <= 156, geometry
     else:
         expect(page.locator("#timeline-title")).to_be_visible()
         expect(page.locator(".mobile-sort-label")).to_be_hidden()

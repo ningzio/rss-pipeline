@@ -169,12 +169,13 @@ def serve(state, port):
     uvicorn.run(app, host='127.0.0.1', port=port, log_level='warning', proxy_headers=True)
 
 
-def social_guest_flow(browser, base, output):
+def social_signed_in_flow(browser, base, output):
     from playwright.sync_api import expect
 
     width, height, theme = 390, 844, 'light'
     context = browser.new_context(viewport={'width': width, 'height': height},
                                  has_touch=True, color_scheme=theme, service_workers='block')
+    subject = context.request.get(base + '/fixture/login/alice').json()['subject']
     page = context.new_page()
     ai_requests, ai_responses, errors = [], [], []
     page.on('request', lambda request: ai_requests.append({
@@ -188,7 +189,7 @@ def social_guest_flow(browser, base, output):
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.on('console', lambda msg: errors.append(msg.text) if msg.type == 'error' else None)
     page.goto(base + '/reader')
-    expect(page.locator('#reader-account')).to_have_attribute('aria-label', '登录')
+    expect(page.locator('#reader-account')).to_have_attribute('aria-label', '账户菜单')
     if page.locator('#continuity-views').is_visible():
         page.locator('#continuity-views').tap()
     page.locator('#view-bottom [data-view="social"]').tap()
@@ -210,46 +211,49 @@ def social_guest_flow(browser, base, output):
     expect(page.locator('#reader-ai-panel-title')).to_have_text('帖子总结')
     assert page.locator('#article-content').inner_html() == original_html
     assert '实时中文' not in page.locator('#article-content').inner_text()
-    page.screenshot(path=str(output / 'social-mobile-guest-summary.png'))
+    page.screenshot(path=str(output / 'social-mobile-signed-in-summary.png'))
     after_summary = context.request.get(base + '/fixture/status').json()
     assert after_summary['calls'] == before['calls'] + 1
     assert len(after_summary['usage']) == len(before['usage']) + 1
     summary_usage = after_summary['usage'][-1]
     assert summary_usage['kind'] == 'summary' and summary_usage['status'] == 'completed'
-    assert summary_usage['actor_kind'] == 'system' and summary_usage['user_id'] is None
+    assert summary_usage['actor_kind'] == 'user' and summary_usage['user_id'] == subject
 
     page.locator('#reader-ai-panel-close').tap()
     page.locator('#reader-ai').tap()
     expect(page.locator('#reader-ai-menu')).to_be_visible()
     page.locator('#reader-ai-translation-action').tap()
+    expect(page.locator('#reader-ai-translation')).to_be_visible()
     expect(page.locator('#reader-ai-translation-state')).to_contain_text('翻译完成', timeout=10000)
     expect(page.locator('#reader-ai-translation-heading')).to_have_text(title)
     assert page.locator('#reader-ai-source-content').inner_text() == original_text
     expect(page.locator('#reader-ai-result-content')).to_contain_text('读指南。')
     assert page.locator('#article-content').inner_html() == original_html
     assert page.locator('#article-title').inner_text() == title
-    assert not ai_requests[1]['reader_subject']
+    assert ai_requests[1]['reader_subject'] == subject
     assert ai_requests[1]['body'] == {
         'feed_id': 'social-feed', 'guid': SOCIAL_GUID, 'kind': 'translation', 'language': 'zh',
     }
-    page.screenshot(path=str(output / 'social-mobile-guest-translation.png'))
+    page.screenshot(path=str(output / 'social-mobile-signed-in-translation.png'))
     after_translation = context.request.get(base + '/fixture/status').json()
     assert after_translation['calls'] == before['calls'] + 2
     assert len(after_translation['usage']) == len(before['usage']) + 2
     new_usage = after_translation['usage'][len(before['usage']):]
     assert {row['kind'] for row in new_usage} == {'summary', 'translation'}
-    assert all(row['status'] == 'completed' and row['actor_kind'] == 'system'
-               and row['user_id'] is None for row in new_usage)
+    assert all(row['status'] == 'completed' and row['actor_kind'] == 'user'
+               and row['user_id'] == subject for row in new_usage)
 
     # The same social entry and endpoint serve cached results without another
-    # model invocation or anonymous usage charge.
+    # model invocation or usage charge.
     page.locator('#reader-ai-translation-close').tap()
     page.locator('#reader-ai').tap()
     page.locator('#reader-ai-summary').tap()
+    expect(page.locator('#reader-ai-panel')).to_be_visible()
     expect(page.locator('#reader-ai-summary-status')).to_contain_text('已完成')
     page.locator('#reader-ai-panel-close').tap()
     page.locator('#reader-ai').tap()
     page.locator('#reader-ai-translation-action').tap()
+    expect(page.locator('#reader-ai-translation')).to_be_visible()
     expect(page.locator('#reader-ai-translation-state')).to_contain_text('翻译完成', timeout=10000)
     cached = context.request.get(base + '/fixture/status').json()
     assert cached['calls'] == after_translation['calls']
@@ -261,7 +265,7 @@ def social_guest_flow(browser, base, output):
     assert all(request['url'].endswith('/reader/api/ai/generate')
                and request['body']['feed_id'] == 'social-feed'
                and request['body']['guid'] == SOCIAL_GUID
-               and request['reader_subject'] is None for request in ai_requests)
+               and request['reader_subject'] == subject for request in ai_requests)
     assert all(response['status'] == 200
                and response['content_type'].startswith('text/event-stream')
                and response['cache_control'] == 'no-store' for response in ai_responses)
@@ -269,19 +273,20 @@ def social_guest_flow(browser, base, output):
     assert not errors, errors
     context.close()
     return {'viewport': [width, height], 'theme': theme, 'view': 'social',
-            'identity': 'anonymous', 'real_touch_taps': True, 'actual_http_sse': True,
+            'identity': 'signed-in', 'real_touch_taps': True, 'actual_http_sse': True,
             'summary_and_translation': True, 'same_endpoint_and_feed_guid': True,
             'model_invocations_for_two_generations': 2, 'cached_requests_without_new_usage': 2,
             'body_unchanged': True, 'javascript_errors': errors,
             'requests': ai_requests, 'responses': ai_responses}
 
 
-def notification_guest_flow(browser, base, output):
+def notification_signed_in_flow(browser, base, output):
     from playwright.sync_api import expect
 
     width, height, theme = 390, 844, 'light'
     context = browser.new_context(viewport={'width': width, 'height': height},
                                  has_touch=True, color_scheme=theme, service_workers='block')
+    subject = context.request.get(base + '/fixture/login/alice').json()['subject']
     page = context.new_page()
     ai_requests, ai_responses, errors = [], [], []
     page.on('request', lambda request: ai_requests.append({
@@ -295,7 +300,7 @@ def notification_guest_flow(browser, base, output):
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.on('console', lambda message: errors.append(message.text) if message.type == 'error' else None)
     page.goto(base + '/reader')
-    expect(page.locator('#reader-account')).to_have_attribute('aria-label', '登录')
+    expect(page.locator('#reader-account')).to_have_attribute('aria-label', '账户菜单')
     page.locator('#mobile-more-trigger').tap()
     page.locator('#mobile-more [data-view="notification"]').tap()
     expect(page.locator('.notification-list .entry')).to_have_count(1)
@@ -317,18 +322,19 @@ def notification_guest_flow(browser, base, output):
     expect(page.locator('#reader-ai-summary-status')).to_contain_text('已完成')
     assert page.locator('#article-content').inner_html() == original_html
     assert '实时中文' not in page.locator('#article-content').inner_text()
-    page.screenshot(path=str(output / 'notification-mobile-guest-summary.png'))
+    page.screenshot(path=str(output / 'notification-mobile-signed-in-summary.png'))
     after_summary = context.request.get(base + '/fixture/status').json()
     assert after_summary['calls'] == before['calls'] + 1
     assert len(after_summary['usage']) == len(before['usage']) + 1
     summary_usage = after_summary['usage'][-1]
     assert summary_usage['kind'] == 'summary' and summary_usage['status'] == 'completed'
-    assert summary_usage['actor_kind'] == 'system' and summary_usage['user_id'] is None
+    assert summary_usage['actor_kind'] == 'user' and summary_usage['user_id'] == subject
 
     page.locator('#reader-ai-panel-close').tap()
     page.locator('#reader-ai').tap()
     expect(page.locator('#reader-ai-menu')).to_be_visible()
     page.locator('#reader-ai-translation-action').tap()
+    expect(page.locator('#reader-ai-translation')).to_be_visible()
     expect(page.locator('#reader-ai-translation-state')).to_contain_text('翻译完成', timeout=10000)
     expect(page.locator('#reader-ai-translation-heading')).to_have_text(title)
     assert page.locator('#reader-ai-source-content').inner_text() == original_text
@@ -343,18 +349,19 @@ def notification_guest_flow(browser, base, output):
         'feed_id': 'notification-feed', 'guid': NOTIFICATION_GUID,
         'kind': 'translation', 'language': 'zh',
     }
-    assert all(request['reader_subject'] is None for request in ai_requests)
-    page.screenshot(path=str(output / 'notification-mobile-guest-translation.png'))
+    assert all(request['reader_subject'] == subject for request in ai_requests)
+    page.screenshot(path=str(output / 'notification-mobile-signed-in-translation.png'))
     after_translation = context.request.get(base + '/fixture/status').json()
     assert after_translation['calls'] == before['calls'] + 2
     new_usage = after_translation['usage'][len(before['usage']):]
     assert {row['kind'] for row in new_usage} == {'summary', 'translation'}
-    assert all(row['status'] == 'completed' and row['actor_kind'] == 'system'
-               and row['user_id'] is None for row in new_usage)
+    assert all(row['status'] == 'completed' and row['actor_kind'] == 'user'
+               and row['user_id'] == subject for row in new_usage)
 
     page.locator('#reader-ai-translation-close').tap()
     page.locator('#reader-ai').tap()
     page.locator('#reader-ai-summary').tap()
+    expect(page.locator('#reader-ai-panel')).to_be_visible()
     expect(page.locator('#reader-ai-summary-status')).to_contain_text('已完成')
     cached = context.request.get(base + '/fixture/status').json()
     assert cached['calls'] == after_translation['calls']
@@ -370,7 +377,7 @@ def notification_guest_flow(browser, base, output):
     assert not errors, errors
     context.close()
     return {'viewport': [width, height], 'theme': theme, 'view': 'notification',
-            'identity': 'anonymous', 'real_touch_taps': True, 'actual_http_sse': True,
+            'identity': 'signed-in', 'real_touch_taps': True, 'actual_http_sse': True,
             'summary_and_translation': True, 'feed_id': 'notification-feed',
             'guid': NOTIFICATION_GUID, 'only_actual_generations_charged': True,
             'generated_requests': 2, 'usage_records_added': len(new_usage),
@@ -415,7 +422,7 @@ def check_browser(base, output):
             before = contexts[0].request.get(base + '/fixture/status').json()
             assert before['stream_calls'] == sum(result['stream_calls'] for result in results)
             assert before['calls'] == len(before['usage'])
-            assert before['artifacts'] == 4 * len(results)
+            assert before['artifacts'] == 2 * len(results)
             assert not requests, requests
             a, b = pages
             a.locator('#reader-ai').click()
@@ -514,7 +521,7 @@ def check_browser(base, output):
                        and response['cache_control'] == 'no-store' for response in responses)
             for page in pages:
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-            # Anonymous users generate a separate uncached article through the real UI and SSE.
+            # A fresh guest context must reach login without touching generation or usage.
             guest = browser.new_context(viewport={'width': width, 'height': height},
                                         color_scheme=theme, service_workers='block')
             page = guest.new_page()
@@ -535,47 +542,22 @@ def check_browser(base, output):
             guest_name = 'guest-' + name
             page.locator('.entry', has_text='Fixture ' + guest_name).click()
             expect(page.locator('#reader-ai')).to_be_visible()
-            page.locator('#reader-ai').click()
-            page.locator('#reader-ai-summary').click()
-            expect(page.locator('#reader-ai-summary-status')).to_contain_text('已完成')
-            expect(page.locator('#reader-ai-summary-copy')).to_contain_text('实时中文')
-            page.screenshot(path=str(output / (name + '-guest-summary.png')))
-            assert ai_requests[0]['reader_subject'] is None
-            assert ai_requests[0]['body']['kind'] == 'summary'
-            assert ai_requests[0]['body']['guid'] == 'urn:rss-pipeline:' + hashlib.sha256(
-                guest_name.encode()).hexdigest()
-            guest_state = guest.request.get(base + '/fixture/status').json()
-            assert guest_state['calls'] == after['calls'] + 1
-            assert guest_state['stream_calls'] == after['stream_calls'] + 1
-            assert guest_state['usage'][-1]['actor_kind'] == 'system'
-            assert guest_state['usage'][-1]['user_id'] is None
-            page.locator('#reader-ai-panel-close').click()
-            page.locator('#reader-ai').click()
-            page.locator('#reader-ai-translation-action').click()
-            expect(page.locator('#reader-ai-result-content')).to_contain_text('读指南')
-            expect(page.locator('#reader-ai-translation-state')).to_contain_text('翻译完成')
-            assert page.locator('#reader-ai-source-content').inner_text().count('Read the guide.') == 500
-            assert page.locator('#reader-ai-result-content').inner_text().count('读指南。') == 500
-            page.screenshot(path=str(output / (name + '-guest-translation.png')))
-            assert ai_requests[1]['body']['kind'] == 'translation'
-            assert ai_requests[1]['reader_subject'] is None
-            assert [row['status'] for row in ai_responses] == [200, 200]
-            assert all(row['content_type'].startswith('text/event-stream')
-                       and row['cache_control'] == 'no-store' for row in ai_responses)
-            final_guest_state = guest.request.get(base + '/fixture/status').json()
-            assert final_guest_state['calls'] > guest_state['calls']
-            assert final_guest_state['stream_calls'] > guest_state['stream_calls']
-            new_usage = final_guest_state['usage'][len(guest_state['usage']):]
-            assert len(new_usage) == final_guest_state['calls'] - guest_state['calls']
-            assert all(row['actor_kind'] == 'system' and row['user_id'] is None
-                       for row in new_usage)
-            assert final_guest_state['usage'][-1]['actor_kind'] == 'system'
-            assert final_guest_state['usage'][-1]['user_id'] is None
+            for action in ('summary', 'translation-action'):
+                page.locator('#reader-ai').click()
+                page.locator('#reader-ai-' + action).click()
+                login = page.get_by_role('dialog', name='登录漫读')
+                expect(login).to_be_visible()
+                expect(page.locator('#reader-ai-panel')).to_be_hidden()
+                expect(page.locator('#reader-ai-translation')).to_be_hidden()
+                page.screenshot(path=str(output / f'{name}-guest-{action}.png'))
+                login.get_by_role('button', name='继续公开阅读').click()
+                assert not ai_requests and not ai_responses
+            assert guest.request.get(base + '/fixture/status').json() == after
             assert not errors, errors
             guest.close()
             results.append({'viewport': [width, height], 'theme': theme,
                             'anonymous_ai_requests': ai_requests, 'anonymous_ai_responses': ai_responses,
-                            'anonymous_summary_and_translation': True,
+                            'guest_login_before_summary_and_translation': True,
                             'real_user_clicks': True,
                             'real_http_sse': True, 'shared_stream_calls': 1,
                             'late_subscriber_prefix': True, 'runtime_cache_no_call': True,
@@ -584,11 +566,11 @@ def check_browser(base, output):
                             'page_load_ai_requests': 0, 'requests': requests, 'responses': responses,
                             'translation_paragraphs': 500, 'title_original': True,
                             'javascript_errors': errors, 'ledger': after,
-                            'stream_calls': final_guest_state['stream_calls'] - before['stream_calls']})
+                            'stream_calls': after['stream_calls'] - before['stream_calls']})
             for context in contexts:
                 context.close()
-        social = social_guest_flow(browser, base, output)
-        notification = notification_guest_flow(browser, base, output)
+        social = social_signed_in_flow(browser, base, output)
+        notification = notification_signed_in_flow(browser, base, output)
         result = {'browser': browser.version, 'source_root': str(ROOT),
                   'fixture': 'isolated SQLite + synthetic LiteLLM boundary, actual /generate and reader UI',
                   'matrix': results, 'social_ai': social, 'notification_ai': notification}
@@ -601,7 +583,7 @@ def check_notification_browser(base, output):
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
-        notification = notification_guest_flow(browser, base, output)
+        notification = notification_signed_in_flow(browser, base, output)
         result = {'browser': browser.version, 'source_root': str(ROOT),
                   'fixture': 'isolated SQLite + synthetic LiteLLM boundary, actual /generate and reader UI',
                   'notification_ai': notification}

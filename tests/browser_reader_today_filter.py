@@ -23,6 +23,8 @@ from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 VIEWS = ("article", "social", "picture", "video", "podcast", "notification")
+READING_TITLE = "把复杂的工具，留给真正需要的人"
+READING_LEAD = "不是每个功能都需要出现在眼前。让重要的事更容易发生，才是工具的意义。"
 PST = timezone(timedelta(hours=-8))
 FETCHED_AT = datetime.fromisoformat("2026-12-17T04:00:00-08:00")
 PUBLICATIONS = (
@@ -38,7 +40,7 @@ def fixture_guid(workflow_id, variant):
     return "urn:rss-pipeline:" + digest
 
 
-def build_app(state, port):
+def build_app(state, port, *, midnight=False):
     from rss_pipeline.ai_runtime.pricing import PriceSync
     from rss_pipeline.app import create_app
     from rss_pipeline.config import Config
@@ -93,6 +95,12 @@ def build_app(state, port):
                                   src="https://fixtures.example.invalid/clip.mp4")
             if workflow.view == "video" else None,
         ) for variant, published in PUBLICATIONS]
+        if workflow.id == "article-a":
+            # Keep the calendar cases intact and use the approved two-line heading.
+            items = [
+                item.model_copy(update={"title": READING_TITLE, "content": f"<p>{READING_LEAD}</p>"})
+                if item.title == "article-a-old" else item for item in items
+            ]
         items.append(Item(
             guid=fixture_guid(workflow.id, "missing"),
             title=f"{workflow.id}-missing",
@@ -119,8 +127,16 @@ def build_app(state, port):
         items.append(invalid)
         if workflow.id.endswith("-b"):
             items = [item for item in items if item.title.endswith(("-after", "-old"))]
+        if midnight:
+            source_name = workflow.id[-1].upper()
+            boundary = datetime.fromisoformat("2026-12-29T00:00:00+08:00")
+            items = [items[0].model_copy(update={
+                "guid": fixture_guid(workflow.id, variant),
+                "title": f"{source_name}-{variant}",
+                "published": boundary - timedelta(seconds=variant == "old"),
+            }) for variant in (("old", "new") if source_name == "A" else ("new",))]
         Store(database, workflow.id).ingest(
-            source.key, items, {}, [], feed_title=label, fetched_at=FETCHED_AT,
+            source.key, items, {}, [], feed_title=label, fetched_at=boundary if midnight else FETCHED_AT,
         )
 
     class NotModified:
@@ -169,7 +185,8 @@ def pick_source(page, title):
 
 def assert_filter_geometry(page):
     result = page.evaluate("""() => {
-      const selectors=['#toggle-workflows','#today-filter','.entry-filters [data-read-filter]'];
+      const selectors=['#toggle-workflows','#today-filter','.entry-filters [data-read-filter]',
+                       '.podcast-quick-filter button', '#podcast-options summary'];
       const values=selectors.flatMap(s=>[...document.querySelectorAll(s)]
         .filter(e=>!e.hidden && e.getClientRects().length && getComputedStyle(e).display!=='none').map(e=>{
           const r=e.getBoundingClientRect();return {selector:s,x:r.x,y:r.y,w:r.width,h:r.height,right:r.right};
@@ -181,6 +198,253 @@ def assert_filter_geometry(page):
         assert item["x"] >= -1 and item["right"] <= result["width"] + 1, result
         assert item["h"] >= 43.9, result
     return result
+
+
+def assert_today_position(box, width, view):
+    # Notifications follow the same two read-status buttons as articles.
+    x, y, size = (113, 103.5, 59) if width == 390 else (472.25, 181.53125, 72)
+    if view == "podcast":
+        x += 36  # 全部节目 / 未听完
+    expected = {"x": x, "y": y, "width": size, "height": 44}
+    for key, value in expected.items():
+        assert abs(box[key] - value) <= 2, (view, width, key, expected, box)
+    return expected
+
+
+def assert_desktop_list_geometry(cards, toolbar, view):
+    # Approved T-704 frame at 1440x900. Measure the rendered cards rather
+    # than the outer list box, whose padding can hide a narrow column.
+    expected_x, expected_span = {
+        "article": (321, 1050),
+        "social": (320, 820),
+        "picture": (320, 1052),
+        "video": (320, 1052),
+        "podcast": (321, 898),
+        "notification": (321, 1050),
+    }[view]
+    boxes = cards.evaluate_all("""cards => cards.map(card => {
+      const {x, y, right} = card.getBoundingClientRect();
+      return {x, y, right};
+    })""")
+    first = boxes[0]
+    span = max(box["right"] for box in boxes) - min(box["x"] for box in boxes)
+    assert abs(first["x"] - expected_x) <= 8, (view, first, expected_x)
+    assert abs(span - expected_span) <= expected_span * .02, (view, span, expected_span)
+    # The approved podcast state includes listening history. The seeded
+    # feed does not, so its episode row has a different vertical anchor.
+    if view != "podcast":
+        expected_y = 248.53 if view in ("article", "notification") else 247.53
+        assert abs(first["y"] - expected_y) <= 8, (view, first, expected_y)
+    assert first["y"] >= toolbar, (view, first, toolbar)
+    return {"first": first, "span": span}
+
+
+def check_reading_layout(page, width):
+    page.locator(".entry").filter(has_text=READING_TITLE).click()
+    expect(page.locator("#article-title")).to_have_text(READING_TITLE)
+    expect(page.locator("#article-content p").first).to_have_text(READING_LEAD)
+    page.evaluate("document.fonts.ready")
+    title = page.locator("#article-title").bounding_box()
+    body = page.locator("#article-content").bounding_box()
+    header = page.locator("#reader-bar").bounding_box()
+    expect(page.locator("#article-author")).to_be_hidden()
+    meta = page.locator("#reading-meta").bounding_box()
+    origin = page.locator("#article-origin").bounding_box()
+    date = page.locator("#article-date").bounding_box()
+    # Measure rendered text as well as the boxes. Centered or indented text can
+    # otherwise pass even when its first line no longer shares the column edge.
+    lines = page.evaluate("""() => {
+        const first = selector => {
+            const range = document.createRange();
+            range.selectNodeContents(document.querySelector(selector));
+            const {x, y} = [...range.getClientRects()].find(r => r.width && r.height);
+            return {x, y};
+        };
+        const style = getComputedStyle(document.querySelector('#article-title'));
+        return {title: first('#article-title'), body: first('#article-content p'),
+                weight: style.fontWeight, synthesis: style.fontSynthesisWeight,
+                lineHeight: parseFloat(style.lineHeight)};
+    }""")
+    mobile = width == 390
+    x, title_y, body_y = (18, 76, 238.03125) if mobile else (400, 106, 342.03125)
+    title_width, body_width = (354, 354) if mobile else (892, 720)
+    assert title["y"] >= header["y"] + header["height"], (header, title)
+    for box in (title, body, meta, lines["title"], lines["body"]):
+        assert abs(box["x"] - x) <= 8, box
+    for box, expected in ((title, title_width), (body, body_width)):
+        assert abs(box["width"] - expected) <= expected * .02, box
+    assert abs(title["y"] - title_y) <= 8, title
+    assert abs(title["height"] - (87.03125 if mobile else 151.03125)) <= 8, title
+    assert lines["weight"] == "700" and lines["synthesis"] == "auto", lines
+    assert abs(lines["lineHeight"] - (43.52 if mobile else 75.52)) < .1, lines
+    assert abs(lines["title"]["y"] - (78 if mobile else 107)) <= 8, lines
+    assert abs(meta["height"] - 33) <= 8, meta
+    assert abs(origin["y"] + origin["height"] / 2 - date["y"] - date["height"] / 2) <= 1, (origin, date)
+    gap = body["y"] - title["y"] - title["height"]
+    assert abs(gap - (75 if mobile else 85)) <= 8, gap
+    assert abs(body["y"] - body_y) <= 8, body
+    assert abs(lines["body"]["y"] - (body_y + 7)) <= 8, lines
+    if mobile:
+        tools = page.locator("#reader-tools").bounding_box()
+        scroller = page.locator("#article-view").bounding_box()
+        assert tools["y"] + tools["height"] <= scroller["y"], (tools, scroller)
+        for selector in ("#back-to-list", "[data-reader-pin]", "#share-article",
+                         "#reader-ai", "#original-link"):
+            control = page.locator(selector)
+            control.click(trial=True)
+            box = control.bounding_box()
+            assert min(box["width"], box["height"]) >= 44, (selector, box)
+    page.locator("#back-to-list").click()
+    expect(page.locator("#reader-layer")).to_be_hidden()
+    return {"title": title, "body": body, "meta": meta, "lines": lines, "gap": gap}
+
+
+def capture_view_layout(page, output, width, theme):
+    results = {}
+    for view in VIEWS:
+        select_view(page, view)
+        cards = page.locator(".podcast-entry" if view == "podcast" else ".entry")
+        expect(cards).to_have_count(8)
+        expect(page.locator("#article-list")).to_have_attribute("aria-busy", "false")
+        expect(page.locator("#feed-status")).to_be_hidden()
+        page.evaluate("document.fonts.ready")
+        geometry = page.evaluate("""() => {
+          const box = el => {
+            const {x, y, width, height} = el.getBoundingClientRect();
+            return {x, y, width, height};
+          };
+          const title = document.querySelector('#timeline-title');
+          const brand = document.querySelector('.reader-brand-mark');
+          const today = document.querySelector('#today-filter');
+          const nav = [...document.querySelectorAll('#view-rail button')].map(el => ({
+            ...box(el), axis: getComputedStyle(el).flexDirection,
+            active: el.matches('[aria-pressed="true"]'),
+            background: getComputedStyle(el).backgroundColor,
+            icon: box(el.children[0]), label: box(el.children[1]), count: box(el.children[2]),
+          }));
+          return {title: box(title), today: box(today),
+                  settings: box(document.querySelector('.rail-settings')),
+                  toolbar: box(document.querySelector('.header-bottom')),
+                  toolbarBottom: document.querySelector('.header-bottom').getBoundingClientRect().bottom,
+                  heading: box(document.querySelector('.list-heading')),
+                  font: getComputedStyle(title).fontFamily,
+                  firstRow: box(document.querySelector('#article-list > :first-child')),
+                  batchRead: box(document.querySelector('#mark-workflow-read')),
+                  batchReadLabel: document.querySelector('#mark-workflow-read').getAttribute('aria-label'),
+                  batchReadIconVisible: getComputedStyle(document.querySelector('.batch-read-icon')).display !== 'none',
+                  brand: {...box(brand), color: getComputedStyle(brand).backgroundColor,
+                          book: brand.querySelector('path').getAttribute('d')},
+                  rail: box(document.querySelector('.rail')),
+                  sources: box(document.querySelector('.sources')), nav,
+                  listOverflow: document.querySelector('#timeline-scroll').scrollWidth
+                      - document.querySelector('#timeline-scroll').clientWidth,
+                  overflow: document.documentElement.scrollWidth > innerWidth};
+        }""")
+        assert not geometry["overflow"] and geometry["listOverflow"] <= 0, geometry
+        geometry["expectedToday"] = assert_today_position(geometry["today"], width, view)
+        title_x, title_y = (18, 61.59375) if width == 390 else (320, 94)
+        assert abs(geometry["title"]["x"] - title_x) <= 2, geometry
+        assert abs(geometry["title"]["y"] - title_y) <= 2, geometry
+        assert geometry["brand"]["book"].startswith("M4 4h6a2"), geometry
+        assert geometry["brand"]["color"] == ("rgb(184, 50, 36)" if theme == "light"
+                                                 else "rgb(255, 114, 95)"), geometry
+        geometry["controls"] = assert_filter_geometry(page)
+        if width == 1440:
+            assert geometry["rail"]["y"] + geometry["rail"]["height"] <= 900, geometry
+            assert len(geometry["nav"]) == 6, geometry
+            for item in geometry["nav"]:
+                assert item["axis"] == "row" and item["height"] >= 44, geometry
+                assert item["icon"]["x"] < item["label"]["x"] < item["count"]["x"], geometry
+                for child in (item["icon"], item["label"], item["count"]):
+                    assert item["x"] <= child["x"], geometry
+                    assert child["x"] + child["width"] <= item["x"] + item["width"], geometry
+                    assert item["y"] <= child["y"], geometry
+                    assert child["y"] + child["height"] <= item["y"] + item["height"], geometry
+            assert geometry["sources"]["y"] >= geometry["nav"][-1]["y"] + 44, geometry
+            selected, = [item for item in geometry["nav"] if item["active"]]
+            assert selected["background"] != "rgba(0, 0, 0, 0)", geometry
+            assert selected["y"] == 98 + 48 * VIEWS.index(view), geometry
+            assert geometry["settings"] == {"x": 1360, "y": 9.5, "width": 44, "height": 44}
+            batch = geometry["batchRead"]
+            if view == "podcast":
+                assert batch["width"] == batch["height"] == 0, geometry
+            else:
+                assert abs(batch["x"] - 1226) <= 8 and abs(batch["y"] - 103.77) <= 8, geometry
+                assert abs(batch["width"] - 146) <= 8 and batch["height"] == 44, geometry
+        else:
+            assert geometry["rail"]["height"] == 52, geometry
+            assert geometry["toolbar"]["x"] == 0 and geometry["toolbar"]["width"] == 390
+            assert geometry["settings"] == {"x": 332, "y": 3.5, "width": 44, "height": 44}
+            active = page.locator("#view-bottom .active:visible")
+            if view in ("podcast", "notification"):
+                expect(active).to_have_id("mobile-more-trigger")
+            else:
+                expect(active).to_have_attribute("data-view", view)
+            expect(active).to_have_css("background-color", "rgb(249, 234, 230)" if theme == "light"
+                                       else "rgb(64, 44, 36)")
+        geometry["cards"] = cards.count()
+        geometry["first_card"] = cards.first.bounding_box()
+        if width == 390:
+            assert geometry["heading"]["height"] == 48, geometry
+            assert geometry["toolbar"]["height"] == 52 and geometry["toolbarBottom"] == 152, geometry
+            assert geometry["firstRow"]["y"] >= geometry["toolbarBottom"], geometry
+            # Card grids have a gutter below the toolbar in the approved mobile frame.
+            first_y = geometry["first_card"]["y"]
+            if view in ("social", "picture", "video"):
+                expected_y = 164 if view == "social" else 168
+                assert abs(first_y - expected_y) <= 8, (view, first_y, expected_y)
+            else:
+                assert 152 <= first_y <= 153, geometry
+            # Both the row and its clickable card must reach the approved edges.
+            if view in ("article", "notification", "social", "podcast"):
+                gutter = 0 if view in ("article", "notification") else 12
+                for box in (geometry["firstRow"], geometry["first_card"]):
+                    assert box["x"] == gutter and box["width"] == width - 2 * gutter, geometry
+            assert geometry["batchReadLabel"] == "将当前结果标为已读", geometry
+            if view == "podcast":
+                assert geometry["batchRead"]["width"] == geometry["batchRead"]["height"] == 0, geometry
+            else:
+                assert geometry["batchRead"]["width"] == geometry["batchRead"]["height"] == 44, geometry
+                assert geometry["batchReadIconVisible"], geometry
+            action = "#podcast-options summary" if view == "podcast" else "#mark-workflow-read"
+            rect = page.locator(action).bounding_box()
+            assert 52 <= rect["y"] and rect["y"] + rect["height"] <= 100, geometry
+        else:
+            assert abs(geometry["toolbarBottom"] - 229.53125) <= 1, geometry
+            geometry["desktopColumn"] = assert_desktop_list_geometry(
+                cards, geometry["toolbarBottom"], view,
+            )
+        results[view] = geometry
+        page.mouse.move(0, 0)
+        page.screenshot(path=str(output / f"{view}-{width}-{theme}-layout.jpg"),
+                        type="jpeg", quality=75)
+        date = page.locator("#today-filter")
+        date.click()
+        expect(date).to_have_attribute("aria-pressed", "true")
+        expect(cards).to_have_count(3)
+        geometry["pressedToday"] = date.bounding_box()
+        assert_today_position(geometry["pressedToday"], width, view)
+        date.click()
+        expect(date).to_have_attribute("aria-pressed", "false")
+        expect(cards).to_have_count(8)
+        if view == "video":
+            # Removing the batch action used to send Today to the opposite edge.
+            batch = page.locator("#mark-workflow-read")
+            batch.click()
+            expect(batch).to_be_hidden()
+            geometry["allReadToday"] = date.bounding_box()
+            assert_today_position(geometry["allReadToday"], width, view)
+            page.locator("#undo-read").click()
+            expect(batch).to_be_visible()
+        if view == "podcast":
+            page.locator("#podcast-options summary").click()
+            menu = page.locator(".podcast-options-content")
+            expect(menu).to_be_in_viewport(ratio=1)
+            page.keyboard.press("Escape")
+            expect(menu).to_be_hidden()
+    select_view(page, "article")
+    results["article"]["reading"] = check_reading_layout(page, width)
+    return results
 
 
 def visible_titles(page):
@@ -196,6 +460,7 @@ def verify_content_views(page, base, output, width, theme):
     expect(page.locator(".entry")).to_have_count(8)
     expect(page.locator("#unread-summary")).to_have_text("8 篇未读")
 
+    layout = capture_view_layout(page, output, width, theme)
     date = page.locator("#today-filter")
     expect(date).to_be_visible()
     date.click()
@@ -247,13 +512,44 @@ def verify_content_views(page, base, output, width, theme):
         if width == 390:
             page.screenshot(path=str(output / f"{view}-390-{theme}-today.jpg"), type="jpeg", quality=90)
 
-    # Notifications keep their established all/unread counters and never inherit
-    # the date predicate, even when the shared date state is active elsewhere.
+    # Notifications use the same local-calendar-day predicate as the other five
+    # content views. Their all/unread counters and source intersection remain
+    # independent of the date predicate.
     select_view(page, "notification")
-    expect(page.locator("#today-filter")).to_be_hidden()
+    expect(page.locator("#today-filter")).to_be_visible()
+    expect(page.locator("#today-filter")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".entry")).to_have_count(3)
+    notification_titles = visible_titles(page)
+    assert all(any(f"notification-{source}-{variant}" in title for title in notification_titles)
+               for source, variant in (("a", "after"), ("a", "offset"), ("b", "after"))), notification_titles
+    assert not any("missing" in title or "invalid" in title or "before" in title for title in notification_titles), notification_titles
+    expect(page.locator("#unread-summary")).to_have_text("3 条通知 · 3 条未读")
+    page.locator("#today-filter").click()
+    expect(page.locator("#today-filter")).to_have_attribute("aria-pressed", "false")
     expect(page.locator(".entry")).to_have_count(8)
     expect(page.locator("#unread-summary")).to_have_text("8 条通知 · 8 条未读")
+    page.locator("#today-filter").click()
+    expect(page.locator("#today-filter")).to_have_attribute("aria-pressed", "true")
+    pick_source(page, "notification 来源 A")
+    expect(page.locator(".entry")).to_have_count(2)
+    page.locator('[data-read-filter="unread"]').click()
+    expect(page.locator(".entry")).to_have_count(2)
+    page.locator(".entry").filter(has_text="notification-a-after").click()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    page.locator("#back-to-list").click()
+    expect(page.locator("#reader-layer")).to_be_hidden()
+    page.locator(".entry").filter(has_text="notification-a-offset").click()
+    expect(page.locator("#reader-layer")).to_be_visible()
+    page.locator("#back-to-list").click()
+    expect(page.locator("#reader-layer")).to_be_hidden()
+    expect(page.locator("#empty-title")).to_have_text("今天没有符合条件的未读通知")
+    expect(page.locator("#empty-action")).to_have_text("查看全部历史通知")
+    page.locator("#empty-action").click()
+    expect(page.locator("#today-filter")).to_have_attribute("aria-pressed", "false")
+    expect(page.locator(".entry")).to_have_count(6)
     select_view(page, "social")
+    expect(page.locator("#today-filter")).to_have_attribute("aria-pressed", "false")
+    page.locator("#today-filter").click()
     expect(page.locator("#today-filter")).to_have_attribute("aria-pressed", "true")
     pick_source(page, "social 来源 A")
     expect(page.locator(".entry")).to_have_count(2)
@@ -278,10 +574,11 @@ def verify_content_views(page, base, output, width, theme):
     expect(page.locator(".entry")).to_have_count(6)
     assert not errors, errors
     return {"viewport": [width, 844 if width == 390 else 900], "theme": theme,
-            "today_filter_views": ["article", "social", "picture", "video", "podcast"],
-            "notification_scope_unchanged": True,
+            "today_filter_views": list(VIEWS),
+            "notification_today_filter": True,
             "unread_source_today_intersection": True, "empty_state_action": True,
-            "filter_geometry": assert_filter_geometry(page), "javascript_errors": errors}
+            "filter_geometry": assert_filter_geometry(page), "javascript_errors": errors,
+            "populated_layout": layout}
 
 
 def verify_before_midnight(browser, base):
@@ -295,7 +592,7 @@ def verify_before_midnight(browser, base):
     page.locator("#today-filter").click()
     expect(page.locator(".entry")).to_have_count(1)
     expect(page.locator(".entry")).to_contain_text("article-a-before")
-    for view in ("social", "picture", "video", "podcast"):
+    for view in ("social", "picture", "video", "podcast", "notification"):
         select_view(page, view)
         entry_selector = ".podcast-entry" if view == "podcast" else ".entry"
         expect(page.locator(entry_selector)).to_have_count(1)
@@ -306,22 +603,23 @@ def verify_before_midnight(browser, base):
     return result
 
 
-def serve(state, port):
+def serve(state, port, *, midnight=False):
     import uvicorn
 
-    uvicorn.run(build_app(state, port), host="127.0.0.1", port=port,
+    uvicorn.run(build_app(state, port, midnight=midnight), host="127.0.0.1", port=port,
                 log_level="warning", proxy_headers=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serve", action="store_true")
+    parser.add_argument("--midnight", action="store_true", help="Serve the Shanghai rollover fixture")
     parser.add_argument("--state", type=Path)
     parser.add_argument("--port", type=int)
     parser.add_argument("--artifacts", type=Path, required=True)
     args = parser.parse_args()
     if args.serve:
-        serve(args.state, args.port)
+        serve(args.state, args.port, midnight=args.midnight)
         return
     output = args.artifacts.resolve()
     assert not output.is_relative_to(ROOT), "Evidence must stay outside the repository"
@@ -361,11 +659,23 @@ def main():
                             color_scheme=theme, timezone_id="America/Los_Angeles",
                             service_workers="block", has_touch=width == 390, device_scale_factor=1,
                         )
+                        outside = []
+
+                        def local_only(route):
+                            if route.request.url.startswith(base + "/"):
+                                route.continue_()
+                            else:
+                                outside.append(route.request.url)
+                                route.abort()
+
+                        context.route("**/*", local_only)
                         freeze_clock(context, "2026-12-17T08:00:01Z")
                         page = context.new_page()
                         result["matrix"][f"{width}-{theme}"] = verify_content_views(
                             page, base, output, width, theme,
                         )
+                        assert not outside, outside
+                        result["matrix"][f"{width}-{theme}"]["outside_requests"] = outside
                         context.close()
                     result["before_midnight"] = verify_before_midnight(browser, base)
                     browser.close()

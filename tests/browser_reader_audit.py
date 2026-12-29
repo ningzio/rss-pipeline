@@ -72,17 +72,128 @@ def choose_workflow(page, feed):
     choose_source(page, title)
 
 
+def check_reader_layout(page, width):
+    mobile = width < 768
+    layer = page.locator("#reader-layer")
+    expect(layer).to_have_attribute("aria-modal", "true" if mobile else "false")
+    native_modal = layer.evaluate("e => e.matches(':modal')")
+    assert native_modal == mobile
+    expect(page.locator("#shell-root")).to_have_js_property("inert", mobile)
+    expect(page.locator("#timeline-view")).to_have_js_property("inert", True)
+    nav = page.locator("#view-rail")
+    if mobile:
+        expect(nav).to_be_hidden()
+        expect(page.locator("#view-bottom")).to_be_hidden()
+    else:
+        expect(nav).to_be_visible()
+        expect(nav.locator(".active")).to_be_visible()
+        nav.locator(".active").click(trial=True)
+        rail = page.locator(".rail").bounding_box()
+        assert rail["x"] == 0 and rail["width"] == 252, rail
+    box = layer.bounding_box()
+    assert box["x"] == (0 if mobile else 252) and box["x"] + box["width"] == width, box
+    return {"width": width, "aria_modal": layer.get_attribute("aria-modal"),
+            "native_modal": native_modal, "sidebar_visible": nav.is_visible(),
+            "reader_left": box["x"], "reader_width": box["width"]}
+
+
+def check_reader_focus(page, width, opener):
+    expect(page.locator("#article-title")).to_be_focused()
+    entered = page.evaluate("document.activeElement.id")
+    back = page.locator("#back-to-list")
+    expect(back).to_have_accessible_name("返回列表")
+    box = back.bounding_box()
+    x, y = (14, 3.5) if width < 768 else (288, 9.5)
+    assert box["width"] == box["height"] == 44, box
+    assert abs(box["x"] - x) <= 8 and abs(box["y"] - y) <= 8, box
+    back.focus()
+    page.keyboard.press("Shift+Tab")
+    reverse_target = page.evaluate("document.activeElement.id")
+    if width < 768:
+        # At scrollTop zero the original link is the last enabled control.
+        expect(page.locator("#original-link")).to_be_focused()
+        page.keyboard.press("Tab")
+        expect(back).to_be_focused()
+    else:
+        # Traverse the intervening source controls with real keyboard input.
+        expect(page.locator("#reader-layer:focus-within")).to_have_count(0)
+        for _ in range(10):
+            if page.locator(".rail :focus").count():
+                break
+            page.keyboard.press("Shift+Tab")
+        expect(page.locator(".rail :focus")).to_be_visible()
+        expect(page.locator("#reader-layer")).to_be_visible()
+    target = page.evaluate("document.activeElement.id")
+    close_reader(page)
+    expect(page.locator("#shell-root")).to_have_js_property("inert", False)
+    expect(page.locator("#timeline-view")).to_have_js_property("inert", False)
+    expect(opener).to_be_focused()
+    return {"entered": entered, "shift_tab_from_back": reverse_target, "tab_sequence_end": target,
+            "restored_to": opener.get_attribute("data-entry")}
+
+
+def check_list_navigation(page, width, theme):
+    expect(page.locator("#timeline-heading")).to_have_accessible_name("文章")
+    expect(page.locator("#continuity-views")).to_have_accessible_name("选择阅读视图")
+    mobile = width < 768
+    active = page.locator("#view-bottom .active" if mobile else "#view-rail .active")
+    expect(active).to_have_attribute("aria-pressed", "true")
+    background, foreground = {
+        (True, "light"): ("rgb(249, 234, 230)", "rgb(184, 50, 36)"),
+        (True, "dark"): ("rgb(64, 44, 36)", "rgb(255, 137, 117)"),
+        (False, "light"): ("rgb(25, 32, 28)", "rgb(255, 255, 255)"),
+        (False, "dark"): ("rgb(239, 244, 236)", "rgb(32, 40, 35)"),
+    }[mobile, theme]
+    expect(active).to_have_css("background-color", background)
+    expect(active).to_have_css("color", foreground)
+    count = active.locator(".count")
+    expect(count).to_have_count(1)
+    if mobile:
+        # The approved mobile navigation has no per-view count. Keep the existing
+        # candidate count and verify its text against the active button fill.
+        expect(count).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+        expect(count).to_have_css("color", foreground)
+        contrast = count.evaluate("""e => {
+          const rgb = value => (value.match(/[\\d.]+/g) || []).slice(0, 3).map(Number);
+          const luminance = color => {
+            const channels = rgb(color).map(value => {
+              const channel = value / 255;
+              return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+            });
+            return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+          };
+          const background = luminance(getComputedStyle(e.parentElement).backgroundColor);
+          const text = luminance(getComputedStyle(e).color);
+          return (Math.max(background, text) + 0.05) / (Math.min(background, text) + 0.05);
+        }""")
+        assert contrast >= 4.5, contrast
+    else:
+        badge_background, badge_foreground = {
+            "light": ("rgb(215, 239, 113)", "rgb(53, 68, 27)"),
+            "dark": ("rgb(202, 223, 102)", "rgb(45, 57, 19)"),
+        }[theme]
+        expect(count).to_have_css("background-color", badge_background)
+        expect(count).to_have_css("color", badge_foreground)
+    active.hover()
+    expect(active).to_have_css("background-color", background)
+    expect(active).to_have_css("color", foreground)
+    page.mouse.move(0, 0)
+
+
 def walk(page, context, base, output, width, theme):
     label = f"{width}-{theme}"
     load(page, base)
+    check_list_navigation(page, width, theme)
     rows = page.locator(".entry")
     shot(page, output, f"R00-after-{label}-list")
     expect(page.locator("#unread-summary")).to_have_text("30 篇未读")
 
     # R08: a long workflow title must leave the unread count legible.
     choose_workflow(page, "world")
-    summary = "#continuity-summary"
-    assert page.locator(summary).bounding_box()["height"] < 24
+    summary = page.locator("#unread-summary" if width < 768 else "#continuity-summary")
+    expect(summary).to_be_visible()
+    expect(summary).to_have_text("3 篇未读")
+    assert summary.bounding_box()["height"] < 24
     no_overflow(page)
     shot(page, output, f"R08-after-{label}-long-workflow")
 
@@ -108,16 +219,26 @@ def walk(page, context, base, output, width, theme):
     shot(page, output, f"R10-after-{label}-long-title")
 
     # R01: mobile and desktop have the same ordered article controls.
-    rows.first.click()
+    opener = rows.first
+    opener_key = opener.get_attribute("data-entry")
+    opener.click()
     # AI artifacts are separate; the published original body retains its heading.
     expect(page.locator("#article-content .content-label")).to_have_count(0)
     expect(page.locator("#article-content h2")).to_have_text("写入队列与背压")
     expect(page.locator("#article-body-empty")).to_be_hidden()
-    expect(page.locator("#reader-layer")).to_have_attribute("aria-modal", "true")
+    layout = check_reader_layout(page, width)
     expect(page.locator("#back-to-list")).to_be_visible()
     expect(page.locator("#previous-article, #next-article")).to_have_count(0)
+    expect(page.locator("#reader-previous")).to_be_visible()
+    expect(page.locator("#reader-previous")).to_be_disabled()
+    expect(page.locator("#reader-next")).to_be_visible()
+    expect(page.locator("#reader-next")).to_be_enabled()
     shot(page, output, f"R01-after-{label}-article")
-    # R03: a modal reader owns its scroller. Return before refreshing the list.
+    focus = check_reader_focus(page, width, opener)
+    expect(opener).to_have_attribute("data-entry", opener_key)
+    opener.click()
+    expect(page.locator("#article-title")).to_be_focused()
+    # R03: the reader owns its scroller. Return before refreshing the list.
     content = page.locator("#article-content")
     page.locator("#article-view").evaluate("e => e.scrollTop = 920")
     before = page.locator("#article-view").evaluate("e => e.scrollTop")
@@ -145,12 +266,25 @@ def walk(page, context, base, output, width, theme):
     assert after == 0  # A new opening starts at the beginning; reload restores it.
     shot(page, output, f"R03-after-{label}-refresh-reset")
     # Code and wide tables scroll within their own blocks, never the document.
-    for selector in ("pre", "table"):
+    scrolls = {}
+    for selector in ("pre", ".article-table"):
         block = content.locator(selector)
-        assert block.evaluate("e => e.scrollWidth > e.clientWidth")
+        metrics = block.evaluate("""e => ({
+            clientWidth: e.clientWidth, scrollWidth: e.scrollWidth, before: e.scrollLeft
+        })""")
+        assert metrics["scrollWidth"] > metrics["clientWidth"], (selector, metrics)
+        assert metrics["before"] == 0, (selector, metrics)
         block.evaluate("e => e.scrollLeft = 150")
-        assert block.evaluate("e => e.scrollLeft") > 0
+        metrics["after"] = block.evaluate("e => e.scrollLeft")
+        assert metrics["after"] > 0, (selector, metrics)
+        scrolls[selector] = metrics
+        for sibling in ("pre", ".article-table"):
+            expected = scrolls[sibling]["after"] if sibling in scrolls else 0
+            expect(content.locator(sibling)).to_have_js_property("scrollLeft", expected)
+        expect(page.locator("#article-view")).to_have_js_property("scrollLeft", 0)
+        assert page.evaluate("window.scrollX") == 0
     no_overflow(page)
+    print(label, "independent horizontal scrolling passed", scrolls)
     if width == 1440:
         page.keyboard.press("j")
         expect(page.locator("#article-title")).to_have_text("Small tools, long lives")
@@ -265,9 +399,11 @@ def walk(page, context, base, output, width, theme):
     shot(page, output, f"R15-after-{label}-empty-body")
     # Responsive switches and direct links keep the selected article reachable.
     direct = page.url
-    for breakpoint in (1024, 1023, 390, 1440):
+    resized = []
+    for breakpoint in (1024, 1023, 768, 767, 390, 1440):
         page.set_viewport_size({"width": breakpoint, "height": 844})
         expect(page.locator("#article-view")).to_be_visible()
+        resized.append(check_reader_layout(page, breakpoint))
         no_overflow(page)
     page.set_viewport_size({"width": width, "height": 1000 if width == 1440 else 844})
     page.goto(direct.replace("?audit=first-failure", "?audit=deep-link"))
@@ -294,6 +430,8 @@ def walk(page, context, base, output, width, theme):
     expect(page.locator("#reader-notice")).to_be_hidden()
     no_overflow(page)
     return {"viewport": width, "theme": theme,
+            "independent_scroll": scrolls,
+            "reader_layout": layout, "reader_focus": focus, "resized_layouts": resized,
             "article_scroll_before_reload_and_after_reopen": [before, after],
             "list_scroll_preserved_on_refresh": before_list,
             "image_measurements": {"small": small_image, "photo": photo},

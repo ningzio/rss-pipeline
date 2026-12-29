@@ -85,7 +85,7 @@ export function createAudioController(hooks) {
   const filters = node("div", "podcast-filters");
   filters.id = "podcast-filters";
   filters.hidden = true;
-  $("list-meta").after(filters);
+  $("today-filter").before(filters);
 
   function closeMenus(except = null) {
     document.querySelectorAll(".audio-more[open],.podcast-options[open]").forEach(menu => {
@@ -192,6 +192,11 @@ export function createAudioController(hooks) {
   function duration(asset) {
     return asset.duration != null ? clock(asset.duration)
       : asset.kind === "tts" && asset.estimated_seconds ? "约 " + Math.ceil(asset.estimated_seconds / 60) + " 分钟" : "时长待获取";
+  }
+  function episodeNumber(asset) {
+    const { season, episode } = asset.metadata;
+    return season ? "S" + season + (episode ? " E" + episode : "")
+      : episode ? "第 " + episode + " 期" : "";
   }
   function cover(asset, large = false) {
     const result = node("div", "audio-cover" + (large ? " audio-cover-large" : ""));
@@ -326,6 +331,10 @@ export function createAudioController(hooks) {
     return true;
   }
   function progressValue(id) { return progress[id] || {}; }
+  function canResume(asset, saved) {
+    return playable(asset) && !saved.completed && Number.isFinite(saved.position)
+      && saved.position > 0 && (!asset.duration || saved.position < asset.duration);
+  }
   function navigationCount(items) {
     const visible = items.filter(item => {
       if (item.audio_kind === "native") return true;
@@ -447,10 +456,12 @@ export function createAudioController(hooks) {
     if (!current || restorePosition != null || !media.src) return;
     const id = current.id;
     const old = progressValue(id);
-    const value = { position: media.currentTime || 0, completed: completed ?? Boolean(old.completed) };
+    const value = { position: media.currentTime || 0, completed: completed ?? Boolean(old.completed),
+      updated_at: Date.now() / 1000 };
     progress[id] = value;
     remember(playbackScope + ":progress", progress);
-    if (Boolean(old.completed) !== value.completed) hooks.changed();
+    if (Boolean(old.completed) !== value.completed
+        || (hooks.podcastActive() && canResume(current, old) !== canResume(current, value))) hooks.changed();
     if (authenticated && playbackScope === "owner") syncRemoteProgress(id, value);
   }
   async function syncRemoteProgress(id, value) {
@@ -460,7 +471,7 @@ export function createAudioController(hooks) {
     let saved = false;
     try {
       const data = await api("/progress/" + id, { method: "PUT", body: JSON.stringify({
-        ...value, version: serverProgress[id]?.version || 0,
+        position: value.position, completed: value.completed, version: serverProgress[id]?.version || 0,
       }) });
       serverProgress[id] = { ...value, version: data.version };
       saved = true;
@@ -478,7 +489,8 @@ export function createAudioController(hooks) {
     }
   }
   function markCompleted(asset, completed) {
-    const value = { position: progressValue(asset.id).position || 0, completed };
+    const saved = progressValue(asset.id);
+    const value = { position: saved.position || 0, completed, updated_at: saved.updated_at };
     progress[asset.id] = value;
     remember(scope + ":progress", progress);
     if (authenticated) syncRemoteProgress(asset.id, value);
@@ -581,6 +593,8 @@ export function createAudioController(hooks) {
       const meter = row.querySelector("progress");
       if (meter) { meter.hidden = !position; meter.value = position; }
     }
+    const card = $("continue-listening");
+    if (card) updateContinuation(card, assets.get(card.dataset.resumeId));
   }
   function closePanel() {
     if (panel.open) panel.close();
@@ -753,11 +767,14 @@ export function createAudioController(hooks) {
     const value = progressValue(asset.id);
     row.dataset.audioAsset = asset.id;
     const meta = node("p", "podcast-meta");
-    meta.append(node("span", "audio-kind", asset.kind === "native" ? "原声" : "AI 朗读"),
-      node("span", "", hooks.source(entry)), node("span", "", duration(asset)));
-    if (asset.metadata.season || asset.metadata.episode) meta.append(node("span", "", (asset.metadata.season ? "S" + asset.metadata.season : "") + (asset.metadata.episode ? " E" + asset.metadata.episode : "")));
-    info.append(meta, node("p", "audio-listen-state", value.completed ? "已听完" : value.position ? "已听 " + clock(value.position) : "尚未收听"),
-      node("p", "audio-source", (asset.kind === "native" ? "说明" : "原文") + (hooks.isRead(entry) ? "已读" : "未读")));
+    const number = episodeNumber(asset);
+    const source = hooks.source(entry);
+    const detail = [number, source === title.textContent ? "" : source].filter(Boolean).join(" · ");
+    if (detail) meta.append(node("span", "podcast-detail", detail));
+    meta.append(node("span", "", duration(asset)),
+      node("span", "audio-kind", asset.kind === "native" ? "原声" : "AI 朗读"),
+      node("span", "audio-listen-state", value.completed ? "已听完" : value.position ? "已听 " + clock(value.position) : "尚未收听"));
+    info.append(meta, node("p", "audio-source", (asset.kind === "native" ? "说明" : "原文") + (hooks.isRead(entry) ? "已读" : "未读")));
     if (asset.state !== "ready" && !["available", "cached"].includes(asset.state)) info.append(node("p", asset.state === "failed" ? "audio-error" : "audio-source", audioState(asset)));
     if (mediaFailures.has(asset.id)) info.append(node("p", "audio-error", "音频连接失败 · 点播放重试，已保留进度"));
     if (asset.duration) {
@@ -776,6 +793,13 @@ export function createAudioController(hooks) {
     const summary = node("summary", "text-button", "更多"); summary.setAttribute("aria-label", "更多音频操作");
     prepareMenu(more, summary);
     const menu = node("div", "audio-more-menu");
+    more.addEventListener("toggle", () => {
+      if (!more.open) return;
+      const trigger = summary.getBoundingClientRect();
+      const bottom = bars[0].hidden ? innerHeight : bars[0].getBoundingClientRect().top;
+      menu.classList.toggle("audio-more-above", trigger.bottom + menu.offsetHeight > bottom
+        && trigger.top >= menu.offsetHeight);
+    });
     menu.addEventListener("click", event => {
       if (!event.target.closest("button")) return;
       more.open = false;
@@ -795,6 +819,70 @@ export function createAudioController(hooks) {
     row.append(cover(asset), info, actions);
     return row;
   }
+
+  function updateContinuation(card, asset) {
+    if (!asset) return;
+    const active = current?.id === asset.id;
+    const playing = active && !media.paused;
+    const position = active && media.src && restorePosition == null
+      ? media.currentTime : progressValue(asset.id).position;
+    const total = active && Number.isFinite(media.duration) ? media.duration : asset.duration;
+    const meter = card.querySelector("progress");
+    meter.hidden = !total;
+    if (total) { meter.max = total; meter.value = position; }
+    let statusText = "已听 " + clock(position);
+    if (total) {
+      const left = Math.max(0, total - position);
+      statusText += "，还有 " + (left < 60 ? Math.ceil(left) + " 秒" : Math.round(left / 60) + " 分钟");
+    }
+    card.querySelector(".continue-listening-status").textContent = statusText;
+    const control = card.querySelector("button");
+    const label = playing ? "暂停收听" : "继续收听";
+    if (control.title !== label) {
+      control.title = label;
+      control.setAttribute("aria-label", label);
+      control.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">'
+        + glyphs[playing ? "pause" : "play"] + "</svg>";
+    }
+  }
+
+  function renderContinuation(rows) {
+    // Only offer episodes that passed the current source, date and audio filters.
+    let asset;
+    for (const row of rows) {
+      const candidate = assets.get(row.dataset.audioAsset);
+      if (!candidate) continue;
+      const saved = progressValue(candidate.id);
+      if (!canResume(candidate, saved)) continue;
+      if (candidate.id === current?.id) { asset = candidate; break; }
+      if (!asset || saved.updated_at > (progressValue(asset.id).updated_at || 0)) asset = candidate;
+    }
+    if (!asset) return null;
+    const card = node("section", "continue-listening");
+    card.id = "continue-listening";
+    card.dataset.resumeId = asset.id;
+    card.setAttribute("aria-label", "继续收听");
+    const artwork = cover(asset);
+    artwork.setAttribute("aria-hidden", "true");
+    if (!asset.artwork_url) {
+      const icon = node("span", "continue-listening-icon");
+      icon.innerHTML = '<svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/>'
+        + '<path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg>';
+      artwork.replaceChildren(node("span", "continue-listening-show", asset.source || asset.title), icon);
+    }
+    const copy = node("div", "continue-listening-copy");
+    const number = episodeNumber(asset) || asset.source;
+    const meta = [number, asset.kind === "native" ? "原声" : "AI 朗读", duration(asset)];
+    const meter = node("progress", "audio-continue-track");
+    meter.setAttribute("aria-label", "已听进度");
+    copy.append(node("h2", "", asset.title), node("p", "", meta.join(" · ")), meter,
+      node("p", "continue-listening-status"));
+    const control = button("继续收听", () => current?.id === asset.id ? toggle() : play(asset), "play");
+    card.append(artwork, copy, control);
+    updateContinuation(card, asset);
+    return card;
+  }
+
   media.addEventListener("loadedmetadata", () => {
     if (restorePosition != null) {
       media.currentTime = Math.max(0, Math.min(restorePosition, (media.duration || restorePosition) - 0.01));
@@ -849,7 +937,7 @@ export function createAudioController(hooks) {
   }
   setInterval(() => { if ((hooks.podcastActive() || current && !media.paused)
     && [...assets.values()].some((asset) => ACTIVE.has(asset.state) || asset.state === "downloading")) refresh(); }, 2500);
-  return { refresh, renderEntry, viewEntries, parentAsset, updateControls, renderFilters, extraEntries, loadEntry, navigationCount,
+  return { refresh, renderEntry, renderContinuation, viewEntries, parentAsset, updateControls, renderFilters, extraEntries, loadEntry, navigationCount,
     catalogError: () => catalogError,
     isPodcast: (entry) => Boolean(parentAsset(entry)) || entry.view === "podcast",
     unfinished: (entry) => Boolean(parentAsset(entry)) && !progressValue(parentAsset(entry).id).completed,
