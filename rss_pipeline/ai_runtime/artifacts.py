@@ -11,6 +11,7 @@ from ..items import Artifact
 
 # Bump the corresponding version when the generation prompt/contract changes.
 PROMPT_VERSIONS = {"summary": "summary-v1", "translation": "translation-v1"}
+REALTIME_PROMPT_VERSIONS = {**PROMPT_VERSIONS, "translation": "translation-v2"}
 
 
 @dataclass(frozen=True)
@@ -57,7 +58,7 @@ def save_realtime_artifact(
     body: str, provider_id: str, model_id: str,
 ) -> CachedArtifact:
     """One shared result per language/prompt version, in the caller's transaction."""
-    version = PROMPT_VERSIONS[kind]
+    version = REALTIME_PROMPT_VERSIONS[kind]
     variant = "realtime:" + _digest([kind, language, version])
     identity = [feed_id, guid, kind, variant]
     db.execute(
