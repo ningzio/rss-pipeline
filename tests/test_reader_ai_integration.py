@@ -80,11 +80,9 @@ def test_restart_migration_cache_runtime_prices_and_xml_share_one_database(
                 if not legacy and restart == 0:
                     store.ingest("current", [original], {}, [])
                 assert app.get("/reader").status_code == 200
-                # Public generation still validates the strict client request schema.
-                assert_error(app.post(URL, json=payload(model="override"), headers={
-                    "Origin": "https://testserver",
-                }), 422, "invalid_request")
                 headers = login(app)
+                assert_error(app.post(URL, json=payload(model="override"), headers=headers),
+                             422, "invalid_request")
                 if legacy:
                     for kind, body in (("summary", summary["body"]),
                                        ("translation", translation["body"])):

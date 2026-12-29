@@ -77,6 +77,35 @@ def read_records(page):
     })""")
 
 
+def guest_retry_flow(browser, base, width, height):
+    context = browser.new_context(viewport={"width": width, "height": height},
+                                  has_touch=width < 768, service_workers="block")
+    page = context.new_page()
+    errors, requests = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+    page.on("request", lambda req: requests.append(req.url)
+            if req.url.endswith(("/retry", "/jobs")) else None)
+    page.goto(base + "/reader")
+    expect(page.locator(".entry").first).to_be_visible()
+    if width < 768:
+        page.locator("#mobile-more-trigger").tap()
+        page.locator("#mobile-more [data-view=podcast]").tap()
+    else:
+        nav(page, "podcast")
+    failed = page.locator(".podcast-entry").filter(has_text="失败状态夹具")
+    retry = failed.get_by_role("button", name="重试", exact=True)
+    if width < 768:
+        retry.tap()
+    else:
+        retry.click()
+    expect(page.locator(".audio-notice")).to_contain_text("管理员账号登录")
+    assert not requests and not errors, (requests, errors)
+    context.close()
+    return {"viewport": [width, height], "login_notice": True,
+            "generation_requests": requests, "javascript_errors": errors}
+
+
 def lazy_loading_flow(browser, base, output):
     """Article boot/refresh never load the audio catalog, even after a visit."""
     result = {}
@@ -545,6 +574,8 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch()
         result["chromium"] = browser.version
+        result["guest_retry"] = [guest_retry_flow(browser, args.base_url, width, height)
+                                 for width, height in ((1440, 900), (390, 844))]
         result["lazy_loading"] = lazy_loading_flow(browser, args.base_url, out)
         for width, height in ((1440, 1000), (768, 1024), (390, 844), (360, 800), (320, 568)):
             for theme in ("light", "dark"):

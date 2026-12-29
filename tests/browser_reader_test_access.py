@@ -258,7 +258,7 @@ def verify(base, output, credential):
                 base + "/reader/api/ai/generate", data="{}",
                 headers={"Origin": base, "Content-Type": "application/json"},
             ).status
-            assert anonymous == 422
+            assert anonymous == 401
             assert not errors, errors
             matrix.append({"scenario": name, "viewport": [width, height],
                            "input_method": "touch tap" if touch else "mouse click",

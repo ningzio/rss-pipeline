@@ -155,6 +155,7 @@ def serve(state, port):
             return {'calls': len(calls), 'stream_calls': sum(c['stream'] for c in calls),
                     'provider_first_deltas': provider_first_deltas,
                     'translation_paused': translation_paused,
+                    'generations': db.execute('SELECT COUNT(*) FROM reader_ai_generations').fetchone()[0],
                     'artifacts': db.execute('SELECT COUNT(*) FROM entry_ai_artifacts').fetchone()[0],
                     'usage': [dict(r) for r in db.execute(
                         'SELECT actor_kind,user_id,kind,status,usage_quality FROM ai_usage')],
@@ -262,6 +263,7 @@ def social_signed_in_flow(browser, base, output):
     expect(page.locator('#reader-ai-translation')).to_be_visible()
     expect(page.locator('#reader-ai-translation-state')).to_contain_text('翻译完成', timeout=10000)
     cached = context.request.get(base + '/fixture/status').json()
+    assert cached['generations'] == before['generations'] + 2
     assert cached['calls'] == after_translation['calls']
     assert len(cached['usage']) == len(after_translation['usage'])
     cached_replay_calls = cached['calls'] - after_translation['calls']
@@ -370,6 +372,7 @@ def notification_signed_in_flow(browser, base, output):
     expect(page.locator('#reader-ai-panel')).to_be_visible()
     expect(page.locator('#reader-ai-summary-status')).to_contain_text('已完成')
     cached = context.request.get(base + '/fixture/status').json()
+    assert cached['generations'] == before['generations'] + 2
     assert cached['calls'] == after_translation['calls']
     assert len(cached['usage']) == len(after_translation['usage'])
     cached_replay_calls = cached['calls'] - after_translation['calls']
@@ -399,6 +402,23 @@ def check_browser(base, output):
     results = []
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
+        guest = browser.new_context()
+        before_guest = guest.request.get(base + '/fixture/status').json()
+        direct = []
+        for feed, guid in (
+            ('stream-feed', 'urn:rss-pipeline:' + hashlib.sha256(b'desktop-light').hexdigest()),
+            ('social-feed', SOCIAL_GUID), ('notification-feed', NOTIFICATION_GUID),
+        ):
+            for kind in ('summary', 'translation'):
+                reply = guest.request.post(base + '/reader/api/ai/generate',
+                                           headers={'Origin': base},
+                                           data={'feed_id': feed, 'guid': guid,
+                                                 'kind': kind, 'language': 'zh'})
+                assert reply.status == 401 and reply.json()['code'] == 'authentication_required'
+                direct.append({'feed': feed, 'kind': kind, 'status': reply.status})
+        assert guest.request.get(base + '/fixture/status').json() == before_guest
+        assert before_guest['calls'] == before_guest['generations'] == 0
+        guest.close()
         for width, height, name in ((1440, 900, 'desktop-light'), (1440, 900, 'desktop-dark'),
                                     (390, 844, 'mobile-light'), (390, 844, 'mobile-dark')):
             theme = name.rsplit('-', 1)[1]
@@ -540,6 +560,7 @@ def check_browser(base, output):
             assert not errors, errors
             after = contexts[0].request.get(base + '/fixture/status').json()
             assert after['active_flights'] == 0
+            assert after['generations'] == before['generations'] + 2
             assert after['calls'] == len(after['usage'])
             assert after['stream_calls'] > state['stream_calls']
             assert len(requests) == len(responses) == 5
@@ -601,6 +622,7 @@ def check_browser(base, output):
         notification = notification_signed_in_flow(browser, base, output)
         result = {'browser': browser.version, 'source_root': str(ROOT),
                   'fixture': 'isolated SQLite + synthetic LiteLLM boundary, actual /generate and reader UI',
+                  'guest_direct': direct, 'guest_ledger': before_guest,
                   'matrix': results, 'social_ai': social, 'notification_ai': notification}
         browser.close()
     return result

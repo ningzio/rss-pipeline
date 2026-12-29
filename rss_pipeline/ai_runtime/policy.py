@@ -7,7 +7,7 @@ from .models import ReaderAIKind
 
 @dataclass(frozen=True)
 class AIRequestContext:
-    user_id: str | None
+    user_id: str
     feed_id: str
     guid: str
     kind: ReaderAIKind

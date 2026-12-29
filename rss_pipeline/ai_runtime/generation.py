@@ -121,7 +121,7 @@ async def produce(prepared, store, flight, *, limiter: GenerationLimiter | None,
 
         deadline = asyncio.get_running_loop().time() + GENERATION_TIMEOUT_SECONDS
         with usage_scope(
-            pending, actor_kind="user" if context.user_id else "system",
+            pending, actor_kind="user",
             user_id=context.user_id, feed_id=context.feed_id,
             guid=context.guid, kind=context.kind, request_id=flight.request_id, deadline=deadline,
             call_guard=call_guard,
